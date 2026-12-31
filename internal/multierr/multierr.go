@@ -224,6 +224,19 @@ func WrapErrors(branches []error, msg string) error {
 	return &wrapError{branches: branches, msg: msg}
 }
 
+// Original returns the error that err stands in for when err is a stand-in
+// that [Rejoin], [Rewrap], [Rebranch], or [Replace] returns. That error can
+// be a stand-in too. Original returns nil for any other err, such as a
+// wrapper that [Wrap] or [WrapErrors] returns.
+func Original(err error) error {
+	x, ok := err.(interface{ original() error }) //nolint:errorlint // The error itself, not a chain search.
+	if !ok {
+		return nil
+	}
+
+	return x.original()
+}
+
 // IsBuilt reports whether err is of a type of this package. The stand-ins
 // of [Rejoin], [Rewrap], [Rebranch], and [Replace] count, and so do the
 // wrappers of [Wrap] and [WrapErrors]. A join that [errors.Join] builds
@@ -455,6 +468,11 @@ func (m mimic) Is(target error) bool {
 	x, ok := m.like.(interface{ Is(target error) bool }) //nolint:errorlint // The error itself, not a chain search.
 
 	return ok && x.Is(target)
+}
+
+// original returns the error that the stand-in with m stands in for.
+func (m mimic) original() error {
+	return m.like
 }
 
 // As sets target to the error and returns true when target points at a

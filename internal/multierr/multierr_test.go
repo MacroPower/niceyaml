@@ -587,6 +587,69 @@ func TestWrapErrors(t *testing.T) {
 	}
 }
 
+func TestOriginal(t *testing.T) {
+	t.Parallel()
+
+	list := &listError{msg: "a\nb", errs: []error{errA, errB}}
+	wrapper := fmt.Errorf("x: %w", errA)
+	wrapErrors := fmt.Errorf("%w: %w", errA, errB)
+	placed := multierr.Replace(wrapper, errC, "x: c", nil)
+
+	tcs := map[string]struct {
+		err  error
+		want error
+	}{
+		"nil": {},
+		"error of the program": {
+			err: wrapper,
+		},
+		"join of errors.Join": {
+			err: multierr.Rejoin(errors.Join(errA, errB), []error{errC, errB}),
+		},
+		"stand-in of Rejoin": {
+			err:  multierr.Rejoin(list, []error{errC}),
+			want: list,
+		},
+		"stand-in of Rewrap": {
+			err:  multierr.Rewrap(wrapErrors, []error{errA, errC}, "a: c"),
+			want: wrapErrors,
+		},
+		"stand-in of Rebranch": {
+			err:  multierr.Rebranch(list, []error{errC}, "c"),
+			want: list,
+		},
+		"stand-in of Replace": {
+			err:  placed,
+			want: wrapper,
+		},
+		"stand-in for a stand-in": {
+			err:  multierr.Replace(placed, errB, "x: b", nil),
+			want: placed,
+		},
+		"wrapper of Wrap": {
+			err: multierr.Wrap(errA, "x: a"),
+		},
+		"wrapper of WrapErrors": {
+			err: multierr.WrapErrors([]error{errA, errB}, "a: b"),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := multierr.Original(tc.err)
+			if tc.want == nil {
+				require.NoError(t, got)
+
+				return
+			}
+
+			assert.Same(t, tc.want, got)
+		})
+	}
+}
+
 func TestMap(t *testing.T) {
 	t.Parallel()
 

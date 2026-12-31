@@ -488,6 +488,11 @@ var (
 type Error struct {
 	err  error
 	move *move
+	// The Error that [replaceUnplaced] copied this one from, to put
+	// another error below it. It is nil for every other Error.
+	// [originals] reads it, so the copy counts as the warning that it
+	// copies.
+	copyOf *Error
 	// The text that the wrappers of the headings above the Error wrote, in
 	// the error that a [Warnings] or a hook of a call took the Error from.
 	// The Error does not write that text. [ErrorTree.Context] reports it
@@ -2753,7 +2758,7 @@ func replaceUnplaced(err error) (error, bool) {
 		// The copy keeps what the Error declared and writes the message of
 		// the placed error.
 		c := *x
-		c.err = placed
+		c.err, c.copyOf = placed, x
 
 		return &c, true
 

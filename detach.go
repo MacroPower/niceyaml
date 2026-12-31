@@ -522,7 +522,8 @@ func (d *detacher) walkAll(errs []error) ([]error, bool) {
 }
 
 // error returns a copy of x with the errors it wraps, the problems it
-// heads, and its details walked.
+// heads, and its details walked. The copy does not hold the Error that x
+// is a copy of, because the walk does not detach the errors below that one.
 func (d *detacher) error(x *Error) (error, bool) {
 	inner, wraps := d.walk(x.err)
 	members, heads := d.walkAll(x.errors)
@@ -533,7 +534,7 @@ func (d *detacher) error(x *Error) (error, bool) {
 	}
 
 	c := *x
-	c.err, c.errors, c.details = inner, members, details
+	c.err, c.errors, c.details, c.copyOf = inner, members, details, nil
 
 	return &c, true
 }

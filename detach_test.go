@@ -905,6 +905,20 @@ func TestDetach_ReleasesSource(t *testing.T) {
 				)
 			},
 		},
+		"rebased error around a value binding of a live binding": {
+			input: "a: 1\n",
+			check: func(_ context.Context, source *niceyaml.Source) error {
+				value := niceyaml.BindValue(errors.Join(
+					errors.New("bad"),
+					documentOf(source).Bind(yamltest.ErrorAt("bad", "a")),
+				))
+
+				return niceyaml.Rebase(
+					niceyaml.Locate(value, niceyaml.AtPath(paths.Current().Child("b"))),
+					paths.Current().Child("spec"),
+				)
+			},
+		},
 		"wrapper that rebuilds itself": {
 			input: "a: 1\n",
 			check: func(_ context.Context, source *niceyaml.Source) error {

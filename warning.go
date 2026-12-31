@@ -1004,8 +1004,9 @@ func returnedRows(rows []warningRow, result error) []warningRow {
 	}
 
 	held := heldErrors{
-		errs:  map[error]struct{}{},
-		bound: map[boundIdentity]struct{}{},
+		errs:   map[error]struct{}{},
+		bound:  map[boundIdentity]struct{}{},
+		walked: map[boundIdentity]struct{}{},
 	}
 	held.collect(result, nil)
 
@@ -1013,15 +1014,19 @@ func returnedRows(rows []warningRow, result error) []warningRow {
 }
 
 // heldErrors holds the identity of each error that the result of a hook
-// wraps, the result included, and of each binding that a copy among them
-// copies. It holds only the errors that [hasIdentity] accepts.
+// wraps, the result included, and of each error that one of them takes the
+// place of. It holds only the errors that [hasIdentity] accepts.
 type heldErrors struct {
-	// Each error of the result, and each binding that a copy from
-	// [SourceError.copied] in the result copies.
+	// Each error of the result with its [originals], and each binding that
+	// a copy from [SourceError.copied] in the result copies.
 	errs map[error]struct{}
-	// Each error of the result, with the place of the nearest binding
-	// above it.
+	// Each error of the result with its originals, and the place of the
+	// nearest binding above it.
 	bound map[boundIdentity]struct{}
+	// Each error whose own errors [heldErrors.collect] added, with the
+	// place of the nearest binding above it. The errors below an original
+	// in bound might be missing, so bound does not end the walk.
+	walked map[boundIdentity]struct{}
 }
 
 // boundIdentity is the identity of an error and the place of the nearest
@@ -1037,28 +1042,37 @@ type boundIdentity struct {
 	rng  position.Range
 }
 
-// collect adds err and every error that it wraps to h. It follows every
-// Unwrap method, and the error that a [BindValue] binding bound. For a
-// binding that [SourceError.copied] built, it also adds the binding that
-// it copies. The binding above names the place of err, or is nil for an
-// err that does not stand below a binding.
+// collect adds err and every error that it wraps to h, each with its
+// [originals]. It follows every Unwrap method, and the error that a
+// [BindValue] binding bound. It does not follow the errors below an
+// original, because the result might not hold them. For a binding that
+// [SourceError.copied] built, it also adds the binding that it copies. The
+// binding above names the place of err, or is nil for an err that does not
+// stand below a binding.
 func (h heldErrors) collect(err error, above *SourceError) {
 	if err == nil {
 		return
 	}
 
-	if hasIdentity(err) {
-		key := boundIdentity{err: err}
-		if above != nil {
-			key.src, key.node, key.rng = above.source, above.node, above.rng
-		}
+	var key boundIdentity
 
-		if _, ok := h.bound[key]; ok {
+	if above != nil {
+		key.src, key.node, key.rng = above.source, above.node, above.rng
+	}
+
+	if hasIdentity(err) {
+		key.err = err
+		if _, ok := h.walked[key]; ok {
 			return
 		}
 
+		h.walked[key] = struct{}{}
+	}
+
+	for same := range originals(err) {
+		key.err = same
 		h.bound[key] = struct{}{}
-		h.errs[err] = struct{}{}
+		h.errs[same] = struct{}{}
 	}
 
 	switch x := err.(type) { //nolint:errorlint // Walks the tree one node at a time.
@@ -1090,12 +1104,12 @@ func (h heldErrors) collect(err error, above *SourceError) {
 // also holds the warning when it holds the error that a [BindValue]
 // binding bound, because [Rebase] and every Bind place that error anew. It
 // holds the warning as well when it holds the error that the binding binds
-// below a binding at the same place.
+// below a binding at the same place. Each placement of a wrapper builds a
+// stand-in of its own, so the result also holds each of these errors when
+// it holds one of its [originals].
 func (h heldErrors) holds(r warningRow) bool {
-	if hasIdentity(r.err) {
-		if _, ok := h.errs[r.err]; ok {
-			return true
-		}
+	if h.holdsError(r.err) {
+		return true
 	}
 
 	b, ok := r.err.(*SourceError) //nolint:errorlint // The node itself, not a chain search.
@@ -1103,19 +1117,57 @@ func (h heldErrors) holds(r warningRow) bool {
 		return false
 	}
 
-	if hasIdentity(b.free) {
-		if _, ok := h.errs[b.free]; ok {
+	if h.holdsError(b.free) {
+		return true
+	}
+
+	for same := range originals(b.err) {
+		if _, ok := h.bound[boundIdentity{err: same, src: b.source, node: b.node, rng: b.rng}]; ok {
 			return true
 		}
 	}
 
-	if !hasIdentity(b.err) {
-		return false
+	return false
+}
+
+// holdsError reports whether the result holds err or one of its
+// [originals].
+func (h heldErrors) holdsError(err error) bool {
+	for same := range originals(err) {
+		if _, ok := h.errs[same]; ok {
+			return true
+		}
 	}
 
-	_, ok = h.bound[boundIdentity{err: b.err, src: b.source, node: b.node, rng: b.rng}]
+	return false
+}
 
-	return ok
+// originals returns an iterator over err and the errors that it takes the
+// place of, nearest first. A stand-in of multierr takes the place of the
+// wrapper that it stands in for. A copy of an [*Error] from
+// [replaceUnplaced] takes the place of the Error that it copies. The
+// iterator skips each error that [hasIdentity] does not accept. It does
+// not follow a copy from [SourceError.copied], because such a copy can
+// carry another severity than the binding that it copies.
+func originals(err error) iter.Seq[error] {
+	return func(yield func(error) bool) {
+		for cur := err; cur != nil; {
+			if hasIdentity(cur) && !yield(cur) {
+				return
+			}
+
+			x, ok := cur.(*Error) //nolint:errorlint // The node itself, not a chain search.
+
+			switch {
+			case !ok:
+				cur = multierr.Original(cur)
+			case x != nil && x.copyOf != nil:
+				cur = x.copyOf
+			default:
+				return
+			}
+		}
+	}
 }
 
 // hasIdentity reports whether err is a pointer, which identifies one

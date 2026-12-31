@@ -3301,6 +3301,194 @@ func TestWarnings_Context(t *testing.T) {
 		}
 	})
 
+	t.Run("a hook returns a wrapper around a value binding", func(t *testing.T) {
+		t.Parallel()
+
+		seats := niceyaml.NewWarning("few seats", niceyaml.AtPath(paths.Current().Child("seats")))
+		wrapped := fmt.Errorf("R1: %w", niceyaml.BindValue(seats))
+		layout := fmt.Errorf("R2: %w", niceyaml.BindValue(niceyaml.NewWarning("old layout")))
+		base := paths.Current().Child("spec")
+
+		// Each warn function hands its errors to the collector of the hook.
+		warn := func(errs ...error) func(context.Context) {
+			return func(ctx context.Context) {
+				for _, err := range errs {
+					niceyaml.WarnValue(ctx, err)
+				}
+			}
+		}
+		moveErr := func(held *niceyaml.Warnings) error { return niceyaml.Rebase(held.Err(), base) }
+		moveEach := func(held *niceyaml.Warnings) error {
+			var moved []error
+
+			for warning := range held.All() {
+				moved = append(moved, niceyaml.Rebase(warning.Err, base))
+			}
+
+			return errors.Join(moved...)
+		}
+
+		seatsRow := "cafe.yaml:2:10: warning: $.spec.seats: R1: few seats"
+		bothRows := stringtest.JoinLF(
+			"cafe.yaml: 2 warnings",
+			"cafe.yaml:1:1: warning: $.spec: R2: old layout",
+			seatsRow,
+		)
+
+		tcs := map[string]struct {
+			warn func(ctx context.Context)
+			move func(held *niceyaml.Warnings) error
+			err  string
+			want string
+		}{
+			"wrapper of fmt.Errorf": {
+				warn: warn(wrapped),
+				move: moveErr,
+				want: seatsRow,
+			},
+			"wrapper of fmt.Errorf beside a sentinel": {
+				warn: warn(fmt.Errorf("%w: %w", errors.New("R1"), niceyaml.BindValue(seats))),
+				move: moveErr,
+				want: seatsRow,
+			},
+			"pointer to an error type": {
+				warn: warn(&notedError{notes: []string{"R1"}, err: niceyaml.BindValue(seats)}),
+				move: moveErr,
+				want: seatsRow,
+			},
+			"value type": {
+				warn: warn(notedError{notes: []string{"R1"}, err: niceyaml.BindValue(seats)}),
+				move: moveErr,
+				want: seatsRow,
+			},
+			"error marked as a warning": {
+				warn: warn(fmt.Errorf("R1: %w", niceyaml.BindValue(
+					niceyaml.NewError("few seats", niceyaml.AtPath(paths.Current().Child("seats"))),
+				))),
+				move: moveErr,
+				want: seatsRow,
+			},
+			"wrapped again": {
+				warn: warn(wrapped),
+				move: func(held *niceyaml.Warnings) error {
+					return niceyaml.Rebase(fmt.Errorf("lint: %w", held.Err()), base)
+				},
+				want: "cafe.yaml:2:10: warning: $.spec.seats: lint: R1: few seats",
+			},
+			"moved as an error": {
+				warn: warn(wrapped),
+				move: func(held *niceyaml.Warnings) error {
+					return niceyaml.Rebase(niceyaml.AsErrors(held.Err()), base)
+				},
+				err: "cafe.yaml:2:10: $.spec.seats: R1: few seats",
+			},
+			"returned as a warning and as an error": {
+				// The warning has no location, so both errors bind at the
+				// place of the hook.
+				warn: warn(layout),
+				move: func(held *niceyaml.Warnings) error {
+					return errors.Join(held.Err(), niceyaml.AsErrors(held.Err()))
+				},
+				err: "cafe.yaml: R2: old layout",
+			},
+			"error marked as a warning and moved as an error": {
+				warn: warn(fmt.Errorf("R1: %w", niceyaml.BindValue(
+					niceyaml.NewError("few seats", niceyaml.AtPath(paths.Current().Child("seats"))),
+				))),
+				move: func(held *niceyaml.Warnings) error {
+					return niceyaml.Rebase(niceyaml.AsErrors(held.Err()), base)
+				},
+				err: "cafe.yaml:2:10: $.spec.seats: R1: few seats",
+			},
+			"two warnings": {
+				warn: warn(wrapped, layout),
+				move: moveErr,
+				want: bothRows,
+			},
+			"each of two warnings on its own": {
+				warn: warn(wrapped, layout),
+				move: moveEach,
+				want: bothRows,
+			},
+			"a join of two warnings": {
+				warn: warn(errors.Join(wrapped, layout)),
+				move: moveErr,
+				want: bothRows,
+			},
+			"each warning of a join on its own": {
+				warn: warn(errors.Join(wrapped, layout)),
+				move: moveEach,
+				want: bothRows,
+			},
+			"a join that the hook returns itself": {
+				warn: warn(errors.Join(wrapped, layout)),
+				move: func(*niceyaml.Warnings) error {
+					return niceyaml.Rebase(errors.Join(wrapped, layout), base)
+				},
+				want: bothRows,
+			},
+			"a wrapper beside its errors": {
+				// The errors stand in for the wrapper, and only the wrapper
+				// itself holds the warning.
+				warn: warn(seats),
+				move: func(held *niceyaml.Warnings) error {
+					all := fmt.Errorf("lint: %w", errors.Join(errors.New("bad spec"), held.Err()))
+
+					return niceyaml.Rebase(errors.Join(niceyaml.WithoutWarnings(all), all), base)
+				},
+				err: stringtest.JoinLF(
+					"cafe.yaml:1:1: $.spec: lint: bad spec",
+					"cafe.yaml:1:1: $.spec: bad spec",
+				),
+				want: "cafe.yaml:2:10: warning: $.spec.seats: few seats",
+			},
+			"beside a nil Error": {
+				warn: warn(wrapped),
+				move: func(held *niceyaml.Warnings) error {
+					return errors.Join((*niceyaml.Error)(nil), moveErr(held))
+				},
+				want: seatsRow,
+			},
+			"one of two wrappers around one warning": {
+				// The hook does not return the first wrapper, so the call
+				// still reports it.
+				warn: warn(fmt.Errorf("R2: %w", niceyaml.BindValue(seats)), wrapped),
+				move: func(*niceyaml.Warnings) error { return niceyaml.Rebase(wrapped, base) },
+				want: stringtest.JoinLF(
+					"cafe.yaml: 2 warnings",
+					"cafe.yaml:1:1: warning: $.seats: R2: few seats",
+					seatsRow,
+				),
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				warnings := niceyaml.NewWarnings()
+
+				err := doc.Validate(warnings.Context(t.Context()), validatorOf(func(ctx context.Context) error {
+					held := niceyaml.NewWarnings()
+					tc.warn(held.Context(ctx))
+
+					return tc.move(held)
+				}))
+				if tc.err == "" {
+					require.NoError(t, err)
+				} else {
+					require.EqualError(t, err, tc.err)
+				}
+
+				if tc.want == "" {
+					require.NoError(t, warnings.Err())
+				} else {
+					require.EqualError(t, warnings.Err(), tc.want)
+				}
+			})
+		}
+	})
+
 	t.Run("a nil collector leaves the context as it is", func(t *testing.T) {
 		t.Parallel()
 
