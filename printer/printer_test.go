@@ -5627,6 +5627,54 @@ func TestPrinter_Overlay_Attributes(t *testing.T) {
 	}
 }
 
+func TestPrinter_Overlay_CustomKind(t *testing.T) {
+	t.Parallel()
+
+	// A custom kind without a '.' in its name takes the style of kind.Text,
+	// and its overlay layers that style over the bold red key.
+	const custom kind.Kind = "custom"
+
+	red := lipgloss.Color("#ff0000")
+	white := lipgloss.Color("#ffffff")
+	key := lipgloss.NewStyle().Foreground(red).Bold(true)
+
+	tcs := map[string]struct {
+		text  lipgloss.Style
+		want  lipgloss.Style
+		blend bool
+	}{
+		"replace takes the text color and keeps bold": {
+			text: lipgloss.NewStyle().Foreground(white),
+			want: key.Foreground(white),
+		},
+		"blend tints toward the text color and keeps bold": {
+			text:  lipgloss.NewStyle().Foreground(white),
+			blend: true,
+			want:  key.Foreground(colors.Blend(red, white)),
+		},
+		"replace with an unset text color keeps the key color": {
+			want: key,
+		},
+		"blend with an unset text color keeps the key color": {
+			blend: true,
+			want:  key,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			view := niceyaml.NewSourceFromString("k: v").View()
+			view.AddLineOverlay(0, line.Overlay{Kind: custom, Cols: position.NewSpan(0, 1), Blend: tc.blend})
+
+			p := testPrinter().With(printer.WithStyles(style.New(tc.text, style.Set(kind.NameTag, key))))
+
+			assert.True(t, strings.HasPrefix(p.Print(view), tc.want.Render("k")))
+		})
+	}
+}
+
 func TestPrinter_SeparatorStyle(t *testing.T) {
 	t.Parallel()
 

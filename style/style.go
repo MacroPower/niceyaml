@@ -31,13 +31,7 @@ type Styler interface {
 // A Styles value holds a base style plus explicit overrides. [New] and
 // [Styles.With] resolve every predefined kind and every kind that an
 // option sets through the inheritance hierarchy when they build the value.
-//
-// [Styles.Style] resolves any other kind, such as a custom one for an
-// overlay, to the style of its closest resolved ancestor through
-// [kind.Parent]. A custom kind below a predefined one, such as
-// kind.GenericHighlight.Child("match"), thus takes the style of that
-// predefined kind under any theme. A custom kind without a '.' in its name
-// takes the style of [kind.Text], which is its parent.
+// [Styles.Style] gives every other kind the style of its closest ancestor.
 //
 // A Styles value can also hold a surface, the background color that
 // [WithSurface] sets. Every kind whose own style does not set a background
@@ -101,10 +95,11 @@ func Set(s kind.Kind, ls lipgloss.Style) Option {
 // [Set] does.
 //
 // The style that fn takes does not have the surface of [WithSurface] as
-// its background, but the style that [Styles.Style] returns does. An
-// Update therefore does not fix the surface in the style of k. A later
-// [WithSurface] replaces or removes the surface behind k as it does for
-// every other kind.
+// its background, so a later [WithSurface] still replaces or removes the
+// surface behind k. For a kind that does not set a background, the style
+// that [Styles.Style] returns does have the surface. A [Set] of that style
+// gives k the surface as a fill of its own, and k then keeps the fill when
+// the surface changes.
 //
 // [New] and [Styles.With] call fn one time for each Update that they
 // apply, in the order of their options. A later [Set] on k replaces the
@@ -230,30 +225,15 @@ func (c config) closest(st kind.Kind) *lipgloss.Style {
 
 // Style returns the [lipgloss.Style] for the given [kind.Kind].
 //
-// A kind that is neither predefined nor set inherits from its ancestors as
-// a predefined kind does. Style walks up through [kind.Parent] to the
-// closest kind that is predefined or set and returns its style. A custom
-// kind below a predefined one, such as one that [kind.Kind.Child] names,
-// thus takes the style of that predefined kind. The zero Styles value
-// returns an empty style for every kind.
-//
-// A custom kind without a '.' in its name has [kind.Text] as its parent,
-// so Style returns the style of the body text for it. An overlay of such a
-// kind layers that style over the text it covers. An overlay that replaces
-// the style underneath gives the text the colors of the body text. An
-// overlay that blends tints the text toward those colors.
-//
-// Where the body text leaves a color unset, as in the pygments theme, the
-// covered text keeps its own color. It also keeps attributes such as bold,
-// because an overlay cannot turn one off. To give such a kind another
-// style, name it below a predefined kind, or use [Set].
+// A kind that is neither predefined nor set, such as a custom one for an
+// overlay, takes the style of its closest ancestor that is predefined or
+// set. The package documentation describes how to name such a kind. The
+// zero Styles value returns an empty style for every kind.
 //
 // For a kind whose style does not set a background, Style returns that
-// style with the surface of [WithSurface] as its background. A [Set] that
-// takes its style from Style gives the kind that surface as a background
-// of its own, and a later [WithSurface] does not replace it. To adjust the
-// style of a kind without that effect, use [Update]. Its function takes
-// the style without the surface.
+// style with the surface of [WithSurface] as its background. To adjust the
+// style of a kind, use [Update], because a [Set] of the returned style
+// fixes the surface in the kind.
 func (s Styles) Style(st kind.Kind) lipgloss.Style {
 	for current := st; ; current = kind.Parent(current) {
 		if ls, ok := s.resolved[current]; ok && ls != nil {

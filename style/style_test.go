@@ -613,6 +613,24 @@ func TestStyles_Style(t *testing.T) {
 		assert.Equal(t, baseStyle, original.Style(match))
 	})
 
+	t.Run("Set of a returned style fixes the surface in the kind", func(t *testing.T) {
+		t.Parallel()
+
+		surface := lipgloss.Color("#202020")
+		other := lipgloss.Color("#303030")
+		painted := style.New(baseStyle, style.WithSurface(surface), style.Set(kind.Comment, greenStyle))
+
+		fixed := painted.With(style.Set(kind.Comment, italic(painted.Style(kind.Comment))))
+		want := greenStyle.Background(surface).Italic(true)
+
+		for _, bg := range []color.Color{other, nil} {
+			moved := fixed.With(style.WithSurface(bg))
+
+			assert.Equal(t, want, moved.Style(kind.Comment))
+			assert.Equal(t, want, moved.Style(kind.UILineNumber))
+		}
+	})
+
 	t.Run("zero value returns an empty style for a kind below a predefined kind", func(t *testing.T) {
 		t.Parallel()
 

@@ -46,19 +46,18 @@
 //	styles := theme.Charm().Styles().With(italic)
 //
 // A custom kind, such as one that a program names for its own overlay,
-// inherits from the parent that [kind.Parent] returns for it. When a
-// program names the custom kind below a predefined kind, the custom kind
-// takes the style of the predefined kind under any theme. It does not need
-// a color of its own. To name such a kind, join the names with a '.', as
-// [kind.Kind.Child] does:
+// takes the style of its closest ancestor. A custom kind below a predefined
+// kind thus takes the style of that kind under any theme. The Custom Kinds
+// section of the [kind] package describes how to name one:
 //
 //	const match = kind.GenericHighlight + ".match"
 //
 //	p := printer.New(printer.WithStyles(theme.Charm()))
 //
-// A [Set] on the custom kind replaces the inherited style, and an [Update]
-// adjusts it. A custom kind without a '.' in its name, such as
-// kind.Kind("match"), inherits from [kind.Text].
+// A custom kind without a '.' in its name takes the style of [kind.Text].
+// A highlight of that kind therefore does not stand out from the body text.
+// To give a custom kind a style of its own, use [Set] or [Update], as for a
+// predefined kind.
 //
 // # Surface
 //
@@ -76,13 +75,6 @@
 //
 // Each theme picks its colors for its own surface. On a terminal
 // background of another color, some of its text might be hard to read.
-//
-// For a kind that takes the surface, [Styles.Style] returns a style with
-// the surface as its background. When a program adjusts that style and
-// passes it to [Set], the kind gets the surface as a fill of its own. The
-// kind then keeps that fill when the surface changes. [Update] passes its
-// function the style without the surface, so the adjusted kind still takes
-// whichever surface the value has.
 //
 // [Default] does not set a surface, so it suits output that a program
 // prints inline. It takes whether the terminal's background is dark and
