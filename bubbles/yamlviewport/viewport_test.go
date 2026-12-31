@@ -1829,6 +1829,14 @@ func TestViewport_LayoutChangesKeepFrameRow(t *testing.T) {
 			want:      0,
 			wantTop:   "─",
 		},
+		"second row of the top padding with the same layout": {
+			container: padding,
+			lines:     50,
+			height:    5,
+			offset:    1,
+			change:    func(m *yamlviewport.Model) { m.SetPrinter(framedPrinter(padding)) },
+			want:      1,
+		},
 		"bottom padding with the same layout": {
 			container: padding,
 			lines:     5,
@@ -9167,6 +9175,24 @@ func TestViewport_PresentationChangeKeepsTopLine(t *testing.T) {
 				assert.Equal(t, lineHit(0, 149), topHit(t, m))
 			},
 		},
+		"hunk header above the line": {
+			// Line 147 is the first line of its hunk. The view shows the
+			// line from the header above it.
+			docs:  twoRevs,
+			width: 80, height: 4,
+			setup: func(t *testing.T, m *yamlviewport.Model) {
+				t.Helper()
+
+				m.SetYOffset(77)
+			},
+			change: setMode(yamlviewport.ViewModeHunks),
+			test: func(t *testing.T, m *yamlviewport.Model) {
+				t.Helper()
+
+				assert.Equal(t, lineHit(1, 147), topHit(t, m))
+				assert.Contains(t, firstRow(ansi.Strip(m.View())), "@@")
+			},
+		},
 		"hunk context": {
 			docs:  twoRevs,
 			width: 80, height: 4,
@@ -10675,6 +10701,23 @@ func TestViewport_PresentationChangeRepeatsScroll(t *testing.T) {
 					selected: new(lineHit(0, 170)), hidden: true,
 					shows: []yamlviewport.Hit{lineHit(1, 20)},
 				},
+			},
+		},
+		"sideways scroll after a search step": {
+			// The sideways scroll hides the match but keeps the line at
+			// the top, so the change still scrolls back to the match.
+			term: "needle", docs: []string{wide(), wide(10, 150)},
+			width: 40, height: 10,
+			steps: []step{
+				{
+					change: func(_ *testing.T, m *yamlviewport.Model) {
+						m.SetWordWrap(false)
+						searchNext(m, 6)
+						m.ScrollRight(12)
+					},
+					selected: new(lineHit(1, 50)), hidden: true,
+				},
+				{change: setMode(yamlviewport.ViewModeSideBySide), selected: new(lineHit(0, 50))},
 			},
 		},
 		"new width that reflows the rows": {

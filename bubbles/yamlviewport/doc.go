@@ -76,33 +76,19 @@
 // shows.
 //
 // A change of view mode, diff mode, or hunk context keeps the selected
-// search match. When the new view does not show that match, the change
-// selects the first match at or after its place in the current revision.
-// When hunks leave out the line of the match, the change thus selects the
-// next match after it. The change selects the first match when no match
-// follows.
-//
-// The change repeats the last search scroll or [Model.Reveal] while the
-// line that the scroll left at the top remains there. It scrolls to the
-// selected match, or it reveals the same [Hit]. Otherwise it keeps the
-// line at the top of the view, and the view might not show the selected
-// match. A reader who steps to a match and then scrolls on thus keeps
-// their place. The change also keeps the line at the top when the new view
-// does not hold a match, or does not show the Hit.
-//
-// Hunks that fit the screen show from their first row, so they might not
-// put the line at the top. The viewport then records the line. The next
-// change starts from the recorded line while the same line of the hunks
-// remains at the top of the view.
+// search match and the place of the reader. The [Model] doc describes when
+// such a change scrolls.
 //
 // [ViewMode] and [DiffMode] values read and write their names as text,
 // such as "hunks" or "origin". A program can thus take either mode from a
 // flag through [flag.TextVar], or from a field of a config file that it
-// decodes.
+// decodes. Because the modes read text, a niceyaml decode of a config file
+// that repeats large anchors can fail. The Decoding section of
+// [go.jacobcolvin.com/niceyaml] describes the limits on such a decode.
 //
 // A line of a diff keeps the overlays and annotations that it has in its
 // revision. A diff therefore shows the error marks of the lines that it
-// holds. [Revision] says which revision each line comes from.
+// holds. [Hit] says which revision each line belongs to.
 //
 // # Search
 //
@@ -149,8 +135,7 @@
 // of an error. While the content area does not have room for a row, a
 // Reveal waits, as a search does. It scrolls when the area has room. A
 // parent can therefore reveal the first error before the first
-// [tea.WindowSizeMsg] arrives. A call to [Model.SetViewMode] before that
-// message keeps the Reveal waiting, as the doc of Reveal describes.
+// [tea.WindowSizeMsg] arrives.
 //
 // # Customization
 //

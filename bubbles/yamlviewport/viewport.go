@@ -112,16 +112,14 @@ func (s finderSearcher) Load(lines line.Sequence) Index {
 //	m.ReplaceRevision(i, yamlviewport.NewRevision(sources[i].Name(), view))
 //
 // A diff shows lines of two revisions. Each line carries the overlays and
-// annotations that it has in the view of the revision that it comes from.
-// For a deleted line, and for every line of the left pane of
-// [ViewModeSideBySide], that is the revision that the diff compares with,
-// at [Model.DiffBaseIndex]. For any other line it is the current revision.
-// Outside that pane, an unchanged line comes from the current revision, so
-// a mark that it has in the other revision does not show. [ViewModeHunks]
-// shows only the changed lines and the lines around them, so it does not
-// show a mark on any other line. The diff sets the flag of each line and
-// shows the line whole. The viewport therefore shows the flags of a view,
-// and the clip that [line.View.Clip] sets, only without a diff.
+// annotations that it has in the view of the revision that it belongs to,
+// and the doc of [Hit] says which revision that is. [ViewModeFull] and
+// [ViewModeHunks] thus do not show a mark that an unchanged line has only
+// in the revision that the diff compares with. ViewModeHunks shows only
+// the changed lines and the lines around them, so it does not show a mark
+// on any other line. The diff sets the flag of each line and shows the
+// line whole. The viewport therefore shows the flags of a view, and the
+// clip that [line.View.Clip] sets, only without a diff.
 //
 // The viewport renders the lines that the view holds in content order,
 // which is the order of [line.View.All]. It selects the lines on screen by
@@ -188,14 +186,6 @@ func (r ViewRevision) View() *line.View {
 //	flag.Parse()
 //
 //	m.SetDiffMode(diffMode)
-//
-// A type that holds a DiffMode reads text. A niceyaml decode into such a
-// type counts the text that the aliases of the decoded value write out
-// against the alias limit. It also counts the text that it writes for the
-// aliases of each DiffMode against the document byte limit and the depth
-// limit. The Decoding section of [niceyaml] describes both counts. A
-// config loader whose documents repeat large anchors decodes the mode as a
-// string and calls [DiffMode.UnmarshalText] itself.
 type DiffMode int
 
 const (
@@ -269,14 +259,6 @@ func (d *DiffMode) UnmarshalText(text []byte) error {
 //	flag.Parse()
 //
 //	m.SetViewMode(view)
-//
-// A type that holds a ViewMode reads text. A niceyaml decode into such a
-// type counts the text that the aliases of the decoded value write out
-// against the alias limit. It also counts the text that it writes for the
-// aliases of each ViewMode against the document byte limit and the depth
-// limit. The Decoding section of [niceyaml] describes both counts. A
-// config loader whose documents repeat large anchors decodes the mode as a
-// string and calls [ViewMode.UnmarshalText] itself.
 type ViewMode int
 
 const (
@@ -337,6 +319,13 @@ func (v *ViewMode) UnmarshalText(text []byte) error {
 // Hit is a place in a revision of the viewport's history. [Model.HitAt]
 // returns the Hit that the cell under a pointer shows, and [Model.Reveal]
 // scrolls the viewport to a Hit.
+//
+// A diff shows lines of two revisions. A deleted line, and every line of
+// the left pane of [ViewModeSideBySide], belongs to the revision that the
+// diff compares with, at [Model.DiffBaseIndex]. Every other line belongs
+// to the current revision, at [Model.RevisionIndex]. An unchanged line
+// outside the left pane is such a line. The Hit of a line on display names
+// the revision that the line belongs to.
 type Hit struct {
 	// Position is the place in the revision, in the coordinates of the
 	// content of the view that the revision returns. For a
@@ -532,17 +521,13 @@ func New(opts ...Option) Model {
 // methods named after lines, such as [Model.TotalLineCount] and
 // [Model.VisibleLineCount], count the lines of the view.
 //
-// A layout change, such as a new width, style, printer, or wrap setting,
-// keeps the same line at the top of the view. The top row keeps its place
-// in that line. When the line does not have a row at that place in the new
-// layout, the last row of the line takes the top. A top row in the
-// container frame keeps its place in that frame in the same way. A view at
-// the top remains at the top, so a frame that appears or grows shows its
-// outer row.
+// # View Changes
 //
-// A change of view mode without a diff is a layout change too, because
-// every mode shows the same lines. [Model.ReplaceRevision] counts as a
-// layout change as well, whatever the revision it swaps in holds.
+// A layout change, such as a new width, style, printer, or wrap setting,
+// keeps the same line at the top of the view. A view at the top remains at
+// the top. A change of view mode without a diff is a layout change too,
+// because every mode shows the same lines. [Model.ReplaceRevision] counts
+// as a layout change as well, whatever the revision it swaps in holds.
 //
 // A change of content scrolls to the top, or to the first search match
 // when the term has one. [Model.SetRevisions] changes the content, and so
@@ -554,99 +539,38 @@ func New(opts ...Option) Model {
 // mode that changes [Model.DiffBaseIndex] is one. So are a view mode while
 // a diff shows and a hunk context while hunks of a diff show.
 //
-// A presentation change repeats the last search scroll or [Model.Reveal]
-// in the new rows while the line that the scroll left at the top remains
-// there. A search step, a new search term, and a change of content each
-// scroll to the selected match. After such a scroll, the change scrolls to
-// the selected match of the new rows. After a Reveal, it reveals the same
-// [Hit] in the new rows. A later scroll that brings another line to the
-// top, such as one from [Model.GotoTop], ends the repeat. A layout change
-// keeps the same line at the top, so it does not end the repeat.
+// A presentation change keeps the selected search match. When the new view
+// does not show that match, the change selects the next one that the view
+// shows. After the last match, it selects the first. The change then
+// scrolls by these rules:
+//   - When the last scroll was to a search match, the change scrolls to
+//     the selected match.
+//   - When the last scroll was a [Model.Reveal], the change reveals the
+//     same [Hit].
+//   - Otherwise the change keeps the horizontal offset and the line at the
+//     top of the view. When the new view does not show that line, the next
+//     line that it shows takes the top, or its last line when none
+//     follows. The view might then not show the selected match. The change
+//     also keeps the line when the new view does not hold a match or does
+//     not show the Hit.
 //
-// Without a scroll to repeat, a presentation change keeps the line of the
-// current revision at the top of the view. It also keeps the horizontal
-// offset. The change keeps the line and the offset too when the new rows
-// do not hold a match to scroll to, or do not show the Hit to reveal. The
-// view shows the line from the first row of its block. That block holds
-// the rows above the content of the line, such as a hunk header. When the
-// hunks do not cover the line, the first line of the hunks after it takes
-// the top. The last line of the last hunk takes the top when no hunk
-// follows. A view that ends before it can put the line at the top scrolls
-// to its bottom.
+// The scroll to a match or the Reveal counts as the last scroll while the
+// line at the top is the one that it, or a presentation change after it,
+// left there. Hunks that do not show the revealed Hit thus do not end the
+// repeat, and the next view mode can reveal the Hit again. A sideways
+// scroll does not end the repeat either, and the change then sets the
+// horizontal offset again.
 //
-// The line at the top is the line that owns the top row. Some rows show
-// only a line of the revision that the diff compares with, such as a
-// deleted line. Such a row stands for the first line of the current
-// revision on a later row of the diff. When no later row shows one, it
-// stands for the last one on an earlier row. A row of the bottom frame of
-// the container stands for the last line of the view. A view at its first
-// row or in the top frame starts the new view at its first row. So does a
-// diff without lines of the current revision.
-//
-// A presentation change records the line that it means to put at the top.
-// The next presentation change starts from the recorded line instead of
-// the top row. It does so while the same line of the view remains at the
-// top and the current revision holds the recorded line. For example, hunks
-// that fit the screen show from their first row, and the hunks of a diff
-// without changes do not show any line. The next view mode then starts
-// from the line that the hunks did not show at the top.
-//
-// A change that keeps the line at the top in place of a scroll records
-// that scroll with the line. The next change repeats the scroll in new
-// rows that hold a match, or that show the Hit of the Reveal. For example,
-// hunks that do not cover the revealed line keep the line at the top, and
-// the next view mode reveals the line again.
-//
-// A change of content drops the recorded line, and its scroll to the first
-// match starts a new repeat. [Model.GotoTop] at the first row leaves the
-// same line at the top, so the viewport keeps the recorded line or scroll.
-// A parent that wants the new view at its first row calls GotoTop after
-// the presentation change.
-//
-// With a match in the new rows, a presentation change keeps the selected
-// match when the new rows show it at the Hit that [Model.SearchMatch]
-// reports. Otherwise it selects the first match at or after the place of
-// the old match in the current revision. The change selects the first
-// match when no match follows that place, or when the change does not have
-// a place. [Model.SearchNext] wraps from the last match to the first in
-// the same way. A change that repeats a search scroll then scrolls to the
-// selected match. Any other change does not scroll to it, so the view
-// might not show the selected match.
-//
-// The place of a match on a line that the current revision holds is the
-// line and the column of the match. An unchanged line of a diff is such a
-// line, whichever revision the Hit of the match names. A match on any
-// other line, such as a deleted line, stands for the first line of the
-// current revision on its row or on a later row of the diff. Its place is
-// the start of that line, and a match without such a line does not have a
-// place. Without a selected match, the place is the start of the line that
-// the change starts from, the recorded line or the line at the top. A
-// change that starts the new view at its first row does not have a place.
+// A parent that wants the new view at its first row calls [Model.GotoTop]
+// after the presentation change.
 //
 // A search or [Model.Reveal] waits to scroll while the content area does
 // not have room for a row, such as before the parent sizes the viewport
 // from the first [tea.WindowSizeMsg]. When the area has room, the viewport
-// centers the current match or the revealed position in the layout that it
-// has then. A search without a current match at that point leaves the view
-// in place. The scroll sets the offsets, so a layout change before that
-// point does not keep the top line. Reveal reports its result at the call,
-// before the scroll runs.
-//
-// [Model.SetYOffset], [Model.SetXOffset], and the scroll methods drop a
-// scroll that waits, and so does a change of content. A change of content
-// waits again to scroll to its first match, when the term has one.
-// [Model.ReplaceRevision] and presentation changes keep a scroll that
-// waits. A presentation change replaces a search scroll that waits with a
-// scroll to the match that it selects in the new rows. It drops the search
-// scroll when the new rows do not hold a match.
-//
-// A Reveal that waits scrolls to the place that its [Hit] has in the views
-// that the viewport shows when the scroll runs. A Reveal whose Hit those
-// views do not show leaves the view in place. A Reveal that waits takes
-// the place of the recorded line and the recorded scroll. A presentation
-// change thus starts from the line at the top row, and it keeps the
-// selected match without a scroll to it. The Reveal sets the offsets when
-// it runs, so the view might not show the selected match.
+// scrolls to the match that is current then, or to the revealed Hit when
+// the view then shows it. [Model.SetYOffset], [Model.SetXOffset], and the
+// scroll methods drop a scroll that waits, and so does a change of
+// content. Layout changes and presentation changes keep it.
 type Model struct {
 	config
 
@@ -757,8 +681,11 @@ type heldPlace struct {
 	// The Hit of a Reveal, for the kind heldReveal.
 	hit Hit
 	// The line of the current revision that a presentation change put at
-	// the top of the view, or meant to put there, when hasLine is set. A
-	// scroll does not set it.
+	// the top of the view, or meant to put there, when hasLine is set. The
+	// two differ when the view ends before it can put the line at the top,
+	// such as hunks that fit the screen. The next change starts from this
+	// line, so a cycle through the view modes keeps the place of the
+	// reader. A scroll does not set it.
 	line int
 	// The index of the line at the top of the view after the scroll or the
 	// change, as [Model.TopLine] returns it.
@@ -1215,17 +1142,13 @@ func (m *Model) AppendRevision(r Revision) bool {
 // the viewport read it then show.
 //
 // The swap counts as a layout change, as the [Model] doc defines one. The
-// line at the top of the view keeps its index, and the top row keeps its
-// place in that line. The viewport also keeps the horizontal offset, the
-// index of the selected search match, and a scroll that waits. A view
-// without a line at the index of the top line scrolls to the bottom. A
-// search without a match at the selected index selects the first match.
+// viewport also keeps the horizontal offset, the selected search match,
+// and a scroll that waits.
 //
-// The viewport keeps the index of the top line and not its text. For an r
-// with the content of the revision that it replaces, such as a view with
-// other marks, the index names the same line. For an r with other content
-// it names whichever line has that index. A caller that swaps in other
-// content calls [Model.GotoTop] or [Model.Reveal] after the swap.
+// The viewport keeps the line at the top and the selected match by index,
+// and it does not compare the content of r with the old content. A caller
+// that swaps in other content, rather than the same content with other
+// marks, calls [Model.GotoTop] or [Model.Reveal] after the swap.
 //
 // For any other index, ReplaceRevision only stores r and does not change
 // the view.
@@ -3188,8 +3111,7 @@ func (m *Model) TopLine() int {
 // back to the line. [niceyaml.Node.PathAt] takes it too, so a status bar
 // can show the path at the top of the screen.
 //
-// A diff names the revision of the line as [Model.HitAt] does. In
-// [ViewModeSideBySide] the Hit names the line of the left pane, or the
+// In [ViewModeSideBySide] the Hit names the line of the left pane, or the
 // line of the right pane when the left one shows a placeholder beside it.
 // TopHit reports false for a view without lines, such as that of a zero
 // Model.
@@ -3263,12 +3185,9 @@ func (m *Model) VisibleRowCount() int {
 //			m.status = path.String()
 //		}
 //
-// A diff shows lines of two revisions, so the [Hit] names the revision
-// that holds the line under the cell. For a deleted line, and for every
-// line of the left pane of [ViewModeSideBySide], that is the revision that
-// the diff compares with, at [Model.DiffBaseIndex]. For any other line it
-// is the current revision. The position is a place in the content of that
-// revision, whatever the diff shows around the line.
+// The doc of [Hit] says which revision a line of a diff belongs to. The
+// position is a place in the content of that revision, whatever the diff
+// shows around the line.
 //
 // HitAt reports false for a cell that does not show content of a revision.
 // Such a cell lies in the frame of either container style, in the gutter,
@@ -3427,20 +3346,9 @@ func (m *Model) revisionHit(right bool, pos position.Position) (Hit, bool) {
 // centers the position.
 //
 // Before the content area has room for a row, Reveal reports its result at
-// the call and scrolls when the area has room, as the [Model] doc
-// describes. A [Model.ReplaceRevision] or a presentation change before
-// that point keeps the Reveal waiting. The Reveal then scrolls to hit in
-// the views on display when the area has room. Either change can take the
-// position out of the view, and the Reveal then does not scroll. A
-// presentation change before that point keeps the selected search match
-// without a scroll to it, so the Reveal wins over the match.
-//
-// A presentation change, such as a new [ViewMode], reveals hit again in
-// its new views while the line that the scroll left at the top remains
-// there. New views that do not show hit keep the line at the top instead.
-// A later presentation change to views that show hit then reveals it
-// again. The next search scroll or Reveal takes the place of this one, as
-// the [Model] doc describes.
+// the call and scrolls when the area has room. The [Model] doc says which
+// changes of the view keep that scroll, and which ones reveal hit again
+// after it.
 //
 // Reveal does not change the revision on display, the [ViewMode], or the
 // [DiffMode]. It reports false and leaves the viewport as it is when the
@@ -3452,10 +3360,9 @@ func (m *Model) revisionHit(right bool, pos position.Position) (Hit, bool) {
 // hold. It reports false for a column past the end of its line and for
 // every Hit on a zero Model.
 //
-// A diff shows an unchanged line of the revision that it compares with in
-// the left pane of [ViewModeSideBySide]. Every other view of the diff
-// shows that line once, as a line of the current revision. Reveal scrolls
-// to it there, and [Model.HitAt] names the current revision for its cells.
+// Outside [ViewModeSideBySide], a diff shows an unchanged line once, as a
+// line of the current revision. Reveal also scrolls to that line for a Hit
+// that names it in the revision that the diff compares with.
 func (m *Model) Reveal(hit Hit) bool {
 	right, pos, ok := m.locate(hit)
 	if !ok {
@@ -3472,21 +3379,12 @@ func (m *Model) Reveal(hit Hit) bool {
 }
 
 // Shows reports whether the viewport shows hit on screen. It takes a [Hit]
-// as [Model.Reveal] does. It finds the row that holds the position as
-// Reveal finds the row that it centers. So Shows reports true for a Hit
-// that Reveal returned true for, until the viewport scrolls. The row must
-// lie in the window of the view, and with wrapping off the cell of the
-// column must lie in the window too. Shows reports false for a Hit that
-// Reveal reports false for, and for every Hit before the content area has
-// room for a row.
-//
-// Shows finds the column at the end of a line on the row of the last
-// column of the line, as Reveal does. With wrapping off, the column at the
-// end of a line takes the cell past its last rune. On a line as wide as
-// the content, that cell lies past the right edge of the content, and no
-// scroll brings it on screen. Shows counts a cell past that edge as on
-// screen when the window reaches the edge. [Model.HitAt] never reports the
-// column at the end of a line, because no cell shows it.
+// as [Model.Reveal] does. The row that holds the position must lie in the
+// window of the view, and with wrapping off the cell of the column must
+// lie in the window too. After Reveal returns true for a Hit, Shows
+// reports true for it until the viewport scrolls or its view changes.
+// Shows reports false for a Hit that Reveal reports false for, and for
+// every Hit before the content area has room for a row.
 func (m *Model) Shows(hit Hit) bool {
 	right, pos, ok := m.locate(hit)
 	if !ok || !m.canRender() {
@@ -3570,28 +3468,15 @@ func holds(view *line.View, pos position.Position) bool {
 // SetSearchTerm sets the search term and updates highlights. An empty term
 // clears all search highlights, as [Model.ClearSearch] does.
 //
-// The viewport keeps the term across changes of content and presentation
-// changes, as the [Model] doc defines them. A change of content restarts
-// the search at the first match in the new content and scrolls to it. A
-// presentation change keeps the current match, or selects the first match
-// at or after its place. It selects the first match when no match follows.
+// A new term starts at its first match and scrolls to it, but setting the
+// same term again keeps the current match and does not scroll. To restart
+// the search at its first match, call [Model.SetSearchIndex] with 0 after
+// SetSearchTerm. Before the content area has room for a row, the scroll to
+// the match waits until the area has room.
 //
-// A presentation change scrolls to the selected match when the last scroll
-// of the view was a scroll to that match. A search step, a new term, and a
-// change of content each make such a scroll. The change repeats it while
-// the line that the scroll left at the top remains there. After a scroll
-// to another line, the change keeps that line at the top. After a
-// [Model.Reveal], it reveals the same [Hit]. The view then might not show
-// the selected match.
-//
-// A new term starts at its first match, but setting the same term again
-// keeps the current match. To restart the search at its first match, call
-// [Model.SetSearchIndex] with 0 after SetSearchTerm. Before the content
-// area has room for a row, the scroll to the match waits until the area
-// has room, as the [Model] doc describes.
-//
-// [Model.ReplaceRevision] searches the views that it reads again, keeps
-// the index of the current match, and does not scroll.
+// The viewport keeps the term when its content or its view changes. The
+// [Model] doc says which match each change selects and when the viewport
+// scrolls to it.
 func (m *Model) SetSearchTerm(term string) {
 	if term == "" {
 		m.ClearSearch()
@@ -3724,15 +3609,11 @@ func (m *Model) SearchCount() int {
 //			m.viewport.SearchIndex()+1, m.viewport.SearchCount(), match.Position.Line+1)
 //	}
 //
-// A diff shows lines of two revisions. The Match then names the revision
-// that holds the line that the match starts on, as [Model.HitAt] names the
-// revision of a cell. For a match on a deleted line, and for a match in
-// the left pane of [ViewModeSideBySide], that is the revision that the
-// diff compares with, at [Model.DiffBaseIndex]. For any other match it is
-// the current revision. SearchMatch reports false for an index outside the
-// matches. It also reports false for a match that starts on a placeholder
-// of ViewModeSideBySide, because the placeholder does not show a line of a
-// revision.
+// In a diff, the Match names the revision of the line that the match
+// starts on, and the doc of [Hit] says which revision that is. SearchMatch
+// reports false for an index outside the matches. It also reports false
+// for a match that starts on a placeholder of [ViewModeSideBySide],
+// because the placeholder does not show a line of a revision.
 func (m *Model) SearchMatch(i int) (Match, bool) {
 	if i < 0 || i >= len(m.searchMatches) {
 		return Match{}, false
