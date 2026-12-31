@@ -30,83 +30,51 @@ import (
 //
 //	return n.Update(ctx, cfg)
 //
-// After Update, the place holds the value that a Set of v leaves there, as
-// a decode reads it. Update encodes v once. Before it changes the text, it
-// fails where the encode of a Set of v fails, with the same problems. It
-// then compares v with the value of the place and makes the changes that
-// they differ by:
+// After Update, the place holds the value that a Set of v leaves there.
+// Update compares v with the value of the place:
 //
-//   - Update does not change a value that decodes equal to its part of v.
-//     The value keeps its comments, its style, its tags, and its aliases.
-//     Two integers of the same value decode equal, whatever Go type a
-//     decode into any gives them. So Update keeps the text "!!int 1" for
-//     the integer 1, although a decode into any reads an int there and a
-//     uint64 after a Set of 1. An integer and a float do not decode equal.
+//   - A value that decodes equal to its part of v keeps its text, with its
+//     comments, its style, its tags, and its aliases.
 //   - Two mappings pair their entries by key. Update removes each entry
-//     whose key v lacks, with its comments, as [Node.Remove] does. It
-//     removes such entries of one mapping in one removal. A change of an
-//     entry between them splits that removal. Update also removes a blank
-//     line between two removed entries that follow each other. It keeps a
-//     comment line between them that belongs to neither. Update compares
-//     the values of each pair. It creates each entry of v that the mapping
-//     lacks after the entry of the key before it in v, or first when no
-//     key comes before it.
-//   - Two sequences pair the items that decode equal, in order, as many of
-//     them as they can. Update compares the other items between two such
-//     pairs at the same index. It removes the items that the text holds
-//     past them, as it removes the entries of a mapping. It inserts the
-//     items that v holds past them, as [Node.Insert] does. The items that
-//     the two sequences share at their start and at their end pair first.
-//     The count of the other items of the text times the count of the
-//     other items of v can be more than 1,048,576. None of those other
-//     items pair then, so Update compares them at the same index.
+//     whose key v lacks, with its comments. It creates each entry that the
+//     mapping lacks after the entry of the key before it in v, or first
+//     when no key comes before it. In a mapping with a `<<` merge key, it
+//     creates the entry after the last entry instead.
+//   - Two sequences pair the items that decode equal, in order. Update
+//     compares the other items between two such pairs by index. It removes
+//     the items that the text holds past them, and it inserts the items
+//     that v holds past them. In long sequences that differ in many items,
+//     those items pair by index alone.
 //   - Any other value takes its part of v as a Set of that place writes
-//     it. So it keeps the comments of its entry or its item. Such values
-//     include a scalar that decodes to another value, a value of another
-//     kind, and an alias whose anchor holds another value.
+//     it. So it keeps the comments of its entry or its item.
 //
-// Each of those changes is an edit at its own place. The edit fails where
-// the same call of Set, Remove, or Insert at that place fails. So Update
+// Each of those changes is an edit at its own place, and it fails where
+// the same call of Set, Remove, or [Node.Insert] fails there. So Update
 // can fail where a Set of the whole value passes. For example, it fails
 // with [ErrUnsupported] when it reaches a construct that the engine does
-// not edit.
-//
-// Update also fails with ErrUnsupported where v changes an entry that a
-// `<<` merge key brings into its mapping, or leaves one out.
-// [ConstructMergeKeys] names that construct. A Set of the mapping writes
-// its entries in place of the merge key instead. In a mapping with a merge
-// key, Update writes a new entry after the last entry.
+// not edit. It also fails with ErrUnsupported when v changes or leaves out
+// an entry that a `<<` merge key brings in, as [ConstructMergeKeys] names
+// it. A Set of the mapping writes its entries in place of the merge key
+// instead. Update also refuses each value that a Set refuses.
 //
 // An edit inside an anchored value changes each alias that reads it, as
-// for any call. An alias inside the place can read a value that Update
-// changes. Update then replaces the alias with its part of v, as a Set of
-// the alias does, so the place holds v. A merge key inside the place that
-// reads such a value fails the Update with ErrUnsupported.
+// for any call. When an alias inside the place reads a value that Update
+// changes, Update replaces the alias with its part of v. A merge key
+// inside the place that reads such a value fails the Update with
+// ErrUnsupported.
 //
-// Update makes its edits from the end of the text to its start. An alias
-// follows its anchor in the text. So Update removes or replaces a value
-// that holds an alias or a merge key before it changes the anchor that the
-// alias reads.
+// At the root of the document, Update fails with [ErrUsage] when the root
+// holds a value of another kind than v, or a scalar that decodes to
+// another value. A place that does not hold a value takes v as a Set there
+// writes it, with the options of opts. At a place that holds a value,
+// Update ignores each option except [WithReason].
 //
-// At the root of the document, a Set replaces the root. So Update fails
-// there when the root holds a value of another kind than v, or a scalar
-// that decodes to another value. A place that does not hold a value takes
-// v as a Set there writes it, with the options of opts. Inside a value
-// that the place holds, Update ignores the options.
-//
-// Update is one call, so the details of its problems name it, as in "the
-// edit updates $.server". The time of an Update that replaces scalars with
-// scalars grows with the size of the text plus their number. So does the
-// time of an Update that removes entries or items of one collection. Each
-// insert and each new entry parses the whole text. So the time of an
-// Update that adds many entries or items grows with their number times the
-// size of the text.
+// The time of an Update that adds many entries or items grows with their
+// number times the size of the text.
 //
 // [Doc.Removals] lists each entry and each item of the user's text that
-// Update removes as [Node.Remove] removes it. Where a value takes its part
-// of v as a Set of that place writes it, Removals lists what that Set
-// records, as [Node.Set] describes. A key that v holds and that the text
-// lacks reads back as its name, as for each key that an edit writes.
+// Update removes. Where a value takes its part of v as a Set writes it,
+// Removals lists what that Set records, as Set describes.
 func (n *Node) Update(ctx context.Context, v any, opts ...SetOption) error {
 	var cfg setConfig
 
@@ -738,8 +706,8 @@ func (pl *updatePlan) sequence(path paths.Path, ov, nv *value) error {
 }
 
 // maxAlign is the most pairs of items that [updatePlan.align] compares
-// between the items that two sequences do not share at their ends. The doc
-// of [Node.Update] states its value.
+// between the items that two sequences do not share at their ends. It
+// bounds the time and the memory of the alignment.
 const maxAlign = 1 << 20
 
 // align returns the pairs of the indexes of olds and news, the items of
@@ -804,7 +772,10 @@ func (pl *updatePlan) align(olds, news []*edge) [][2]int {
 }
 
 // equal reports whether o, a value of the text, and n, a value of the
-// encode of an Update, decode to equal values.
+// encode of an Update, decode to equal values. Two integers of the same
+// value are equal, whatever Go type a decode into any gives them. So the
+// text "!!int 1" equals the integer 1. An integer and a float are not
+// equal.
 func (pl *updatePlan) equal(o, n *value) bool {
 	key := [2]*value{o, n}
 	if eq, ok := pl.same[key]; ok {

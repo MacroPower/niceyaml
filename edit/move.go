@@ -17,125 +17,69 @@ import (
 	"go.jacobcolvin.com/niceyaml/position"
 )
 
-// Move moves the value and its comments to target, a `$` path, which it
-// creates as [Node.Set] does. A target at the index past the last item of
-// a sequence thus appends an item, and [Node.Len] gives that index. A
-// target at an index that holds an item puts the value before that item,
+// Move moves the value and its comments to target, a `$` path of names and
+// indexes. It creates the values above target that the document lacks, as
+// [Node.Set] does.
+//
+// A target at an index that holds an item puts the value before that item,
 // as [Node.Insert] puts a new item. The index names the item in the text
 // that the call found. So on the items [a, b, c], a Move of the item at 0
-// to the index 2 gives [b, a, c]. The value lands at index 1. A Move of an
-// item to the index after its own keeps the order of the items. It still
-// deletes the blank lines next to the item, as each Move does.
+// to the index 2 gives [b, a, c]. A target at the index past the last
+// item, which [Node.Len] gives, appends the value.
 //
-// Move puts the entry that it creates after the last entry of its mapping,
-// unless an option of opts places it, as the same option places the entry
-// that a Set creates. A target at the path of the entry that moves, with
-// [First], [Before], or [After], puts the entry at that place in its own
-// mapping. The key keeps its text, so a key such as 1 or 3.9 still reads
-// as a number. A [Before] or an [After] that names the key of the entry
-// that moves fails the move. So does a placement option at a target in a
-// sequence, because the option places an entry. An item of a null fails
-// the same way, because the null becomes a sequence, as [Node.Set]
-// describes. Move ignores [Flow] and keeps the style of the value that it
-// moves.
+// Move puts an entry that it creates after the last entry of its mapping,
+// unless [First], [Before], or [After] places it. The entry takes a string
+// key, so the name 443 writes the key "443". To write a key of another
+// kind, a [Func] calls [Node.SetKey] after the Move, as in SetKey(443) on
+// the same Node.
 //
-// Every other entry that the move creates takes a string key, so a target
-// that ends in the name 443 writes the key "443". To write a key of
-// another kind, a [Func] calls [Node.SetKey] after the Move on a Node at
-// the path of that key. SetKey(443) on the same Node renames the key of
-// the target. A parent that the Move created takes another kind through a
-// Node at its own path, as [Node.Set] describes.
+// With First, Before, or After, a target at the path of the entry that
+// moves puts the entry at that place in its own mapping. The key then
+// keeps its text.
 //
-// A move to the path of its own entry keeps the keys of the mapping. The
-// entry wins over a `<<` merge key that brings in its key. So such a merge
-// key does not refuse the move, wherever the move puts the entry.
+// The value keeps its text, with its anchors and its aliases. In a flow
+// collection, it takes flow style on one line instead, without its
+// comments. A plain string such as yes can take quotes there. Move ignores
+// [Flow]. It deletes blank lines next to the old lines of the value as
+// [Node.Remove] does.
 //
 // A Move at a place that does not hold a value does not change the text.
-// It fails with [ErrUsage] there too when its arguments alone decide the
-// refusal. A Move of the root fails that way, also at the root of an empty
-// document. So does a Move to a path inside the value.
-//
-// Move takes the comments of the value with it. They include the comment
-// lines that [Node.Remove] takes with the entry or the item, such as those
-// that the user indented past its key or its "-". Move deletes blank lines
-// next to the old lines of the value as Remove does.
-//
-// A Move makes the checks of a Remove of the value and an insertion of the
-// same text at target. It passes where that pair passes, except where it
-// refuses the move itself. It fails when target cannot take the value:
+// [ErrUsage] lists the arguments that fail a Move at any place, such as a
+// target inside the value. The path of the value itself fails too, unless
+// First, Before, or After places an entry there. Move also fails when
+// target cannot take the value:
 //
 //   - Target is a key that holds a value. Move does not replace a value.
-//   - Target lies inside the value, through an alias too. The path of the
-//     value itself lies inside it, unless a placement option comes with
-//     the path of an entry. So does the index of an item.
-//   - The deepest value on target that holds content cannot take the rest
-//     of target, such as a scalar, or a sequence where target names a key.
-//     A null takes the rest of target, as [Node.Set] describes.
-//   - Target is the path of an entry that a `<<` merge key brings in, with
-//     a placement option.
+//   - Target lies inside the value through an alias.
+//   - The path to target leads through a scalar or a collection of the
+//     other kind, as for a Set.
+//   - Target lies in a sequence, and an option places an entry.
+//   - The mapping does not write the key that a Before or an After names.
+//   - Target is the path of the entry that moves, and a `<<` merge key
+//     brings in that entry.
 //
-// Move fails with [ErrUnsupported] where it reaches a construct outside
-// the YAML that the package documentation supports, as each call does. It
-// also fails with ErrUnsupported where:
+// Move fails with [ErrUnsupported] when it reaches a construct that the
+// engine does not edit, as the Supported YAML section of the package
+// documentation describes. Such moves include:
 //
-//   - Target lies in a flow collection, and the value is a block value
-//     that holds a byte of the user's text, such as a scalar or a comment.
-//     [ConstructFlowLayout] names that refusal. Move refuses such a value
-//     also where the engine wrote the flow collection.
-//   - An alias reads one anchor in the text that the move finds and
-//     another anchor, or none, in the text that it leaves. For example, an
-//     alias that the move puts before its anchor reads another anchor or
-//     none. The engine does not write a copy of a value at its alias.
-//   - The moved text makes YAML that the engine does not edit, such as an
-//     alias inside the value of the anchor that it reads.
-//   - The value holds a part of the text that a call can take only whole,
-//     such as a flow collection with a comment inside it or an entry with
-//     an explicit key. Move writes the value again at target.
-//
-// The paths and the checks of Move bind each alias by the rule of
-// [go.jacobcolvin.com/niceyaml/paths.Resolver], in the text before the
-// move and after it, as a decode does. When go-yaml's decoder alone read
-// the text that the Apply found as the decode does, it must also read the
-// text after the move as the decode does. Otherwise the Move fails with
-// [ErrEngine], and the error names go-yaml's decoder.
+//   - a move of a block value of the user's text into a flow collection,
+//     as [ConstructFlowLayout] names it
+//   - a move after which an alias does not read the anchor that it read
+//     before, as [ConstructAliasCopy] names it
 //
 // A value that Move reaches through an alias or a `<<` merge key leaves
 // the anchored value, for every place that reads it, as it does for
-// Remove. A Move to a target through an alias or a merge key puts the
-// value into the anchored value, as a Set there does. Target is a `$`
-// path. A target in a mapping that only merges the anchored value gives
-// the value to that mapping alone. To keep the value for every reader,
-// build target from [Node.Own], whose parent names the mapping or the
-// sequence that holds the value.
+// Remove. A target through an alias puts the value into the anchored
+// value. But a target in a mapping that merges an anchored value gives the
+// value to that mapping alone. To keep the value for every reader, build
+// target from [Node.Own], whose parent names the mapping or the sequence
+// that holds the value.
 //
-// A reference document of [go.jacobcolvin.com/niceyaml.WithReferences]
-// that a merge key reads decides which names the mapping of the merge key
-// reads. A Move of an entry of such a mapping to another path fails with a
-// problem that matches [paths.ErrReferenceAlias]. So does a Move into it,
-// by a name whose entry the merge key brings in. A Move of the entry to
-// its own path passes, because it keeps the names of the mapping.
-//
-// The value keeps its text, indented for its new place, with its anchors
-// and its aliases. An empty value does not have text, so its key or its
-// "-" ends the line there, or comes before the comment of the value. A
-// value that leaves a flow collection takes the comment that [Node.Remove]
-// deletes with it.
-//
-// In a flow collection, the value takes flow style and drops the comments
-// of the entry and of the value. Move writes a value of several lines on
-// one line there. Each string there, as a key or a value, takes the text
-// that go-yaml's flow encoder writes for it, unless the user quoted it on
-// one line. Such a string keeps its quotes. So x:y and the YAML 1.1 words
-// y, n, yes, and no take double quotes. A scalar of several lines, and a
-// block scalar that the engine wrote, can become plain. Each other scalar,
-// such as 0x10, keeps its text, and an empty value becomes null.
-//
-// Move removes the value from its place before it inserts the value at
-// target. The path to target can read an alias of an anchor that the value
-// takes, such as a `<<` merge key after the mapping that holds target.
-// When the text without the value resolves target to another place, with
-// another value that holds it, Move first inserts the value at target and
-// then removes it from its place.
+// In a mapping whose `<<` merge key reads a reference document, a Move of
+// an entry to another path fails with a problem that matches
+// [paths.ErrReferenceAlias]. So does a Move to a name that the merge key
+// brings in. The Edits section of the package documentation describes such
+// mappings.
 func (n *Node) Move(target paths.Path, opts ...SetOption) error {
 	var cfg setConfig
 

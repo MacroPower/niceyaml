@@ -573,7 +573,9 @@ func (d *Doc) guardPlace(g *guard) (*place, bool) {
 // item of p, or that deepest value. A value inside a key does not have
 // such a path, and neither does a value that another entry of its name
 // hides. A mapping that the text writes at a `<<` merge key does not have
-// one either. Its path is the path of the mapping of the merge key.
+// one either. Its path is the path of the mapping of the merge key. That
+// path does not reach an entry whose name the mapping writes itself, or
+// whose name a reference document of the merge key decides.
 func (d *Doc) ownPath(path paths.Path, p *place) paths.Path {
 	if !p.shared {
 		return path
@@ -908,9 +910,7 @@ func (n *Node) Path() paths.Path {
 // of its own, so the node at $.jobs.b gives $.jobs.b.
 //
 // For a place that does not hold a value, Own names the place where a Set
-// creates the value. It takes the own path of the deepest value on the
-// path that the text holds. It then adds the selectors of the path after
-// that value. The node at $.jobs.b.image thus gives $.base.image.
+// creates the value. The node at $.jobs.b.image thus gives $.base.image.
 //
 // Own is a read, and it follows each edit as Path does. A [Func] compares
 // Own with Path to tell whether its path reads the place through an alias.
@@ -927,38 +927,12 @@ func (n *Node) Path() paths.Path {
 // equals Path, though each alias of the anchor reads an edit there. Own
 // does not list those aliases.
 //
-// Some places do not have an own path, and Own returns Path for them. An
-// entry that a later entry of its key hides is such a place, in a
-// [niceyaml.Source] of [niceyaml.WithAllowDuplicateKeys]. The node on the
-// last entry of that key gives the same own path when its path does not
-// read an alias. The two nodes read different entries, and an edit through
-// either node fails, as [Doc.Apply] describes. A place in the value of a
-// hidden entry is such a place too, when the path reaches it through an
-// alias.
-//
-// A mapping can write another mapping at its `<<` merge key, in place or
-// in a sequence. A path names each entry of the written mapping as an
-// entry of the mapping of the merge key. Some places of the written
-// mapping thus do not have an own path, when the path reaches them through
-// an alias. One is a place without a value in the written mapping. Another
-// is an entry whose key the mapping of the merge key writes itself, and so
-// is each place below that entry.
-//
-// A merge key can also write a mapping in a sequence that holds an alias
-// of a reference document. An entry of the written mapping does not have
-// an own path when the path reaches it through an alias and the reference
-// document decides its name. The Edits section of the package
-// documentation describes those names. The places below such an entry do
-// not have an own path either. An edit at each of the places at a merge
-// key that do not have an own path fails with [ErrUnsupported], as
-// [ConstructMergeForm] names it.
-//
-// Own returns Path through a node whose path [Node.At] refused. It returns
-// Path through a node that lost its place to an earlier edit, and through
-// a node whose Apply returned. [Node.Exists] returns the problem of the
-// node in each of those states. At an alias that does not resolve, Exists
-// returns the problem of the alias, but Own returns the path where the
-// text writes the alias.
+// Own returns Path where no path without an alias selects the place. Such
+// places include an entry that a later entry of its key hides, and some
+// places of a mapping that the text writes at a `<<` merge key. Own also
+// returns Path through a node whose path [Node.At] refused, that lost its
+// place to an earlier edit, or whose Apply returned. [Node.Exists] returns
+// the problem of the node in each of those states.
 func (n *Node) Own() paths.Path {
 	if n.ended || n.err != nil || n.gone || n.d.displaced(n) {
 		return n.path
@@ -1453,15 +1427,12 @@ func (d *Doc) view(n *Node, p *place) (*niceyaml.Node, error) {
 // `$` path reads from the root, and an `@` path reads from n. An `@` path
 // from a node on an entry that a later entry of its key hides reads below
 // that entry, as [Doc.Apply] describes. [Node.Exists] reports false when
-// the place does not hold a value, and only [Node.Set] changes such a
-// place.
+// the place does not hold a value, and only a call that writes a value,
+// such as [Node.Set], changes such a place.
 //
 // The path selects the place that [paths.Resolver] selects, except that it
-// never selects a `<<` merge key itself. The name `<<` selects only a real
-// key with that text. A name selects the last entry whose key has that
-// text. The entry wins over a key of the same text that a `<<` merge key
-// brings in, before or after the entry, as YAML's merge spec reads the
-// mapping.
+// never selects a `<<` merge key itself. An entry that the mapping writes
+// wins over an entry of the same name that a merge key brings in.
 //
 // Each method of the node that edits or decodes fails with [ErrUsage] on a
 // path that selects more than one value or holds a `~`. Each such method

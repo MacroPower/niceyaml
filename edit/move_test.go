@@ -653,6 +653,19 @@ func TestNode_Move(t *testing.T) {
 			moves:  [][2]paths.Path{{milk, paths.MustParse("$.l[1]")}},
 			want:   stringtest.LinesLF("base: &b", "  k: 1", "l: [0, {<<: *b, j: *b}]"),
 		},
+		"plain string with a colon into a flow sequence": {
+			// Go-yaml's flow encoder writes the string in double quotes.
+			before: stringtest.LinesLF("milk: x:y", "l: [0]"),
+			moves:  [][2]paths.Path{{milk, paths.MustParse("$.l[1]")}},
+			want:   stringtest.LinesLF(`l: [0, "x:y"]`),
+		},
+		"flow mapping with YAML 1.1 words into a flow sequence": {
+			// The plain strings take double quotes. A quoted string and an
+			// integer keep their text.
+			before: stringtest.LinesLF("milk: {y: yes, 'n': 'no', h: 0x10}", "l: [0]"),
+			moves:  [][2]paths.Path{{milk, paths.MustParse("$.l[1]")}},
+			want:   stringtest.LinesLF(`l: [0, {"y": "yes", 'n': 'no', h: 0x10}]`),
+		},
 		"block sequence into a new key of a flow mapping": {
 			before: stringtest.LinesLF("milk:", "  - 1", "  - a,b", "f: {a: 1}"),
 			moves:  [][2]paths.Path{{milk, paths.MustParse("$.f.b.c")}},

@@ -19,13 +19,9 @@ import (
 // "moved", and "#" alone gives "".
 //
 // The first entry of a mapping that starts on the line of the "-" of an
-// item does not have comment lines of its own. The lines above that "-"
-// belong to the item, so HeadComment of the entry returns the lines of the
-// item. That item holds the mapping in the text. A path that reaches the
-// mapping through an alias or a `<<` merge key thus reads the lines of
-// that item. Comment lines that reach the top of the document belong to
-// the document. So HeadComment returns none for the first entry or item of
-// the document.
+// item shares the comment lines of the item. Comment lines that reach the
+// top of the document belong to the document. So HeadComment returns none
+// for the first entry or item of the document.
 //
 // HeadComment is a read, as [Node.Kind] is. It returns nil whenever
 // [Node.Exists] does not return true, at the root, and at a place inside a
@@ -47,10 +43,8 @@ func (n *Node) HeadComment() []string {
 // LineComment returns the comment at the end of the line of the key or the
 // "-" of the entry or the item, or "" when the line ends without one. It
 // gives the text of the comment without the "#" and the one space after
-// it, as [Node.HeadComment] does. A comment after the indicator of a block
-// scalar counts too. A value can start on the next line, as the scalar of
-// "a: &x # note" does. A comment after its anchor or its tag counts too.
-// [Node.Move] carries this comment with the entry or the item.
+// it, as [Node.HeadComment] does. [Node.Move] carries this comment with
+// the entry or the item.
 //
 // An item can hold a mapping or a sequence that starts on the line of its
 // "-". The comment at the end of that line belongs to the first entry or
@@ -76,34 +70,28 @@ func (n *Node) LineComment() string {
 // SetHeadComment replaces the comment lines that [Node.HeadComment] reads
 // with lines. It writes one comment line for each, in the column of the
 // key or the "-", as "# " and its text, or as "#" alone for "". Without
-// lines, SetHeadComment removes the comment lines. Each new line ends with
-// the line break of the line above it, as each line that an edit adds
-// does. When lines read as the comment lines that the place holds,
-// SetHeadComment leaves the text as it is.
+// lines, SetHeadComment removes the comment lines. When lines read as the
+// comment lines that the place holds, SetHeadComment leaves the text as it
+// is.
 //
 // A call on the first entry of a mapping that starts on the line of the
-// "-" of an item writes the lines of the item, above its "-", as
-// HeadComment reads them. Such a call fails as a call on that item fails.
-// So it fails with [ErrProtected] for a protected item. A call on the
-// first entry or item of the document writes the lines right above it. It
-// keeps the comment lines at the top. The new lines then reach the top of
-// the document, so they belong to the document. HeadComment thus reads
-// none there after the call, as after a [Node.Move] with [First].
+// "-" of an item writes the lines of the item. A call on the first entry
+// or item of the document writes the lines right above it. It keeps the
+// comment lines at the top. The new lines then belong to the document, so
+// HeadComment does not read them after the call.
 //
 // A [Func] gives a new entry its comment lines with a Set and then a
 // SetHeadComment on the same Node. SetHeadComment does not change any
-// value. Apply checks the text after the call as [Doc.Apply] describes. At
-// a place that does not hold a value, SetHeadComment does not change the
+// value. At a place that does not hold a value, it does not change the
 // text.
 //
 // SetHeadComment fails with [ErrUsage] at the root. It also fails with
 // ErrUsage for a line that holds a line break, or a character that YAML
-// does not allow in a text. A place inside a flow collection fails with
-// [ErrUnsupported], as [ConstructFlowLayout] names it. A protected value
-// of [WithProtected], and a place inside one, fail with [ErrProtected]. A
-// call fails with ErrUnsupported where its path reaches a construct of the
-// Supported YAML section of the package documentation, as a call of
-// [Node.SetKey] does.
+// does not allow in a text. A protected value of [WithProtected], and a
+// place inside one, fail with [ErrProtected]. A place inside a flow
+// collection fails with [ErrUnsupported], as [ConstructFlowLayout] names
+// it. A call also fails with ErrUnsupported when its path reaches another
+// construct of the Supported YAML section of the package documentation.
 func (n *Node) SetHeadComment(lines ...string) error {
 	named := "sets the head comment of " + n.path.String()
 	c := n.d.modelStart(n, named, false)
@@ -117,25 +105,19 @@ func (n *Node) SetHeadComment(lines ...string) error {
 // SetLineComment replaces the comment that [Node.LineComment] reads with
 // text, which it writes as "# " and text. It keeps the spaces before a
 // comment that it replaces, and it writes one space before a new comment.
-// With "", it removes the comment and the spaces before it. It removes a
-// "#" alone too, which LineComment reads as "". When another text reads as
-// the comment that the line holds, SetLineComment leaves the text as it
-// is.
+// With "", it removes the comment and the spaces before it. When another
+// text reads as the comment that the line holds, SetLineComment leaves the
+// text as it is.
 //
 // A call on an item whose mapping or sequence starts on the line of its
-// "-" writes the comment of the first entry or item of that collection, as
-// LineComment reads it. Such a call fails as a call on that entry or item
-// fails. So it fails with [ErrProtected] for a protected first entry or
-// item. It fails with [ErrUnsupported] where the path of that entry or
-// item reaches a construct of the Supported YAML section.
+// "-" writes the comment of the first entry or item of that collection.
+// Such a call fails as a call on that entry or item fails.
 //
-// A value whose text continues past the line of its key or its "-" does
-// not leave room for a comment at the end of that line. A plain scalar of
-// two lines is such a value. LineComment reads "" there, so a call with ""
-// leaves the text as it is. A call with another text fails with
-// [ErrUnsupported] where its path reaches a construct of the Supported
-// YAML section. Otherwise the call fails, and the document is at fault for
-// the problem.
+// A plain or quoted scalar, or a flow collection, that starts on the line
+// of its key or its "-" and ends on a later line does not leave room for a
+// comment. A call on such a value fails unless text is "", and the
+// document is at fault for the problem. A block scalar takes the comment
+// after its indicator.
 //
 // Otherwise SetLineComment fails as [Node.SetHeadComment] fails, and it
 // does not change any value either.

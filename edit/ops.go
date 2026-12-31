@@ -30,61 +30,34 @@ type KeyValue interface {
 // or its comments. It fails with [ErrUsage] on a sequence item and on the
 // root of the document, because neither has a key.
 //
-// A string key keeps the quotes of the old key. A decode then reads the
-// key that SetKey writes as the string key. So SetKey quotes a key that a
-// decode reads as another value. For example, it writes "0x10" for a
-// rename to 0x10 and "404" for a rename to 404. SetKey leaves the text as
-// it is when the old key has the name key and a path by key selects the
-// entry already. The name of a key is its text, as a path names it, so
-// SetKey(n.Key()) leaves the plain key 200 as it is.
+// A string key keeps the quotes of the old key, and SetKey quotes a key
+// that a decode otherwise reads as another value. So SetKey("404") writes
+// the key "404" in quotes. A rename to the name that the key has already
+// does not change the text, so SetKey(n.Key()) leaves the plain key 200 as
+// it is.
 //
-// A key of another kind than a string takes the text that go-yaml's
-// encoder writes for its value as a key of a map. That encode does not run
-// a marshaler, including those of [WithMarshalers], so SetKey(404) writes
-// the plain key 404 under a marshaler that writes each int as a string.
-// SetKey(true) writes true. A path selects the entry by that text. SetKey
-// leaves the text as it is when the old key is a plain scalar of that text
-// and a path by that text selects the entry already. Every other old key
-// takes the new text, so SetKey(404) rewrites the key "404" as 404.
+// A key of another kind than a string takes the plain text of its value.
+// So SetKey(404) writes the plain key 404, also over the key "404". It
+// does not run a marshaler, including those of [WithMarshalers].
 //
-// A float whose text reads back as another value than the text fails the
-// rename with [ErrUnsupported], as [ConstructKeyText] names it. The float
-// 1.0 is such a key, because its text 1.0 reads as 1. So are the floats
-// that the encoder writes as -0.0, 1.0e+30, .inf, and .nan. The problem
-// has InValue set, because the key comes from the program.
+// SetKey does not change a place that does not hold a value.
 //
-// SetKey does not change a place that does not hold a value. It still
-// fails at the root of an empty document and at a path that ends in an
-// index, as at any root or item.
+// SetKey fails when the mapping holds the new key already. The problem
+// binds at the key that the call renames, and a detail binds at the other
+// key. Under [niceyaml.WithAllowDuplicateKeys], such a rename fails with
+// [ErrUnsupported], as [ConstructRepeatedKey] names it.
 //
-// The parse of a [niceyaml.Source] refuses two keys of one mapping that a
-// decode reads under one name. SetKey fails when the new key has the text
-// of another key of its mapping. The problem binds at the key that the
-// call renames, where the package documentation places an error at a
-// renamed key. It does not match [ErrEngine], and a detail binds at the
-// other key. Under [niceyaml.WithAllowDuplicateKeys], such a rename fails
-// with [ErrUnsupported], as [ConstructRepeatedKey] names it. Without the
-// option, a rename to a key that its mapping repeats fails in the same
-// way. Such a mapping holds two keys of one text that a decode names
-// apart, such as ~ and "~".
+// SetKey also fails with ErrUnsupported for:
 //
-// A key of the mapping that a decode reads as another value than its text,
-// such as 3.10, changes these failures. Every rename of that key fails
-// with ErrUnsupported, as [ConstructKeyText] names it, even a rename to
-// its own text. A rename of another key to the text of that key fails the
-// same way, with or without WithAllowDuplicateKeys. The problem binds at
-// that key, and not at the key that the call renames.
+//   - a key of the mapping that a decode reads as another value than its
+//     text, such as 3.10, as [ConstructKeyText] names it. Such a key
+//     refuses its own rename and a rename of another key to its text.
+//   - an argument that reads so, such as the float 1.0, whose text reads
+//     as 1. The InValue field of the [*UnsupportedError] is then true.
+//   - a rename that hides or reveals an entry of a `<<` merge key, as
+//     [ConstructMergeKeys] names it
 //
-// A decode gives the key 3.10 the name 3.1. Under WithAllowDuplicateKeys,
-// a rename to that name fails as ConstructKeyText names it too. Without
-// the option, it fails as a rename to the text of another key does. A
-// decode into a map names the key null by its text. A rename to null
-// beside that key fails as ConstructKeyText names it, with or without the
-// option.
-//
-// A rename in a mapping with a `<<` merge key that hides or reveals a
-// merged entry fails with ErrUnsupported too, as [ConstructMergeKeys]
-// names it. When the merge key reads a reference document, the rename
+// In a mapping whose `<<` merge key reads a reference document, a rename
 // fails with a problem that matches [paths.ErrReferenceAlias], as the
 // Edits section of the package documentation describes.
 func (n *Node) SetKey[K KeyValue](key K, opts ...EditOption) error {
@@ -639,50 +612,17 @@ func WithReason(reason string) ReasonOption {
 // Remove removes the entry or the item, with its comments. [Doc.Removals]
 // lists the removal of a value of the user's text.
 //
-// In a flow collection, Remove deletes the text of the entry or the item
-// with its comma. When a comment ends the last line of that text and no
-// other text remains on that line, Remove deletes the comment too. A comma
-// that starts that line and follows the entry or the item before does not
-// count as other text. When no other text remains on the lines of that
-// text, Remove deletes the lines. When other text remains only before that
-// text on its line, Remove also deletes the spaces and tabs around that
-// text. The line then does not end with them. Remove keeps a space before
-// a comment that remains right after other text, so the comment still
-// reads as a comment.
-//
 // Remove also deletes blank lines next to the lines that it deletes. When
-// blank lines come both before and after those lines, it deletes one blank
-// line after them. When only blank lines and a "..." document end marker
-// follow them, it deletes the blank lines before them. When only blank
-// lines, a "---" document header, and directives come before them, it
-// deletes the blank lines after them. The document thus does not gain a
-// blank line at its start or its end.
-//
-// A block collection that Remove empties becomes "{}" or "[]". At the
-// root, the "{}" or "[]" takes the place of the lines of the collection,
-// on a line of its own, and ends with the line break of the last of them.
-// A text without a final newline thus still ends without one. Remove keeps
-// the blank lines next to those lines.
-//
-// A later edit that adds to the "{}" or "[]" writes block lines in its
-// place. That edit keeps a comment after the "{}" or "[]" on its line, and
-// it writes the block lines below the comment. At the root and in an item
-// of a block sequence, an anchor or a tag on the line of the "{}" or "[]"
-// keeps it in flow style, as in "- &x {}". A root whose anchor or tag has
-// a line of its own takes the block lines below that line.
+// blank lines come both before and after those lines, it deletes one of
+// them. The document does not gain a blank line at its start or its end. A
+// block collection that Remove empties becomes "{}" or "[]".
 //
 // Remove fails with [ErrUnsupported] when an alias outside the entry or
 // the item reads an anchor inside it, as [ConstructAliasCopy] names it.
-// The engine does not write a copy of the value at the alias, so a program
-// removes the aliases first, as the package documentation describes. In a
-// mapping whose `<<` merge key reads a reference document, a Remove of an
-// entry fails with a problem that matches [paths.ErrReferenceAlias], as
-// the Edits section of the package documentation describes.
-//
-// When an entry or an item starts on the line of the "-" of an item,
-// Remove keeps the "-". The next entry or item then takes that line, with
-// its comments. When another comment line lies between the two, the "-"
-// ends its line instead.
+// The Supported YAML section of the package documentation tells how to
+// remove such a value. In a mapping whose `<<` merge key reads a reference
+// document, a Remove of an entry fails with a problem that matches
+// [paths.ErrReferenceAlias], as the Edits section describes.
 //
 // Remove does not change a place that does not hold a value. A Remove of
 // the root fails with [ErrUsage], even at the root of an empty document,

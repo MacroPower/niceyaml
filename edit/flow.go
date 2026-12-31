@@ -12,8 +12,9 @@ import (
 // flowRun returns node, a value of the current text, in flow style, as an
 // edit writes it in a flow collection. Each anchor, tag, alias, and scalar
 // of one line keeps its text, with the origins of its bytes. The exception
-// is a plain string that go-yaml's flow encoder writes otherwise. Each
-// mapping keeps the order of its entries.
+// is a plain string that go-yaml's flow encoder writes otherwise, such as
+// x:y or the YAML 1.1 word yes. Each mapping keeps the order of its
+// entries.
 //
 // A block scalar, a string of several lines, and such a plain string take
 // the text of the encoder, as [encodedString] gives it in flow style. An
