@@ -7439,6 +7439,51 @@ func TestTokenize_Values(t *testing.T) {
 			input: "v: \"a\\x20\\\n\n b\"",
 			want:  "a \nb",
 		},
+		"space before an escaped line break and an empty line": {
+			// Go-yaml reads "a\nb".
+			input: "v: \"a \\\n\n b\"",
+			want:  "a \nb",
+		},
+		"spaces before an escaped line break and two empty lines": {
+			// Go-yaml reads "a\n\nb".
+			input: "v: \"a  \\\n\n\n b\"",
+			want:  "a  \n\nb",
+		},
+		"space before an escaped crlf and an empty line": {
+			// Go-yaml reads "a\n\nb".
+			input: "v: \"a \\\r\n\r\n b\"",
+			want:  "a \nb",
+		},
+		"space before an escaped line break and a line of blanks": {
+			// Go-yaml reads "a\nb".
+			input: "v: \"a \\\n \t \n b\"",
+			want:  "a \nb",
+		},
+		"space before two escaped line breaks and an empty line": {
+			// Go-yaml reads "a\nb".
+			input: "v: \"a \\\n \\\n\n b\"",
+			want:  "a \nb",
+		},
+		"space of a folded line break before an escaped line break and an empty line": {
+			// Go-yaml reads "a\nb".
+			input: "v: \"a\n \\\n\n b\"",
+			want:  "a \nb",
+		},
+		"space alone before an escaped line break and an empty line": {
+			// Go-yaml reads "\nb".
+			input: "v: \" \\\n\n b\"",
+			want:  " \nb",
+		},
+		"space before an escaped line break and an empty line at the end": {
+			// Go-yaml reads "a\n".
+			input: "v: \"a \\\n\n \"",
+			want:  "a \n",
+		},
+		"space before an escaped line break and text": {
+			// Control: go-yaml reads the same text.
+			input: "v: \"a \\\n b \n c\"",
+			want:  "a b c",
+		},
 		"space after an escaped backslash before a line break": {
 			// Control: go-yaml reads the same text.
 			input: "v: \"a\\\\ \n b\"",

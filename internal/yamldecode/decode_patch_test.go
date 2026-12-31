@@ -20242,12 +20242,13 @@ func TestUnmarshalerBytesEscapedQuoteAtLineStart(t *testing.T) {
 	}
 }
 
-func TestUnmarshalerBytesEscapedSpaceBeforeLineBreak(t *testing.T) {
+func TestUnmarshalerBytesContentSpaceBeforeLineBreak(t *testing.T) {
 	t.Parallel()
 
 	// Go-yaml drops a space that an escape writes at the end of a line of a
-	// double-quoted scalar. So the text that an unmarshaler gets writes such a
-	// scalar with Go's quoting of its value.
+	// double-quoted scalar. It also drops the spaces before an escaped line
+	// break that an empty line follows. So the text that an unmarshaler gets
+	// writes such a scalar with Go's quoting of its value.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -20283,6 +20284,58 @@ func TestUnmarshalerBytesEscapedSpaceBeforeLineBreak(t *testing.T) {
 		"escaped line break and empty line after the escape": {
 			src:  "v:\n  k: \"a\\x20\\\n\n    b\"\n",
 			want: `k: "a \nb"`,
+		},
+		"escaped line break and empty line": {
+			src:  "v:\n  k: \"a \\\n\n    b\"\n",
+			want: `k: "a \nb"`,
+		},
+		"escaped crlf and empty line": {
+			src:  "v:\r\n  k: \"a \\\r\n\r\n    b\"\r\n",
+			want: `k: "a \nb"`,
+		},
+		"folded crlf, escaped crlf, and empty line": {
+			src:  "v:\r\n  k: \"a\r\n    \\\r\n\r\n    b\"\r\n",
+			want: `k: "a \nb"`,
+		},
+		"two escaped line breaks and empty line": {
+			src:  "v:\n  k: \"a \\\n    \\\n\n    b\"\n",
+			want: `k: "a \nb"`,
+		},
+		"folded line break, escaped line break, and empty line": {
+			src:  "v:\n  k: \"a\n    \\\n\n    b\"\n",
+			want: `k: "a \nb"`,
+		},
+		"text below the first line, escaped line break, and empty line": {
+			src:  "v:\n  k: \"a\n    b \\\n\n    c\"\n",
+			want: `k: "a b \nc"`,
+		},
+		"escape below the first line, escaped line break, and empty line": {
+			src:  "v:\n  k: \"a\n    \\\" \\\n\n    c\"\n",
+			want: `k: "a \" \nc"`,
+		},
+		"indent between two escaped line breaks and empty line": {
+			src:  "v:\n  k: \"a\\\n    \\\n\n    b\"\n",
+			want: "k: \"a\\\n  \\\n\n  b\"",
+		},
+		"escaped line break and empty line in a flow sequence": {
+			src:  "v: [\"a \\\n\n  b\", 1]\n",
+			want: `["a \nb", 1]`,
+		},
+		"space before an escaped line break": {
+			src:  "v:\n  k: \"a \\\n    b\n    c\"\n",
+			want: "k: \"a \\\n  b\n  c\"",
+		},
+		"escaped line break without a space before it": {
+			src:  "v:\n  k: \"a\\\n\n    b\"\n",
+			want: "k: \"a\\\n\n  b\"",
+		},
+		"escaped crlf without an empty line": {
+			src:  "v:\r\n  k: \"a \\\r\n    b\"\r\n",
+			want: "k: \"a \\\n  b\"",
+		},
+		"empty line before an escaped line break": {
+			src:  "v:\n  k: \"a\n\n    \\\n\n    b\"\n",
+			want: "k: \"a\n\n  \\\n\n  b\"",
 		},
 		"flow sequence": {
 			src:  "v: [\"a\\x20\n  b\", 1]\n",

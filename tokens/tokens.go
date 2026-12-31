@@ -503,6 +503,10 @@ import (
 //     a line break after it does not fold it away. The lexer drops it with
 //     the unescaped spaces there. So it reads "a: \"b\\x20\n  c\"" as
 //     {a: "b c"}. The copy reads {a: "b  c"}.
+//   - The spaces before an escaped line break of a double-quoted scalar are
+//     content. So an empty line after that line break does not fold them
+//     away. The lexer drops them. So it reads "a: \"b \\\n\n  c\"" as
+//     {a: "b\nc"}. The copy reads {a: "b \nc"}.
 //   - A "#" opens a comment only after a space, a tab, or a line break, or
 //     at the start of the source. Outside a plain scalar, the copy reports
 //     a "#" that another rune precedes as an invalid token that runs to

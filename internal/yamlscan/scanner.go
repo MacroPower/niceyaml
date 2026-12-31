@@ -466,7 +466,7 @@ func (s *Scanner) scanDoubleQuote(ctx *Context) (*token.Token, error) {
 	misindented := false         // niceyaml: a line of the scalar does not pass the indent.
 	checkLine := false           // niceyaml: the next text of the line is its first.
 	indent := s.quoteIndent(ctx) // niceyaml: each line of the scalar passes this indent.
-	escapeEnd := 0               // niceyaml: the length of value after the last escape.
+	contentEnd := 0              // niceyaml: folding does not drop the spaces of value before this index.
 
 	for idx := startIndex; idx < size; idx++ {
 		if !isNewLine {
@@ -487,10 +487,10 @@ func (s *Scanner) scanDoubleQuote(ctx *Context) (*token.Token, error) {
 		if s.isNewLineChar(c) {
 			notSpaceIdx := -1
 			for i := len(value) - 1; i >= 0; i-- {
-				// niceyaml: a space that an escape wrote is content, so
-				// folding keeps it. Upstream drops it with the spaces of
-				// the source.
-				if value[i] == ' ' && i >= escapeEnd {
+				// niceyaml: a space is content when an escape wrote it or
+				// when an escaped line break follows it, so folding keeps
+				// it. Upstream drops it with the other spaces.
+				if value[i] == ' ' && i >= contentEnd {
 					continue
 				}
 				notSpaceIdx = i
@@ -700,6 +700,7 @@ func (s *Scanner) scanDoubleQuote(ctx *Context) (*token.Token, error) {
 				ctx.addOriginBuf(nextChar)
 				s.progressColumn(ctx, 1)
 				s.progressLine(ctx)
+				contentEnd = len(value) // niceyaml: the spaces before the escape are content.
 				idx++
 				continue
 			case '\r':
@@ -727,10 +728,7 @@ func (s *Scanner) scanDoubleQuote(ctx *Context) (*token.Token, error) {
 					),
 				)
 			}
-			// niceyaml: an escaped line break writes nothing to value.
-			if nextChar != '\r' {
-				escapeEnd = len(value)
-			}
+			contentEnd = len(value) // niceyaml: what the escape wrote and the spaces before it are content.
 			idx += progress
 			s.progressColumn(ctx, progress)
 			continue

@@ -20846,6 +20846,11 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "? \"a\\x20\n b\"\n: 1\n",
 			want:  map[string]any{"a  b": uint64(1)},
 		},
+		"space before an escaped line break and an empty line inside a double-quoted value": {
+			// Go-yaml drops the space, so it reads "a\nb".
+			input: "v: \"a \\\n\n b\"\n",
+			want:  map[string]any{"v": "a \nb"},
+		},
 		"crlf inside a double-quoted item of a flow sequence": {
 			input: stringtest.LinesCRLF(`m: ["b`, `  c"]`),
 			want:  map[string]any{"m": []any{"b c"}},

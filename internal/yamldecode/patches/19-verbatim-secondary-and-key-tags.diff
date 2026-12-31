@@ -334,7 +334,7 @@
  	f.commentIndent = -1
  	if cm := f.dropped[tk]; cm != nil && f.existsComment {
  		text += cm.Origin
-@@ -874,6 +1090,128 @@
+@@ -874,6 +1090,138 @@
  	f.spent[next] += lineBreaks(cm.Origin)
  }
  
@@ -363,7 +363,7 @@
 +// scanner gives those blanks to the scalar, and a colon can follow them,
 +// as in "{'a'\t: 1}". Go-yaml refuses a tab between a quoted key and its
 +// colon. When a tab stands between the quotes of tk, or when
-+// blankAfterEscape or escapedSpaceAtBreak reports the scalar, quoteTabs also
++// blankAfterEscape or contentSpaceAtBreak reports the scalar, quoteTabs also
 +// writes Go's quoting of the value of tk in place of the scalar. Each escape
 +// of Go's quoting is a YAML escape, so go-yaml reads the value back. The
 +// text keeps the other blanks and line breaks around the scalar.
@@ -379,7 +379,7 @@
 +	}
 +	scalar := text[open : end+1]
 +	if strings.Contains(scalar, "\t") || quote == '\'' && blankAfterEscape(scalar) ||
-+		quote == '"' && escapedSpaceAtBreak(scalar) {
++		quote == '"' && contentSpaceAtBreak(scalar) {
 +		scalar = strconv.Quote(tk.Value)
 +	}
 +	rest := text[end+1:]
@@ -409,39 +409,49 @@
 +	return false
 +}
 +
-+// escapedSpaceAtBreak reports whether a line of scalar, a double-quoted scalar
-+// with its quotes, ends in the escape of a space. Spaces and escaped line
-+// breaks can stand between the escape and the line break. Go-yaml drops such a
-+// space with the spaces that folding drops. So it reads "a b" for the value
-+// "a  b" of "\"a\\x20\n b\"".
-+func escapedSpaceAtBreak(scalar string) bool {
-+	escaped := false
++// contentSpaceAtBreak reports whether folding a line break of scalar, a
++// double-quoted scalar with its quotes, meets a space that is content. A space
++// is content when an escape writes it or when an escaped line break follows
++// it. Only spaces and escaped line breaks can stand between such a space and
++// the line break. Go-yaml drops the space with the spaces that folding drops.
++// So it reads "a b" for the value "a  b" of "\"a\\x20\n b\"", and "a\nb" for
++// the value "a \nb" of "\"a \\\n\n b\"".
++func contentSpaceAtBreak(scalar string) bool {
++	scalar = normalizeNewLineChars(scalar)
++	space := false     // The value ends in a space.
++	content := false   // That space is content.
++	lineStart := false // Only spaces stand before i on its line, below the first.
 +	for i := 1; i < len(scalar)-1; i++ {
 +		switch scalar[i] {
 +		case ' ':
-+		case '\n', '\r':
-+			if escaped {
++			// The spaces that open a line are its indent.
++			space = space || !lineStart
++		case '\n':
++			if content {
 +				return true
 +			}
++			// Folding writes a space for a line break after text, and a line
++			// feed for an empty line.
++			space, lineStart = !lineStart, true
 +		case '\\':
 +			i++
 +			switch rest := scalar[i:]; {
-+			case rest[0] == '\n' || rest[0] == '\r':
-+				// The escaped line break writes nothing to the value.
++			case rest[0] == '\n':
++				content, lineStart = space, true
 +			case rest[0] == ' ':
-+				escaped = true
++				space, content, lineStart = true, true, false
 +			default:
 +				// Skip the digits of the escape, which are not text of the line.
-+				escaped = false
++				space, content, lineStart = false, false, false
 +				for _, code := range []string{"x20", "u0020", "U00000020"} {
 +					if strings.HasPrefix(rest, code) {
-+						escaped = true
++						space, content = true, true
 +						i += len(code) - 1
 +					}
 +				}
 +			}
 +		default:
-+			escaped = false
++			space, content, lineStart = false, false, false
 +		}
 +	}
 +	return false

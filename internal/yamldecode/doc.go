@@ -121,10 +121,12 @@
 // as the indent of the line. It drops a space there, and it reads a line break
 // there as an empty line. So the text writes such a scalar in double quotes, as
 // in "\"a ' b\"" where go-yaml reads "a 'b" or "a '\nb". Go-yaml drops a space
-// that an escape writes right before a line break of a double-quoted scalar. So
-// the text writes such a scalar on one line, as in "\"a  b\"" for
-// "\"a\\x20\n b\"". The diffs also add the options and error types of this
-// package. The tests in decode_patch_test.go pin each case.
+// that an escape writes right before a line break of a double-quoted scalar. It
+// also drops the spaces before an escaped line break that an empty line follows.
+// So the text writes such a scalar on one line, as in "\"a  b\"" for
+// "\"a\\x20\n b\"" and "\"a \\nb\"" for "\"a \\\n\n b\"". The diffs also add
+// the options and error types of this package. The tests in decode_patch_test.go
+// pin each case.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml that
 // the copy needs outside those files. The decode options are copies of
