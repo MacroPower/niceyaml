@@ -1,15 +1,17 @@
 package lcs
 
-// compact slides each run of changes that recurse marked with
-// [shiftBoundaries], then returns the ops that the marks describe. A slide
-// swaps a changed line with an equal line beside its run. The two inputs
-// still pair up the same set of lines, and only the place of each run
-// among them changes. Sliding does not fully undo where recurse put a run
-// among equal lines. The pass over before reads the marks of after before
-// they slide, as GNU diff does. So two placements of a run in after might
-// settle into different results. When the inputs share several longest
-// common subsequences, the split points that midpoint finds still choose
-// which one the result keeps.
+// compact slides each marked run of changed lines with [shiftBoundaries],
+// then returns the ops that the marks describe. A slide swaps a changed
+// line with an equal line beside its run. The unchanged lines thus keep
+// their content and their order, and only the place of each run among them
+// changes.
+//
+// The slides do not fully undo where recurse put a run among equal lines.
+// The pass over before reads the marks of after before they slide, as GNU
+// diff does. So two placements of a run in after might settle into
+// different results. When the inputs share several longest common
+// subsequences, the split points that midpoint finds still choose which
+// one the result keeps.
 func (b *buffers) compact(before, after []string) []Op {
 	shiftBoundaries(before, b.changedBefore, b.changedAfter)
 	shiftBoundaries(after, b.changedAfter, b.changedBefore)
@@ -54,9 +56,9 @@ func (b *buffers) compact(before, after []string) []Op {
 }
 
 // shiftBoundaries slides each run of changed lines in one input to a
-// canonical place, following shift_boundaries in GNU diff. The changed
-// slice marks the changed lines of lines, and other marks those of the
-// other input.
+// canonical place, as shift_boundaries in GNU diff does. The changed slice
+// marks the changed lines of lines, and other marks those of the other
+// input.
 //
 // A run can move down by one line when its first line equals the line
 // below it. The two lines then swap roles, and the unchanged lines still
@@ -66,9 +68,9 @@ func (b *buffers) compact(before, after []string) []Op {
 // Each run moves up as far as it can and merges with any run it meets,
 // then moves down as far as it can. The run then moves back up to the last
 // place where its end aligns with a run of changes in the other input. A
-// replaced line thus stays next to its replacement. Without such a place,
-// the run stays as far down as it goes. So a deleted copy of a repeated
-// block shows as the last copy.
+// replaced line thus sits next to its replacement. Without such a place,
+// the run does not move back up. So a deleted copy of a repeated block
+// shows as the last copy.
 func shiftBoundaries(lines []string, changed, other []bool) {
 	n := len(lines)
 
@@ -154,7 +156,7 @@ func shiftBoundaries(lines []string, changed, other []bool) {
 			}
 
 			// A run that merged with another might move further, so repeat
-			// until its length holds.
+			// until a pass does not change its length.
 			if runLength == i-start {
 				break
 			}

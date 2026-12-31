@@ -228,8 +228,8 @@ func TestHirschberg_DiffScales(t *testing.T) {
 	t.Parallel()
 
 	// Each case times one diff of a large input against many diffs of a
-	// small one. Both timings cover the same number of lines, so they take
-	// about as long when the time of a diff grows with the number of its
+	// small one. Both timings cover the same number of lines. So they are
+	// about equal when the time of a diff grows with the number of its
 	// lines. When the time grows with the square of that number, the large
 	// diff takes about 16 times as long. The test fails at 5 times as long.
 	//
@@ -255,9 +255,9 @@ func TestHirschberg_DiffScales(t *testing.T) {
 		wantEqual int
 	}{
 		// Changing the first and last lines leaves the inputs without a
-		// shared start or end to pair. A search whose time grows with the
-		// product of the input lengths is slow here, and one that scales
-		// with the number of changed lines is fast.
+		// shared start or end to pair up. A search whose time grows with
+		// the product of the input lengths is slow here. A search whose
+		// time grows with the number of changed lines is fast.
 		"far_edits": {
 			after: func(before []string, i int) string {
 				switch i {
@@ -445,9 +445,9 @@ func numberedLines(n int) []string {
 }
 
 // requireValidOps checks that ops transform before into after. Each index
-// of either input appears once and in order, each [lcs.OpEqual] pairs
-// lines with the same content, and within each run of changes every
-// [lcs.OpDelete] comes before every [lcs.OpInsert].
+// of either input must appear once and in order, and each [lcs.OpEqual]
+// must pair lines with the same content. Within each run of changes, every
+// [lcs.OpDelete] must come before every [lcs.OpInsert].
 func requireValidOps(t *testing.T, before, after []string, ops []lcs.Op) {
 	t.Helper()
 
@@ -500,7 +500,8 @@ func requireValidOps(t *testing.T, before, after []string, ops []lcs.Op) {
 }
 
 // kindsOf returns the kinds of ops as one rune each: "=" for
-// [lcs.OpEqual], "-" for [lcs.OpDelete], and "+" for [lcs.OpInsert].
+// [lcs.OpEqual], "-" for [lcs.OpDelete], "+" for [lcs.OpInsert], and "?"
+// for any other kind.
 func kindsOf(ops []lcs.Op) string {
 	var sb strings.Builder
 

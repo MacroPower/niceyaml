@@ -17,29 +17,30 @@ type Algorithm interface {
 	// The operations must hold every element of each slice once, in order.
 	// The Before indices of the [OpEqual] and [OpDelete] operations count
 	// from 0 to len(before)-1. The After indices of the [OpEqual] and
-	// [OpInsert] operations count from 0 to len(after)-1. Between two
-	// [OpEqual] operations, the deletions and insertions might come in any
-	// order. The diff package panics when the operations break this rule.
+	// [OpInsert] operations count from 0 to len(after)-1. The diff package
+	// panics when the operations break this rule. Between two [OpEqual]
+	// operations, a deletion can come before or after an insertion.
 	//
-	// An Algorithm should check ctx while it works and return the error of
-	// ctx after ctx ends, so a deadline bounds a costly diff. The diff
-	// package returns a non-nil error as it is, and it reads the
+	// An Algorithm should check ctx during its work and return the error
+	// of ctx when ctx has ended, so a deadline bounds a costly diff. The
+	// diff package returns a non-nil error as it is, and it reads the
 	// operations only when the error is nil.
 	Diff(ctx context.Context, before, after []string) ([]Op, error)
 }
 
-// OpKind represents the kind of diff operation.
+// OpKind represents the kind of an [Op].
 type OpKind int
 
 // [OpKind] constants.
 const (
-	// OpEqual indicates that the element exists in both sequences.
+	// OpEqual keeps an element of before that pairs with an equal element
+	// of after.
 	OpEqual OpKind = iota
-	// OpDelete indicates that the element exists only in the before
-	// sequence.
+	// OpDelete deletes an element of before. An equal element can still
+	// exist in after, such as when an element moves.
 	OpDelete
-	// OpInsert indicates that the element exists only in the after
-	// sequence.
+	// OpInsert inserts an element of after. An equal element can still
+	// exist in before, such as when an element moves.
 	OpInsert
 )
 
@@ -58,14 +59,15 @@ func (k OpKind) String() string {
 	}
 }
 
-// Op represents a diff operation with its index in each input sequence.
+// Op represents a diff operation with the index of its element in each
+// input slice.
 //
-// Kind is one of [OpEqual], [OpDelete], or [OpInsert], and consumers such
-// as the diff package reject any other value. Before is the index into the
-// before sequence, and After is the index into the after sequence. The
-// side that an operation does not touch holds -1, so an [OpInsert] holds
-// -1 in Before and an [OpDelete] holds -1 in After. An [OpEqual] holds an
-// index in both.
+// Kind is one of [OpEqual], [OpDelete], or [OpInsert], and the diff
+// package panics on any other value. Before is the index into the before
+// slice, and After is the index into the after slice. The side that an
+// operation does not touch holds -1, so an [OpInsert] holds -1 in Before
+// and an [OpDelete] holds -1 in After. An [OpEqual] holds an index in
+// both.
 type Op struct {
 	Kind   OpKind
 	Before int

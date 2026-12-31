@@ -6,7 +6,8 @@ import (
 	"sync"
 )
 
-// Hirschberg implements [Algorithm] with a space-efficient LCS algorithm.
+// Hirschberg implements [Algorithm] with a space-efficient search for a
+// longest common subsequence.
 //
 // [Hirschberg.Diff] splits the inputs in two at a point that some shortest
 // edit script passes through. It then solves each half the same way, as
@@ -24,46 +25,46 @@ import (
 // linear time, wherever those lines sit. So does a diff of inputs whose
 // changed lines each appear in only one of them.
 //
-// The search keeps two arrays of O(m+n) integers. The result holds one
-// [Op] per line of either input, so it takes space linear in the length of
-// both inputs as well.
+// A diff takes O(m+n) space for its working buffers and its result. The
+// result holds one [Op] per changed line and one per pair of kept lines.
 //
 // Repeated lines often allow several shortest edit scripts. When the
 // inputs hold the same lines in a different order, several longest common
 // subsequences might exist. The split points of the search decide which
 // one the result keeps.
 //
-// After the search, Hirschberg settles where each run of changed lines
-// sits among the kept lines by sliding it as GNU diff does. A run moves
-// down as far as the content allows, then back up to where it aligns with
-// a run of changes in the other input. A removed or added copy of a
-// repeated block therefore shows as the later copy, and a replaced line
-// stays next to its replacement. Within each run of changes, the deletions
-// come before the insertions.
+// After the search, Hirschberg slides each run of changed lines among the
+// kept lines as GNU diff does. A run moves down as far as the content
+// allows. It then moves back up to the last place where it aligns with a
+// run of changes in the other input, if such a place exists. A removed or
+// added copy of a repeated block therefore shows as the later copy, and a
+// replaced line sits next to its replacement. Within each run of changes,
+// the deletions come before the insertions.
 //
 // A Hirschberg is safe for concurrent use. Each call borrows a set of
 // working buffers from a pool, so concurrent calls never share one. The
-// buffers stay in the pool for later calls until the garbage collector
-// clears the pool. Each call returns a fresh slice.
+// pool keeps the buffers for later calls until the garbage collector
+// clears it.
 //
 // Create instances with [NewHirschberg].
 type Hirschberg struct {
 	pool sync.Pool
 }
 
-// NewHirschberg creates a new [*Hirschberg]. Buffers grow on the first
-// call to [Hirschberg.Diff] and stay pooled for later calls.
+// NewHirschberg creates a new [*Hirschberg]. It does not allocate the
+// working buffers, because [Hirschberg.Diff] allocates them to fit its
+// inputs and pools them for later calls.
 func NewHirschberg() *Hirschberg {
 	return &Hirschberg{}
 }
 
 // Diff returns operations that transform before into after. Each call
-// returns a fresh slice, so it stays valid across later calls.
+// returns a fresh slice, so later calls do not change it.
 //
-// Diff checks ctx when it starts and before each round of its search.
-// After ctx ends, Diff stops within one round and returns nil with the
-// error of ctx, which matches [context.Canceled] or
-// [context.DeadlineExceeded]. It does not return any other error.
+// Diff checks ctx when it starts and before each round of its search. When
+// ctx has ended at a check, Diff returns nil with the error of ctx, which
+// matches [context.Canceled] or [context.DeadlineExceeded]. It does not
+// return any other error.
 func (h *Hirschberg) Diff(ctx context.Context, before, after []string) ([]Op, error) {
 	err := ctx.Err()
 	if err != nil {
@@ -112,7 +113,8 @@ type buffers struct {
 	// afterIDs.
 	beforeIdx, afterIdx []int
 
-	// Whether each input holds a line with a given ID, indexed by ID.
+	// Whether the lines that the search covers in each input include a
+	// line with a given ID, indexed by ID.
 	inBefore, inAfter []bool
 
 	// ID of each line while intern runs. The map is empty between calls,
@@ -120,8 +122,8 @@ type buffers struct {
 	// Clearing a map keeps its capacity.
 	ids map[string]int
 
-	// Changed lines of each input. The search marks them, and compact
-	// slides them into place.
+	// Changed lines of each input. The functions discard and recurse mark
+	// them, and compact slides them into place.
 	changedBefore, changedAfter []bool
 
 	// Estimate of the number of entries ids has room for. It starts at the
@@ -155,7 +157,7 @@ func (b *buffers) reset(beforeLen, afterLen, bLen, aLen int) {
 // distinct lines, and every ID is less than that number.
 func (b *buffers) intern(before, after []string) int {
 	// Inserting into a map and clearing it take time that grows with its
-	// capacity. A map left from a much larger input would slow every later
+	// capacity. A map left from a much larger input slows every later
 	// call, so intern replaces it with one sized for this input.
 	if lines := len(before) + len(after); b.ids == nil || b.idsPeak > 4*lines+64 {
 		b.ids = make(map[string]int, len(before))
@@ -193,16 +195,16 @@ func (b *buffers) intern(before, after []string) int {
 }
 
 // discard marks as changed each line of b.beforeIDs and b.afterIDs whose
-// ID the other input does not hold, and it drops that line from the
-// search. No common subsequence can hold such a line. Each such line adds
-// to the number of edits that the search walks through. Without this step,
-// inputs that share few lines take time close to the square of their
-// length.
+// ID the other of the two slices does not hold. It drops that line from
+// the search, because no common subsequence of the two can hold it. Each
+// such line adds to the number of edits that the search walks through.
+// Without this step, inputs that share few lines take time close to the
+// square of their length.
 //
 // The lines left keep their order at the front of b.beforeIDs and
-// b.afterIDs, and b.beforeIdx and b.afterIdx record the index of each one
-// in its input. The first entry of b.beforeIDs and of b.afterIDs is the
-// line at index offset of its input.
+// b.afterIDs. The slices b.beforeIdx and b.afterIdx record the index of
+// each one in its input. When the call starts, the first entry of
+// b.beforeIDs and of b.afterIDs is the line at index offset of its input.
 func (b *buffers) discard(offset, numIDs int) {
 	b.inBefore = cleared(b.inBefore, numIDs)
 	b.inAfter = cleared(b.inAfter, numIDs)
@@ -219,11 +221,12 @@ func (b *buffers) discard(offset, numIDs int) {
 	b.afterIDs, b.afterIdx = keepShared(b.afterIDs, b.afterIdx, b.inBefore, b.changedAfter, offset)
 }
 
-// keepShared moves each entry of ids whose ID inOther holds to the front
-// of ids, in order. It empties idx first, then records the index of the
-// line of each kept entry in idx. It marks each line it drops in changed,
-// and it returns the kept IDs and their indices. The entry at position i
-// of ids names the input line at index offset+i.
+// keepShared moves each entry of ids that inOther marks to the front of
+// ids, in order. The entry at position i of ids names the input line at
+// index offset+i when the call starts. The function empties idx first,
+// then records the index of the line of each kept entry in idx. It marks
+// each line it drops in changed, and it returns the kept IDs and their
+// indices.
 func keepShared(ids, idx []int, inOther, changed []bool, offset int) ([]int, []int) {
 	kept := ids[:0]
 	idx = idx[:0]
@@ -263,14 +266,15 @@ func commonEnds(before, after []string) (int, int) {
 // recurse marks the input lines behind b.beforeIDs[bStart:bEnd] and
 // b.afterIDs[aStart:aEnd] that a shortest edit script of those ranges
 // deletes or inserts. It splits both ranges at the point that midpoint
-// finds and solves each half the same way. It returns the error of ctx
-// after ctx ends, as midpoint does.
+// finds and solves each half the same way. It returns the error of
+// midpoint as it is.
 func (b *buffers) recurse(ctx context.Context, bStart, bEnd, aStart, aEnd int) error {
 	before, after := b.beforeIDs, b.afterIDs
 
 	// Lines the ranges share at the start and at the end pair up in order.
 	// Trimming them also leaves midpoint two ranges that need at least two
-	// edits, so each half it returns holds fewer lines than both ranges.
+	// edits. So each half beside the point it returns holds fewer lines
+	// than the two ranges together.
 	for bStart < bEnd && aStart < aEnd && before[bStart] == after[aStart] {
 		bStart++
 		aStart++
@@ -316,21 +320,22 @@ func (b *buffers) recurse(ctx context.Context, bStart, bEnd, aStart, aEnd int) e
 // It follows diag in GNU diff without its heuristics, the linear-space
 // search from Myers' "An O(ND) Difference Algorithm". Point (x, y) lies on
 // diagonal x-y. A forward walk starts at (0, 0) and a backward walk at the
-// ends of both inputs. Each step, each walk reaches one edit further on
-// every diagonal it can, then follows equal lines as far as they go. The
-// search stops where the two walks meet on a diagonal. On each diagonal, a
-// walk takes whichever of the deletion and the insertion reaches further
-// along it. When both reach the same point, the walk records only that
-// point, so the choice does not change the result.
+// ends of both inputs. In each round, each walk reaches one edit further
+// on every diagonal it can, then follows the equal lines there to their
+// end. The search stops where the two walks meet on a diagonal. On each
+// diagonal, a walk takes whichever of the deletion and the insertion
+// reaches further along it. When both reach the same point, the walk
+// records only that point, so the choice does not change the result.
 //
 // The caller must pass two non-empty inputs and must trim the lines that
 // both share at the start and at the end. Such inputs need at least two
 // edits.
 //
-// Midpoint checks ctx before each round of the two walks and returns the
-// error of ctx after ctx ends. Each round costs time in proportion to the
-// number of diagonals the walks cover, so a round ends soon after ctx
-// ends.
+// Before each round of the two walks, midpoint checks ctx, and it returns
+// the error of ctx when ctx has ended. The time of a round grows with the
+// number of diagonals that the walks cover and the number of equal lines
+// that they follow there. So midpoint does not search for longer than one
+// round after ctx ends.
 func (b *buffers) midpoint(ctx context.Context, before, after []int) (int, int, error) {
 	n, m := len(before), len(after)
 
@@ -342,8 +347,8 @@ func (b *buffers) midpoint(ctx context.Context, before, after []int) (int, int, 
 	dmin, dmax := -m, n
 	fmid, bmid := 0, n-m
 
-	// The walks meet after the forward walk's step when the diagonals they
-	// start on differ in parity, and after the backward walk's otherwise.
+	// The walks meet in the forward half of a round when the diagonals
+	// they start on differ in parity, and in the backward half otherwise.
 	odd := (fmid-bmid)&1 != 0
 
 	fwd[fmid+off] = 0
@@ -358,8 +363,10 @@ func (b *buffers) midpoint(ctx context.Context, before, after []int) (int, int, 
 			return 0, 0, err //nolint:wrapcheck // The error of ctx, as Diff documents.
 		}
 
-		// Widen the forward walk by one diagonal on each side. A new
-		// diagonal gets a neighbor that no step can extend.
+		// Widen the forward walk by one diagonal on each side, or narrow
+		// it on a side that is already at the last diagonal. The -1
+		// beyond a new diagonal makes the step onto that diagonal come
+		// from its other neighbor.
 		if fmin > dmin {
 			fmin--
 			fwd[fmin-1+off] = -1
@@ -397,7 +404,8 @@ func (b *buffers) midpoint(ctx context.Context, before, after []int) (int, int, 
 			}
 		}
 
-		// Widen the backward walk the same way.
+		// Widen or narrow the backward walk the same way, with n+1 in
+		// place of -1.
 		if bmin > dmin {
 			bmin--
 			bwd[bmin-1+off] = n + 1

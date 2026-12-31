@@ -1,21 +1,21 @@
 // Package lcs computes minimal edit sequences between string slices.
 //
-// A YAML diff shows which lines one version adds, removes, or keeps from
-// the other. An [Algorithm] computes that edit sequence, and callers can
+// A YAML diff shows which lines the later of two versions adds, removes,
+// or keeps. An [Algorithm] computes that edit sequence, and callers can
 // supply an Algorithm of their own. [Hirschberg] is the default, and it
 // reuses its memory across repeated comparisons.
 //
 // # Complexity
 //
 // [Hirschberg] finds a longest common subsequence (LCS) of the two inputs.
-// The standard dynamic programming approach fills an m by n table, so it
-// takes O(m*n) time and space whatever the inputs hold. [Hirschberg]
-// splits the inputs at a point that some shortest edit script passes
-// through and solves each half the same way. It finds each split point
-// with Myers' O(ND) search, which spends time in proportion to the input
-// lengths times the number of changed lines. A diff of large inputs that
-// differ in a few lines therefore runs in close to linear time, however
-// far apart those lines sit.
+// For inputs of m and n lines, the standard dynamic programming approach
+// fills an m by n table. So it takes O(m*n) time and space whatever the
+// inputs hold. [Hirschberg] splits the inputs at a point that some
+// shortest edit script passes through and solves each half the same way.
+// It finds each split point with Myers' O(ND) search, which takes time in
+// proportion to the input lengths times the number of changed lines. A
+// diff of large inputs that differ in a few lines therefore runs in close
+// to linear time, however far apart those lines sit.
 //
 // A line that only one input holds is always a change, so [Hirschberg]
 // marks it and excludes it from the search. Such lines do not add search
@@ -24,28 +24,29 @@
 //
 // The context that [Algorithm.Diff] takes bounds that time. [Hirschberg]
 // checks the context before each round of its search and returns the error
-// of the context after the context ends. It keeps the result exact, so a
-// diff that runs out of time fails rather than returning a longer edit
-// sequence.
+// of the context when the context has ended. A diff that runs out of time
+// thus fails and does not return a longer edit sequence.
 //
-// The search keeps O(m+n) working memory, and the result holds one
-// operation per line, so [Hirschberg] takes O(m+n) space as well.
+// [Hirschberg] takes O(m+n) space. Its working memory grows with the
+// lengths of the inputs, and the result holds at most one operation per
+// line of each input.
 //
 // # Usage
 //
 // Create a [Hirschberg] instance once and reuse it for multiple
 // comparisons, from any number of goroutines.
 //
-// The instance pools its working buffers, so each call borrows one set
-// from the pool and releases the set to the pool when it finishes. Each
-// call returns a fresh slice:
+// The instance pools its working buffers. Each call borrows one set from
+// the pool, returns the set when it finishes, and gives the caller a fresh
+// slice:
 //
 //	h := lcs.NewHirschberg()
 //	ops, err := h.Diff(ctx, before, after)
 //
 // Each [Op] in the result keeps a line that both inputs share, deletes a
-// line from before, or inserts a line from after. It holds the line's
-// index in each input slice, or -1 for the input it does not touch.
+// line from before, or inserts a line from after. It holds the index of
+// the line in each input slice, or -1 for the input that the operation
+// does not touch.
 //
 // The package does not depend on the rest of niceyaml, so you can develop
 // and test an [Algorithm] on plain string slices. The diff package passes
@@ -53,9 +54,9 @@
 // unless the caller sets another key. It maps each [OpKind] to a line flag
 // when it builds rendering views from the operations.
 //
-// An [Algorithm] of your own should check the context it takes as it
-// works, so a deadline of the caller stops it. It should return the error
-// of the context after the context ends.
+// An [Algorithm] of your own should check its context during its work and
+// return the error of the context when the context has ended. A deadline of
+// the caller then stops it.
 //
 // The operations must hold every element of each input once, in order, as
 // [Algorithm] states. The diff package panics on operations that drop,

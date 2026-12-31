@@ -19,8 +19,8 @@ func BenchmarkHirschberg_Diff(b *testing.B) {
 		before := numberedLines(n)
 
 		// Swapping the first and last lines does not leave a shared start
-		// or end to pair up. Both lines stay in both inputs, so the search
-		// covers both whole inputs with only a few edits.
+		// or end to pair up. Each input still holds both lines, so the
+		// search covers both whole inputs with only a few edits.
 		farSwap := slices.Clone(before)
 		farSwap[0], farSwap[n-1] = farSwap[n-1], farSwap[0]
 
