@@ -468,11 +468,11 @@
 +		return indicator + node
 +	}
 +	switch {
-+	case startsWithLineBreak(node):
-+		indicator += " "
 +	case commentOnLine(n.Start) && f.existsComment && f.flow == 0 && node != "" && start != nil &&
 +		start.Position != nil && start.Position.Line > n.Start.Position.Line:
 +		indicator += " \n"
++	case startsWithLineBreak(node):
++		indicator += " "
 +	}
 +	return indicator + node
 +}

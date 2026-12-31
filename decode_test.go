@@ -47922,14 +47922,15 @@ func TestDocument_Decode_TextOfCommentOfExplicitKeyIndicator(t *testing.T) {
 	t.Parallel()
 
 	// A type that reads text gets the comment on the line of the "?" of an
-	// explicit key on that line, with the key on the next line. A key of a
-	// flow mapping without a colon gets ": null" on its line. A key of a
-	// flow sequence without a colon stays on the line of the "?", and the
-	// comment follows its null. The token after such a key keeps its
-	// column. A line comment of the colon remains after the colon. In a flow
-	// collection, the colon can share the line of the "?". The text reads
-	// as the value that a decode of the document into any gives, and
-	// go-yaml reads it as that value too.
+	// explicit key on that line, with the key on the next line. The blank
+	// lines between the comment and the key remain. A key of a flow mapping
+	// without a colon gets ": null" on its line. A key of a flow sequence
+	// without a colon remains on the line of the "?", and the comment follows
+	// its null. The token after such a key keeps its column. A line comment
+	// of the colon remains after the colon. In a flow collection, the colon
+	// can share the line of the "?". The text reads as the value that a
+	// decode of the document into any gives, and go-yaml reads it as that
+	// value too.
 	tcs := map[string]struct {
 		input string
 		want  rawString
@@ -48045,6 +48046,38 @@ func TestDocument_Decode_TextOfCommentOfExplicitKeyIndicator(t *testing.T) {
 		"flow mapping with crlf line breaks": {
 			input: "v: {? # x\r\n  j: 2}\r\n",
 			want:  "{? # x\r\n  j: 2}\r\n",
+		},
+		"blank line below the comment": {
+			input: "v:\n  ? # x\n\n    a\n  : 1\n",
+			want:  "? # x\n\n  a\n: 1\n",
+		},
+		"two blank lines below the comment": {
+			input: "v:\n  ? # x\n\n\n    a\n  : 1\n",
+			want:  "? # x\n\n\n  a\n: 1\n",
+		},
+		"line of spaces below the comment": {
+			input: "v:\n  ? # x\n  \n    a\n  : 1\n",
+			want:  "? # x\n\n  a\n: 1\n",
+		},
+		"line with a tab below the comment": {
+			input: "v:\n  ? # x\n\t\n    a\n  : 1\n",
+			want:  "? # x\n\n  a\n: 1\n",
+		},
+		"blank line below the comment in a sequence entry": {
+			input: "v:\n  - ? # x\n\n      a\n    : 1\n",
+			want:  "- ? # x\n\n    a\n  : 1\n",
+		},
+		"blank line below the comment in a flow mapping": {
+			input: "v: {? # x\n\n  a: 1}\n",
+			want:  "{? # x\n\n  a: 1}\n",
+		},
+		"blank line below the comment in a flow sequence": {
+			input: "v: [? # x\n\n  a: 1]\n",
+			want:  "[{? # x\n\n  a: 1}]\n",
+		},
+		"blank line below the comment with crlf line breaks": {
+			input: "v:\r\n  ? # x\r\n\r\n    a\r\n  : 1\r\n",
+			want:  "? # x\n\n  a\n: 1\n",
 		},
 		"block scalar key": {
 			input: "v:\n  ? # x\n    |\n    a\n  : 1\n",
@@ -48234,6 +48267,50 @@ func TestDocument_Decode_TextOfCommentsOfExplicitKeyIndicatorAndColon(t *testing
 		"blank line below the comment": {
 			input: "? # d\n\n  a\n: # c\n  2\n",
 			want:  "? # d\n\n  a\n: # c\n  2\n",
+		},
+		"line of spaces below the comment": {
+			input: "? # d\n  \n  a\n: # c\n  2\n",
+			want:  "? # d\n  \n  a\n: # c\n  2\n",
+		},
+		"blank line below the comment with crlf line breaks": {
+			input: "? # c\r\n\r\n  a\r\n: 1\r\n",
+			want:  "? # c\r\n\r\n  a\r\n: 1\r\n",
+		},
+		"blank line below the comment with lone carriage returns": {
+			input: "? # c\r\r  a\r: 1\r",
+			want:  "? # c\r\r  a\r: 1\r",
+		},
+		"blank line below the comment of a quoted key with lone carriage returns": {
+			input: "? # d\r\r  'q'\r: # c\r  1\r",
+			want:  "? # d\r\n\n  'q'\n: # c\r  1\r",
+		},
+		"line of spaces below a comment with trailing spaces": {
+			input: "? # c  \n  \n  a\n: 1\n",
+			want:  "? # c\n  \n  a\n: 1\n",
+		},
+		"blank line below the comment of a key with a null": {
+			input: "? # c\n\n  a\n: null\n",
+			want:  "? # c\n\n  a\n: null\n",
+		},
+		"blank line below the comment of a sequence key": {
+			input: "? # c\n\n  - 1\n  - 2\n: 1\n",
+			want:  "? # c\n\n  - 1\n  - 2\n: 1\n",
+		},
+		"blank line below the comment of a key without a colon": {
+			input: "? # c\n\n  a\n",
+			want:  "? # c\n\n  a\n: null\n",
+		},
+		"two blank lines below the comment of a key without a colon": {
+			input: "? # c\n\n\n  a\n",
+			want:  "? # c\n\n\n  a\n: null\n",
+		},
+		"blank lines below the comments of nested explicit keys": {
+			input: "? # c\n\n  ? # d\n\n    a\n",
+			want:  "? # c\n\n  ? # d\n\n    a\n  : null\n: null\n",
+		},
+		"alias of a mapping with a blank line below the comment": {
+			input: "s: &q\n  ? # c\n\n    a\n  : 1\nt: *q\n",
+			want:  "s: &q\n  ? # c\n\n    a\n  : 1\nt:\n  ? # c\n\n    a\n  : 1\n",
 		},
 		"two pairs": {
 			input: "? # d\n  a\n: # c\n  2\n? # f\n  b\n: # g\n  3\n",

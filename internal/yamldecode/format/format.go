@@ -8117,7 +8117,8 @@ func tagDefault(n ast.Node) (string, bool) {
 // in "a: {?    j: # c\n2}". So formatMappingKey writes a space and a line
 // break after the `?` when the node starts on a later line, unless
 // flowSequenceKeyWithoutColon reports the key. A caller that writes the
-// comment right after the `?` drops that line break.
+// comment right after the `?` drops that line break. It keeps the blank
+// line that the text of the node starts with, as in "? # c\n\n  a".
 //
 // The comment after the colon of the key takes the place of the comment on
 // the line of the `?` in the comment group of the key, as in
@@ -8146,11 +8147,11 @@ func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
 		return commentAfterIndicator(indicator+" \n"+node, lineBlanks(cm))
 	}
 	switch {
-	case startsWithLineBreak(node):
-		indicator += " "
 	case commentOnLine(n.Start) && f.existsComment && node != "" && start != nil &&
 		start.Position != nil && start.Position.Line > n.Start.Position.Line && !f.flowSequenceKeyWithoutColon(n):
 		indicator += " \n"
+	case startsWithLineBreak(node):
+		indicator += " "
 	}
 	return indicator + node
 }
@@ -8219,18 +8220,26 @@ func indicatorLineComment(key *ast.MappingKeyNode) bool {
 
 // commentAfterIndicator returns key, the text of an explicit key, with
 // comment on the line of its `?`, as in "? # c\n  a". The comment ends that
-// line with its own line break, or with "\n" when it has none.
+// line with its own line break, or with "\n" when it has none. The text of
+// a comment also holds the blank lines below it when one of them holds
+// spaces or tabs, as in "? # c\n  \n  a", and those lines remain.
 // formatMappingKey can write a space and a line break after the `?` when a
 // comment follows it on its line. The comment already ends the line of the
 // `?`, so commentAfterIndicator drops that space and that line break.
 func commentAfterIndicator(key, comment string) string {
 	i := strings.Index(key, "?") + 1
 	body := strings.TrimRight(comment, " \t\r\n")
-	lineBreak := "\n"
-	if strings.HasPrefix(comment[len(body):], "\r\n") {
-		lineBreak = "\r\n"
+	tail := strings.TrimLeft(comment[len(body):], " \t")
+	lineBreaks := tail[:strings.LastIndexAny(tail, "\r\n")+1]
+	if lineBreaks == "" {
+		lineBreaks = "\n"
 	}
-	return key[:i] + " " + strings.TrimLeft(body, " \t") + lineBreak + strings.TrimPrefix(key[i:], " \n")
+	rest := strings.TrimPrefix(key[i:], " \n")
+	if strings.HasSuffix(lineBreaks, "\r") && strings.HasPrefix(rest, "\n") {
+		// A "\r" right before a "\n" reads as one line break with it.
+		lineBreaks += "\n"
+	}
+	return key[:i] + " " + strings.TrimLeft(body, " \t") + lineBreaks + rest
 }
 
 // commentOnLine reports whether a comment follows tk on its line.
