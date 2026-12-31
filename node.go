@@ -936,9 +936,10 @@ func (n *Node) Text() string {
 }
 
 // Preamble returns the tokens before the content of the document the Node
-// belongs to. They are the comments and %YAML or %TAG directives above its
-// "---" header, the header itself, and the comments between the header and
-// the first token of the content.
+// belongs to. They are the comments and directive lines above its "---"
+// header, the header itself, and the comments between the header and the
+// first token of content. Every directive line counts, such as a %YAML or
+// %TAG line.
 //
 // The parser splits the tokens above the header into a node of their own.
 // [Source.Documents] folds them back into the document that the YAML spec
@@ -2413,7 +2414,8 @@ func (d *document) holds(tk *token.Token) bool {
 // IsEmpty reports whether the Node is the root of a document that parsed
 // and does not hold content. Such a document is an empty file, a file of
 // whitespace or comments alone, or a "---" header with only comments below
-// it. A %YAML or %TAG directive above the header does not add content.
+// it. A directive line above the header, such as a %YAML or %TAG line,
+// does not add content.
 //
 // IsEmpty describes the document and not a value in it. A document that
 // holds any value is not empty. IsEmpty is thus false for an empty mapping

@@ -170,12 +170,12 @@
 // them. Every later call returns the same tree, the same Nodes, and the
 // same errors.
 //
-// The comments and the %YAML or %TAG directives above a "---" header
-// belong to the document below them. The comments after a "..." marker
-// belong to the next document. When a document does not follow the marker,
-// they belong to the last document. [Node.Preamble] returns the comments
-// and directives above the content of a document. A file that opens with a
-// license header thus holds one document.
+// The comments and the directive lines, such as a %YAML or %TAG line,
+// above a "---" header belong to the document below them. The comments
+// after a "..." marker belong to the next document. When a document does
+// not follow the marker, they belong to the last document. [Node.Preamble]
+// returns the comments and directives above the content of a document. A
+// file that opens with a license header thus holds one document.
 //
 // Each document parses on its own, so a YAML syntax error fails only the
 // document that holds it. The [Node] of a document that did not parse

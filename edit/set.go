@@ -432,8 +432,8 @@ type payload struct {
 // ErrEngine at its place. The scanner and the parser refuse some text that
 // YAML allows, and that text fails the Set with ErrEngine. Text without a
 // value, such as a comment alone, fails the Set with ErrEngine too. The
-// encoder refuses text with a %YAML or a %TAG directive, before or after
-// its value, and such text fails the Set with ErrEngine.
+// encoder refuses text with a directive line, such as a %YAML or %TAG
+// line, before or after its value. Such text fails the Set with ErrEngine.
 //
 // The message names the problem, with its place in that text. It names the
 // tokenizer of niceyaml, the scanner of the parse, for a token that the

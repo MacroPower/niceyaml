@@ -104,12 +104,12 @@ func ParseDirective(comment string) *ParsedDirective {
 // single document, such as those that
 // [go.jacobcolvin.com/niceyaml.Node.Tokens] returns.
 //
-// The directive must appear before any non-comment content in the
+// The schema directive must appear before any non-comment content in the
 // document. A document header (---), a document end marker (...), and a
-// %YAML or %TAG directive line can precede it. Each of those lines can
-// carry the directive as its trailing comment. The first directive wins.
-// ParseDocumentDirective returns nil when no directive appears before
-// content.
+// directive line, such as a %YAML or %TAG line, can precede it. Each of
+// those lines can carry the schema directive as its trailing comment. The
+// first schema directive wins. ParseDocumentDirective returns nil when no
+// schema directive appears before content.
 func ParseDocumentDirective(tks token.Tokens) *ParsedDirective {
 	for _, tk := range tks[:preamble.Len(tks)] {
 		if tk == nil || tk.Type != token.CommentType {
