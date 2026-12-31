@@ -7146,9 +7146,8 @@ func (f *Formatter) joinTagNode(n *ast.TagNode, comment string) string {
 // liftsTag reports whether the formatter writes n, a tag, right before
 // its node, a plain scalar, and not in its own place. The tag and the
 // scalar must be ones that localScalar returns. A comment that the
-// formatter writes must end the line of the tag. When an anchor stands
-// between the tag and the scalar, the comment must end the line of the
-// anchor, which takes the place of the tag. An implicit key sits on one
+// formatter writes must stand between the tag and the scalar, on the line
+// of the tag or on a line below it. An implicit key sits on one
 // line, and a parse without comments writes none, so neither lifts a tag.
 // The formatter also lifts each tag that headerBelow reports, before the
 // header of a block scalar and without a comment.
@@ -7166,19 +7165,12 @@ func (f *Formatter) liftsTag(n *ast.TagNode) bool {
 	if scalar == nil {
 		return false
 	}
-	line := n.Start.Position.Line
-	if a, ok := n.Value.(*ast.AnchorNode); ok {
-		// The anchor takes the place of the tag, as joinTagNode swaps
-		// them, so a comment on the line of the tag ends the line of the
-		// anchor.
-		line = a.Start.Position.Line
-	}
 	comment := false
 	for tk := n.Start.Next; tk != nil; tk = tk.Next {
 		if tk == scalar {
 			return comment
 		}
-		if tk.Type == token.CommentType && tk.Position.Line == line {
+		if tk.Type == token.CommentType {
 			comment = true
 		}
 	}

@@ -2222,8 +2222,8 @@
  	return joinTag(tag+comment, head+body)
  }
 @@ -3337,11 +4829,19 @@
- // between the tag and the scalar, the comment must end the line of the
- // anchor, which takes the place of the tag. An implicit key sits on one
+ // formatter writes must stand between the tag and the scalar, on the line
+ // of the tag or on a line below it. An implicit key sits on one
  // line, and a parse without comments writes none, so neither lifts a tag.
 +// The formatter also lifts each tag that headerBelow reports, before the
 +// header of a block scalar and without a comment.

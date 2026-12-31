@@ -61234,7 +61234,8 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 	// tag only when the tag comes right before the scalar. The comment can
 	// end the line of such a tag above a plain scalar. The tag then goes
 	// right before the scalar, and an anchor of the scalar goes in the
-	// place of the tag. Go-yaml reads a verbatim tag and a tag of a named
+	// place of the tag. A comment line between the tag and the scalar moves
+	// the tag in the same way. Go-yaml reads a verbatim tag and a tag of a named
 	// handle as a local tag. So the text writes the shorthand of a core
 	// tag in such a form, such as "!!str" for "!<tag:yaml.org,2002:str>",
 	// or for "!e!str" under a %TAG line that gives "!e!" the core prefix.
@@ -61500,7 +61501,47 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 		},
 		"custom tag above an anchor above a scalar": {
 			input:    "v:\n  # h\n  a: !t # c\n    &x\n    1\n  b: 1\n",
-			want:     "# h\na: &x # c\n  !t\n  1\nb: 1\n",
+			want:     "# h\na: &x # c\n  \n  !t 1\nb: 1\n",
+			upstream: true,
+		},
+		"custom tag above a comment line and an integer": {
+			input:    "v:\n  !t\n  # c\n  1\n",
+			want:     "\n  # c\n  !t 1\n",
+			upstream: true,
+		},
+		"custom tag above a comment line and a null": {
+			input:    "v:\n  !t\n  # c\n  ~\n",
+			want:     "\n  # c\n  !t ~\n",
+			upstream: true,
+		},
+		"custom tag above a comment line in the first column": {
+			input:    "v:\n  !t\n# c\n    ~\n",
+			want:     "\n# c\n    !t ~\n",
+			upstream: true,
+		},
+		"custom tag on the line of its key above a comment line": {
+			input:    "v:\n  k: !t\n    # c\n    1\n",
+			want:     "k:\n  # c\n  !t 1\n",
+			upstream: true,
+		},
+		"custom tag above a comment line in a block sequence": {
+			input:    "v:\n  - !t\n    # c\n    1\n  - 2\n",
+			want:     "-\n  # c\n  !t 1\n- 2\n",
+			upstream: true,
+		},
+		"custom tag above a comment line in a flow sequence": {
+			input:    "v: [!t\n  # c\n  1]\n",
+			want:     "[\n  # c\n  !t 1]\n",
+			upstream: true,
+		},
+		"custom tag before an anchor above a comment line": {
+			input:    "v:\n  k: !t &x\n    # c\n    1\n",
+			want:     "k: &x\n  # c\n  !t 1\n",
+			upstream: true,
+		},
+		"anchor before a custom tag above a comment line": {
+			input:    "v:\n  k: &x !t\n    # c\n    1\n",
+			want:     "k: &x\n  # c\n  !t 1\n",
 			upstream: true,
 		},
 		"custom tag above a quoted scalar": {
