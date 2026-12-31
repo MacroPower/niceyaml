@@ -4,8 +4,8 @@
 // [go.jacobcolvin.com/niceyaml/tokens.ResetPositions] clones a stream and
 // shifts the clones with this package. A caller that holds the only
 // reference to a stream, such as the stream that
-// [go.jacobcolvin.com/niceyaml/tokens.Tokenize] returns, shifts it without
-// the clones.
+// [go.jacobcolvin.com/niceyaml/tokens.Tokenize] returns, can shift it
+// without cloning it.
 package reposition
 
 import (
@@ -19,19 +19,25 @@ import (
 
 // Reset shifts the positions of the tokens of tks as
 // [go.jacobcolvin.com/niceyaml/tokens.ResetPositions] shifts those of its
-// clones. It returns the tokens as ResetPositions returns the clones, in
-// order and without nil tokens, and it links them to each other through
-// Next and Prev alone. It changes the tokens and the slice of tks in
-// place, so pass it a stream that nothing else reads, such as the stream
-// that [go.jacobcolvin.com/niceyaml/tokens.Tokenize] returns. The result
-// shares the memory of tks.
+// clones. It returns the tokens in order and drops nil tokens. The Next
+// and Prev of the tokens link them to each other and not to any token
+// outside the result.
+//
+// Reset changes the tokens and the slice of tks in place, and the result
+// shares the memory of tks. So pass it a stream that nothing else reads,
+// such as the stream that
+// [go.jacobcolvin.com/niceyaml/tokens.Tokenize] returns.
 func Reset(tks token.Tokens) token.Tokens {
 	if len(tks) == 0 {
 		return tks
 	}
 
-	// Find where the text starts from the first token that holds content.
-	// A stream without one starts where the lexer starts a fresh stream.
+	// The anchor is the first token that holds text, or the first empty
+	// token when no token holds text. Its position and the whitespace
+	// before that position give the position where the joined Origins
+	// start. A stream whose tokens all hold whitespace alone has no
+	// anchor, so every token moves to where the lexer starts a fresh
+	// stream.
 	startLine, startCol, startOffset := 1, 1, 1
 
 	var (
@@ -45,9 +51,10 @@ func Reset(tks token.Tokens) token.Tokens {
 			continue
 		}
 
-		// An empty token shares the position of the text after it, so the
-		// whitespace that opens that text's Origin still lies ahead of it.
-		// It anchors only when no token holds text.
+		// An empty token shares the position of the text after it. The
+		// whitespace that opens the Origin of that text comes before this
+		// position, and ws does not hold it yet. So an empty token anchors
+		// the shift only when no token holds text.
 		if tk.Origin == "" {
 			if anchor == nil {
 				anchor, lead = tk, ws.String()
@@ -56,11 +63,10 @@ func Reset(tks token.Tokens) token.Tokens {
 			continue
 		}
 
-		// The position points past the whitespace and line breaks that
-		// open the Origin, and the text still holds them. An Origin
-		// holding whitespace alone has no such split, so it anchors
-		// nothing, but its whitespace still comes before the anchor's
-		// text.
+		// The position names the rune where the text starts, after the
+		// whitespace and line breaks that open the Origin. A token whose
+		// Origin holds whitespace alone does not anchor the shift, but its
+		// whitespace still comes before the text of the anchor.
 		trimmed := strings.TrimLeft(tk.Origin, " \t\r\n")
 		if trimmed == "" {
 			ws.WriteString(tk.Origin)
@@ -84,7 +90,7 @@ func Reset(tks token.Tokens) token.Tokens {
 	}
 
 	// Each token lands at or before its index in tks, so the result can
-	// take the slice of tks.
+	// reuse the memory of tks.
 	result := tks[:0]
 
 	for _, tk := range tks {
@@ -110,16 +116,16 @@ func Reset(tks token.Tokens) token.Tokens {
 
 	clear(tks[len(result):])
 
-	// When the caller cut tks before the end of its stream, the last token
-	// still links to a token after it. So no text of the stream follows
-	// the tokens without text that end it.
+	// When the caller cut tks before the end of a longer stream, the last
+	// token still links to a token after it. The tokens without text that
+	// end tks then share the position of text that tks does not hold.
 	if len(result) > 0 && result[len(result)-1].Next != nil {
 		endTrailing(result)
 	}
 
 	// Add rewires only the links between the tokens of the result, so the
-	// first and last token can still point at tokens of the neighboring
-	// documents. Sever those links so the document stands alone.
+	// first and last token can still link to tokens outside it. Remove
+	// those links so the result stands alone.
 	if len(result) > 0 {
 		result[0].Prev = nil
 		result[len(result)-1].Next = nil
@@ -128,14 +134,14 @@ func Reset(tks token.Tokens) token.Tokens {
 	return result
 }
 
-// endTrailing moves the tokens of tks that have a position and follow the
-// last token that holds text. It moves them to the end of the last line of
-// the joined Origins, before its final line ending. That is where
+// endTrailing moves the tokens that follow the last text of tks to the end
+// of the last line of the joined Origins, before its final line ending.
 // [go.jacobcolvin.com/niceyaml/tokens.Tokenize] places a token without
-// text after the last text of a source. The positions of tks count from
-// line 1, column 1, offset 1 at the start of the joined Origins. A stream
-// without a token that holds text keeps its positions, which [Reset] has
-// already moved to line 1, column 1, offset 1.
+// text there when it follows the last text of a source.
+//
+// The lines, columns, and offsets of tks must count from 1 at the start of
+// the joined Origins. Tokens with nil positions keep them. When none of
+// the tokens holds text, endTrailing does not move any token.
 func endTrailing(tks token.Tokens) {
 	last := -1
 

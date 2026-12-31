@@ -18,9 +18,9 @@ import (
 func TestReset(t *testing.T) {
 	t.Parallel()
 
-	// Each document of a text resets in place to the tokens and the links
-	// that ResetPositions gives its clones. The Origins of the tokens hold
-	// the text of the document.
+	// Reset gives the tokens of each group the positions that
+	// ResetPositions gives their clones. It returns the same tokens with
+	// their Origins unchanged, and it links them only to each other.
 	tcs := map[string]struct {
 		input string
 	}{
@@ -49,7 +49,7 @@ func TestReset(t *testing.T) {
 			for _, doc := range docparse.SplitGroups(tokens.Tokenize(tc.input)) {
 				reset := reposition.Reset(doc)
 
-				// The result holds the tokens of the document.
+				// The result holds the tokens of doc, not copies.
 				require.Len(t, reset, len(doc))
 
 				for i, tk := range reset {
@@ -94,7 +94,7 @@ func origins(tks token.Tokens) []string {
 }
 
 // assertLinked asserts that the tokens of tks link to each other in order
-// through Next and Prev, and to no token outside tks.
+// through Next and Prev and not to any token outside tks.
 func assertLinked(t *testing.T, tks token.Tokens) {
 	t.Helper()
 
@@ -114,8 +114,8 @@ func assertLinked(t *testing.T, tks token.Tokens) {
 	}
 }
 
-// resetClones collects the groups of seq as [tokens.ResetPositions] resets
-// their clones.
+// resetClones returns the clones that [tokens.ResetPositions] makes of each
+// group of seq.
 func resetClones(seq iter.Seq2[int, token.Tokens]) []token.Tokens {
 	var result []token.Tokens
 
