@@ -19,8 +19,9 @@ import (
 )
 
 // configRegistry returns a registry of one kind, Config, whose documents
-// write a version field alone. Version 2 renames port to listen and
-// removes debug. Its schema refuses a document that still writes port.
+// have a version field and do not have a kind field. Version 2 renames
+// port to listen and removes debug. Its schema refuses a document that
+// still writes port.
 func configRegistry() *manifest.Registry {
 	return manifest.MustNewRegistry(
 		manifest.WithVersionOnly(paths.Doc().Child("version")),
@@ -81,7 +82,7 @@ func TestRegistryPlanner_Plan(t *testing.T) {
 	}, got)
 
 	// Each step shows the text of its document, and the files hold what
-	// the plan writes. A file that is up to date stays out.
+	// the plan writes. The plan leaves out a file that is up to date.
 	assert.Equal(t, "version: \"1\"\nname: api\nlisten: 80\ndebug: true\n", plan.Steps[0].After.Text())
 	assert.Equal(t, []fileText{
 		{
@@ -126,7 +127,8 @@ func TestRegistryPlanner_Plan_Groups(t *testing.T) {
 	t.Parallel()
 
 	// Two documents of one kind that do not hold a name each have a group
-	// of their own, which names the place of the document in its file.
+	// of their own. The group of the second one holds the number of the
+	// document in its file.
 	files := input.FS(fstest.MapFS{
 		"config/api.yaml": {Data: []byte("version: \"1\"\nport: 80\n---\nversion: \"1\"\nport: 81\n")},
 	}, "config")
@@ -151,7 +153,7 @@ func TestRegistryPlanner_Plan_Groups(t *testing.T) {
 func TestRegistryPlanner_Plan_Input(t *testing.T) {
 	t.Parallel()
 
-	// A registry that cannot read its input does not have a plan.
+	// A planner that cannot read its input does not return a plan.
 	planner := yamlmigrate.NewRegistryPlanner(configRegistry(), input.FS(fstest.MapFS{}, "missing"))
 
 	plan, err := planner.Plan(t.Context(), nil)

@@ -5,20 +5,20 @@ import "charm.land/bubbles/v2/key"
 // KeyMap defines the keybindings of the walkthrough.
 //
 // Keybindings are optional. [Model.Accept], [Model.Skip], and [Model.Undo]
-// decide steps from code.
+// control the walkthrough from code.
 //
 // Use [DefaultKeyMap] to get a set of default keybindings. The walkthrough
 // tests its own keys first and sends every other key to the viewport of the
 // diff. The viewport scrolls on the keys of
-// [go.jacobcolvin.com/niceyaml/bubbles/yamlviewport.DefaultKeyMap] that the
-// default keys of the walkthrough leave free.
+// [go.jacobcolvin.com/niceyaml/bubbles/yamlviewport.DefaultKeyMap], except
+// "space", "u", and "d".
 type KeyMap struct {
 	// Accept applies the current step and moves to the next. At the
 	// summary it confirms the migration.
 	Accept key.Binding
 	// Skip leaves the current step out and moves to the next.
 	Skip key.Binding
-	// Undo returns to the step before the current one.
+	// Undo returns to the step that the user decided last.
 	Undo key.Binding
 	// Places opens the list of the places of the current step.
 	Places key.Binding
@@ -32,9 +32,10 @@ type KeyMap struct {
 	// summary of a plan of several files, it shows the file after the
 	// one on display.
 	Down key.Binding
-	// Toggle turns the selected place off or on.
+	// Toggle turns the selected place of the list off or on.
 	Toggle key.Binding
-	// AllOn turns every place of the current step on.
+	// AllOn turns every place of the current step on while the list is
+	// open.
 	AllOn key.Binding
 	// ToggleViewMode cycles through the view modes of the diff.
 	ToggleViewMode key.Binding

@@ -35,9 +35,10 @@
 // The Func of a step names it for the user with
 // [go.jacobcolvin.com/niceyaml/edit.Node.SetEditTitle], and it says why
 // the migration makes the step with
-// [go.jacobcolvin.com/niceyaml/edit.Node.SetEditReason]. Both take what
-// the node of a call reads, so a title can name a value of the document.
-// The walkthrough shows the path of a step that does not name itself.
+// [go.jacobcolvin.com/niceyaml/edit.Node.SetEditReason]. The Func can
+// build both from the node of its call, so a title can name a value of the
+// document. The walkthrough shows the path of a step that does not name
+// itself.
 //
 // The walkthrough is a component in the Bubbles convention rather than a
 // [tea.Model]. [Model.Update] returns the updated [Model], so hold it as a
@@ -52,29 +53,31 @@
 //		return m, tea.Quit
 //	}
 //
-// The walkthrough never writes a file. A user who quits before the summary
-// leaves each file as it is.
+// The walkthrough never writes a file, so a user who quits without
+// confirming the summary leaves each file as it is.
 //
 // # Plans
 //
 // The walkthrough does not edit a text itself. It asks its planner for a
-// [Plan] of the whole migration, and again each time a decision changes
-// what the user turned down. Each call takes the steps and the places
-// that the user turned down as a list of [Skip] values. The diff of a step
-// thus shows what the plan of the moment does at that step. A step that
-// the user did not decide yet runs in each plan. A step sees the edits of
-// each accepted step before it and none of a skipped one. The walkthrough
-// passes over a step that does not change its text, because such a step
-// does not need a decision.
+// [Plan] of the whole migration, and again each time the user changes what
+// the plan leaves out. Each call takes the steps and the places that the
+// user turned down as a list of [Skip] values. The diff of a step thus
+// shows what the plan of the moment does at that step. A step that the
+// user did not decide yet runs in each plan. A step sees the edits of each
+// accepted step before it and none of a skipped one. The walkthrough
+// passes over a step that runs and does not change its text, because such
+// a step does not need a decision. A step that fails does need one, and
+// the only decision for it is a skip.
 //
 // A [RegistryPlanner] plans with a registry of
 // [go.jacobcolvin.com/niceyaml/manifest], so each step of the walkthrough
 // is an edit of a version of the registry. A program thus declares its
-// edits one time, in its registry. Each plan runs every check of a load.
-// A document that needs a step that the user skipped fails its check, and
-// the summary shows the problem before the user confirms. The program
-// then applies the last plan of the planner, which writes each file
-// atomically:
+// edits one time, in its registry. Each plan runs the checks that a load
+// runs on each document. A document that needs a step that the user
+// skipped fails such a check, and the summary shows the problem before the
+// user confirms. The program then applies the last plan of the planner.
+// That call leaves out the files that a problem blocks, and by default it
+// writes each other file atomically:
 //
 //	planner := yamlmigrate.NewRegistryPlanner(registry, input.Path(dir))
 //	m := yamlmigrate.New(planner)
@@ -82,10 +85,9 @@
 //	// After the user confirms:
 //	res, err := planner.Last().Apply(ctx)
 //
-// A plan of several files groups its steps by file and document. The
-// walkthrough lists the steps of one group at a time, and its summary
-// lists the files. A program with a store of its own writes a [Planner]
-// of its own.
+// A RegistryPlanner groups its steps by file and document. The walkthrough
+// lists the steps of one group at a time, and its summary lists the files.
+// A program that plans a migration in another way implements [Planner].
 //
 // # Marks
 //
@@ -93,20 +95,20 @@
 // [go.jacobcolvin.com/niceyaml/edit.Doc.LastApply] returns it. The record
 // names each place of the step and each call that changed the text, with
 // its path in the text before the step and in the text after it. The card
-// above the diff shows what the calls of the step share as a badge and a
-// trail, such as "RENAME $.menu.*[*].cost → price".
+// above the diff shows a badge with the kind that the calls share. The
+// path of the step follows it, and then the target that the calls share,
+// as in "RENAME $.menu.*[*].cost → price".
 //
 // The diff carries a note only where its rows do not show the whole edit.
 // A moved value names the path that it came from, because the line that
 // the diff deletes can be far from the new one. A call with a reason of
 // its own, from [go.jacobcolvin.com/niceyaml/edit.WithReason], shows that
-// reason. The card shows the reason of the step, so a call that takes it
-// does not have a note. Neither does a place that the step leaves as the
-// user wrote it.
+// reason. The card shows the reason of the step, so the diff does not
+// repeat it. A place that the user turned off shows "skipped".
 //
-// The diff also marks the columns that differ between a line that the
-// step deletes and the line that it writes in its place. A step that
-// changes one word of a line thus shows that word.
+// The diff also marks the columns that differ between a line that the step
+// deletes and the line that it writes in its place. The user thus sees
+// which word of a line the step changes.
 //
 // # Places
 //
@@ -114,15 +116,17 @@
 // off each place that the step changes. The Places key of the [KeyMap]
 // opens the list of those places. The walkthrough then plans the step
 // without the places that are off, and it scrolls the diff to the selected
-// place. An accepted step with a place off has [StatusPartial].
+// place. An accepted step has [StatusPartial] with some of its places off,
+// and [StatusSkipped] with every place off.
 //
 // # Summary
 //
-// After the last step, the walkthrough shows the diff of each file of the
-// plan. Its card counts the outcomes, and it names each skipped step, each
-// value of [Plan.Removals], and the problems of the plan. The Accept
-// key confirms the migration there, and the Undo key returns to the last
-// step.
+// After the last step, the walkthrough shows the diff of one file of the
+// plan at a time. Its card counts the outcomes. The card also lists the
+// skipped steps, the values of [Plan.Removals], and the problems of the
+// plan. A list that is too long for the card ends in the number of its
+// other rows. The Accept key confirms the migration there, and the Undo
+// key returns to the step that the user decided last.
 //
 // # Customization
 //

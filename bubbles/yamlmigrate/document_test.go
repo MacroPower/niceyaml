@@ -77,8 +77,8 @@ func TestDocumentPlanner_Plan(t *testing.T) {
 		assert.Contains(t, after, `cost: "55 kr"`)
 		assert.Contains(t, after, "stars: 4")
 
-		// A step that the plan leaves out keeps its place in the list,
-		// and it does not change the text.
+		// A step that the plan leaves out keeps its index in the list, and
+		// it does not change the text.
 		require.Len(t, plan.Steps, 5)
 		assert.Equal(t, plan.Steps[3].Before.Text(), plan.Steps[3].After.Text())
 		assert.Empty(t, plan.Steps[3].Ops)

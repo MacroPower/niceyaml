@@ -75,8 +75,9 @@ func TestModel_View_Marks(t *testing.T) {
 		t.Parallel()
 
 		// Without the last place, the step still removes the first item,
-		// so the last item moves up. The note goes below its value, and
-		// the value that the step set does not get one.
+		// so the last item moves up. The view shows the note below the
+		// value of that item, and the value that the step set does not get
+		// one.
 		view := ansi.Strip(send(itemsModel(t), keys("enter", "down", "down", "space")...).View())
 
 		assert.Contains(t, rowAfter(t, view, "x: 3"), "skipped")

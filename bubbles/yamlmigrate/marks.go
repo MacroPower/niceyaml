@@ -27,8 +27,8 @@ type place struct {
 	// What the step made of the place: the new key of a rename, the new
 	// path of a move, or the new text of a scalar.
 	target string
-	// The path of the place before the step, and its path after the
-	// step.
+	// The path of the value that the step changes at the place, before the
+	// step and after it. The value can lie inside the place.
 	from, to paths.Path
 	// The index of the place among the places of the step, as
 	// [edit.Op.Place] holds it.
@@ -59,8 +59,9 @@ func placesIn(s *PlanStep, before, after *niceyaml.Node) []place {
 			places = append(places, place{index: op.Place, from: op.From, to: op.To, kind: op.Kind})
 		}
 
-		// A comment belongs to the edit of its place, so another call of
-		// the place names what the step does there.
+		// The first call of a place that does not write a comment names
+		// what the step does there. A comment names it only for a place
+		// without such a call.
 		pl := &places[i]
 		if ok && (pl.kind != edit.OpComment || op.Kind == edit.OpComment) {
 			continue
@@ -154,8 +155,9 @@ type marks struct {
 	cur  map[int]place
 }
 
-// mark returns the marks of s. Places holds the places of the step, and
-// off holds the index of each place that the user turned off.
+// mark returns the marks of s. Places holds the places of the step in the
+// plan with every place on, and off holds the index of each place that the
+// user turned off.
 func mark(ctx context.Context, s *PlanStep, places []place, off map[int]bool) *marks {
 	m := &marks{
 		before:     documentOf(s.Before, s.Document),
@@ -167,8 +169,8 @@ func mark(ctx context.Context, s *PlanStep, places []place, off map[int]bool) *m
 	}
 
 	// The paths of an Op read the two texts of its own plan. A place that
-	// the user turned off moves the places after it, so the marks read
-	// each place from the plan of the moment.
+	// the user turns off can change the paths of the places after it, so
+	// cur holds each place as the Ops of s give it.
 	for _, pl := range placesIn(s, m.before, m.after) {
 		m.cur[pl.index] = pl
 	}
@@ -184,8 +186,8 @@ func mark(ctx context.Context, s *PlanStep, places []place, off map[int]bool) *m
 
 		switch op.Kind {
 		case edit.OpRemove:
-			// A diff shows a deleted line from the view of the text
-			// before the step, so the note goes on that view.
+			// A diff shows a deleted line from the view of the text before
+			// the step, so that view gets the note.
 			if own {
 				note(m.beforeView, m.before, op.From.Key(), op.Reason, kind.TextError)
 			}
@@ -210,8 +212,8 @@ func mark(ctx context.Context, s *PlanStep, places []place, off map[int]bool) *m
 		note(m.afterView, m.after, at, op.Reason, kind.TextOK)
 	}
 
-	// A place that the user turned off does not have a row in the diff,
-	// so a note shows where the step does not run.
+	// The diff does not mark a place that the user turned off, so a note
+	// shows where the step does not run.
 	for i := range places {
 		if off[places[i].index] {
 			note(m.afterView, m.after, m.offPath(&places[i]), skippedText, kind.TextSubtle)
@@ -223,8 +225,9 @@ func mark(ctx context.Context, s *PlanStep, places []place, off map[int]bool) *m
 
 // offPath returns the path in the text after the step of the value of pl,
 // a place that the user turned off. The step does not make a call there,
-// so the value keeps its way from the place of the step. The record of the
-// step holds where that place is after the calls of the other places.
+// so the path from the place to the value does not change. The record of
+// the step holds the path of the place after the calls at the other
+// places.
 func (m *marks) offPath(pl *place) paths.Path {
 	if pl.index >= len(m.step.Places) {
 		return pl.from
@@ -250,7 +253,8 @@ func (m *marks) markWords(ctx context.Context, before, after *niceyaml.Source) {
 
 	for _, c := range result.Changes() {
 		// A run that deletes as many lines as it inserts replaces each
-		// line with the line at the same place of the run.
+		// line with the line at the same index of the run. In any other
+		// run, a deleted line does not have one line that replaces it.
 		if c.Before.Len() != c.After.Len() {
 			continue
 		}
@@ -320,7 +324,7 @@ func (m *marks) reveal(pl *place, off bool) (int, int, bool) {
 // the note.
 func note(view *line.View, doc *niceyaml.Node, path paths.Path, text string, style kind.Kind) {
 	// A scalar of several lines has a range for each line, and the note
-	// goes below the first.
+	// belongs below the first.
 	rs := ranges(doc, path)
 	if len(rs) == 0 {
 		return
@@ -330,7 +334,7 @@ func note(view *line.View, doc *niceyaml.Node, path paths.Path, text string, sty
 }
 
 // documentOf returns the document at index of src, or nil when src does
-// not hold it or it does not parse.
+// not hold that document or the document does not parse.
 func documentOf(src *niceyaml.Source, index int) *niceyaml.Node {
 	docs := src.AllDocuments()
 	if index < 0 || index >= len(docs) || docs[index].Err() != nil {
@@ -357,7 +361,8 @@ func ranges(doc *niceyaml.Node, path paths.Path) position.Ranges {
 
 // scalar returns the text of the scalar at path as doc writes it, with its
 // quotes. It reports false for a value that is not a scalar, and for a
-// scalar of several lines or of more than [maxScalar] cells.
+// scalar of several lines or of more than [maxScalar] cells. It also
+// reports false when doc is nil or does not hold the path.
 func scalar(doc *niceyaml.Node, path paths.Path) (string, bool) {
 	if doc == nil {
 		return "", false

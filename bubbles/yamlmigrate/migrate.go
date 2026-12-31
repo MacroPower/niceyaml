@@ -81,8 +81,8 @@ const (
 	// StatusAccepted is a step that the user accepted with every place
 	// on.
 	StatusAccepted Status = iota
-	// StatusPartial is a step that the user accepted with one or more
-	// places off.
+	// StatusPartial is a step that the user accepted with some places off
+	// and at least one place on.
 	StatusPartial
 	// StatusSkipped is a step that the plan leaves out. The user skipped
 	// it, or accepted it when it did not change a place.
@@ -110,7 +110,8 @@ func (s Status) String() string {
 type Outcome struct {
 	// Step is the [PlanStep.ID] of the step.
 	Step string
-	// Title is the title of the step.
+	// Title is the title of the step, or its path when it does not have a
+	// title.
 	Title string
 	// Status is what the user decided.
 	Status Status
@@ -138,8 +139,8 @@ type decision struct {
 // instances with [New].
 //
 // A zero Model does not have a planner or a printer, so construct every
-// Model with New. The methods that take a pointer change the Model, as
-// [Model.Update] changes the Model that it returns.
+// Model with New. [Model.Update] returns a changed copy. Methods such as
+// [Model.Accept] and [Model.SetWidth] change the Model that they run on.
 type Model struct {
 	planner Planner
 	// The error of the last call of the planner, or nil.
@@ -156,13 +157,13 @@ type Model struct {
 	// The last title and reason that a plan gave each step, by the ID of
 	// the step.
 	said map[string]saying
-	// The skips of the plan, which a call of the planner with the same
-	// skips does not need to plan again.
+	// The skips that the last call of the planner took. The walkthrough
+	// keeps the plan of that call until the skips change.
 	planned []Skip
 	cfg     config
 	// KeyMap contains the keybindings of the walkthrough.
 	KeyMap KeyMap
-	// The ID of the current step, or "" at the summary.
+	// The ID of the current step, or "" at the summary and without a plan.
 	curID string
 	// Each step that the user decided, in the order of the decisions.
 	decided []decision
@@ -185,7 +186,7 @@ type Model struct {
 
 // New creates a new [Model] that walks the user through the steps of the
 // plans of planner. It plans the whole migration and opens on the first
-// step.
+// step that needs a decision, or on the summary when no step needs one.
 func New(planner Planner, opts ...Option) Model {
 	cfg := config{ctx: context.Background()}
 	for _, opt := range opts {
@@ -204,10 +205,10 @@ func New(planner Planner, opts ...Option) Model {
 		viewport: yamlviewport.New(yamlviewport.WithPrinter(cfg.printer)),
 	}
 
-	// The walkthrough takes these default keys of the viewport for its own
-	// actions. The viewport shows one pair of revisions and does not have
-	// a search term, so it does not need the keys that step through
-	// either.
+	// The walkthrough takes "space" and "u" for its own actions. The
+	// viewport also ignores "d", so both of its keys for half a page take
+	// ctrl. The viewport shows one pair of revisions and does not have a
+	// search term, so it does not need the keys that step through either.
 	km := &m.viewport.KeyMap
 	km.PageDown.SetKeys("pgdown", "f")
 	km.HalfPageUp.SetKeys("ctrl+u")
@@ -228,8 +229,8 @@ func New(planner Planner, opts ...Option) Model {
 // Plan returns the plan of the decisions of the user, or nil when the
 // planner failed. The plan runs each step that the user did not decide
 // yet. After [Model.Confirmed] reports true, it is the plan that the user
-// confirmed, and the parent writes the After of each of its files. A
-// caller must not change the plan.
+// confirmed, and the parent writes the After of each of its files that is
+// not Blocked. A caller must not change the plan.
 func (m *Model) Plan() *Plan {
 	return m.plan
 }
@@ -241,8 +242,9 @@ func (m *Model) Err() error {
 }
 
 // Skips returns what the user turned down, as the walkthrough passes it to
-// [Planner.Plan]: each step that the user skipped, and the places of each
-// other step that the user turned off.
+// [Planner.Plan]. The Skips hold each step that the user skipped. They
+// also hold the places that the user turned off in each accepted step and
+// in the current step.
 func (m *Model) Skips() []Skip {
 	var skips []Skip
 
@@ -279,9 +281,9 @@ func (m *Model) StepIndex() int {
 	return m.cur
 }
 
-// StepCount returns the number of steps of the plan. A step that fails
-// can hide the steps after it, so the number can grow when the user skips
-// such a step.
+// StepCount returns the number of steps of the plan. The plan of a
+// [RegistryPlanner] does not hold the steps of a document after one that
+// fails, so the number can grow when the user skips that step.
 func (m *Model) StepCount() int {
 	if m.plan == nil {
 		return 0
@@ -290,8 +292,9 @@ func (m *Model) StepCount() int {
 	return len(m.plan.Steps)
 }
 
-// AtSummary reports whether the user decided every step of the plan, so
-// the walkthrough shows the summary of the migration.
+// AtSummary reports whether the walkthrough shows the summary of the
+// migration. It does so after the user decided each step of the plan that
+// needs a decision.
 func (m *Model) AtSummary() bool {
 	return m.plan != nil && m.cur == len(m.plan.Steps)
 }
@@ -332,9 +335,9 @@ func (m *Model) SetHeight(h int) {
 }
 
 // Accept keeps the current step in the plan, without the places that are
-// off, and moves to the step after it. A step that has a problem stays. At
-// the summary, Accept confirms the migration, as [Model.Confirmed] then
-// reports.
+// off, and moves to the next step that needs a decision. For a step that
+// has a problem, Accept does nothing. At the summary, it confirms the
+// migration, as [Model.Confirmed] then reports.
 func (m *Model) Accept() {
 	switch {
 	case m.plan == nil:
@@ -345,8 +348,8 @@ func (m *Model) Accept() {
 	}
 }
 
-// Skip leaves the current step out of the plan and moves to the step
-// after it. At the summary, Skip does nothing.
+// Skip leaves the current step out of the plan and moves to the next step
+// that needs a decision. At the summary, Skip does nothing.
 func (m *Model) Skip() {
 	if m.plan != nil && !m.AtSummary() {
 		m.decide(false)
@@ -354,8 +357,8 @@ func (m *Model) Skip() {
 }
 
 // Undo returns to the step that the user decided last and drops its
-// outcome, so the user decides that step again. Before the first
-// decision, Undo does nothing.
+// outcome, so the user decides that step again. Every place of the step is
+// then on. Before the first decision, Undo does nothing.
 func (m *Model) Undo() {
 	if len(m.decided) == 0 {
 		return
@@ -372,8 +375,8 @@ func (m *Model) step() *PlanStep {
 	return &m.plan.Steps[m.cur]
 }
 
-// open plans the migration with every place of the next step on, and
-// shows that step.
+// open plans the migration with every place of the next step on, and shows
+// that step or the summary.
 func (m *Model) open() {
 	m.off, m.sel, m.file, m.listing = nil, 0, 0, false
 	m.curID = ""
@@ -388,14 +391,14 @@ func (m *Model) open() {
 }
 
 // replan plans the migration without what the user turned down, and finds
-// the current step. It keeps the step that the walkthrough shows. For a
-// walkthrough that opens a step, it takes the first step that the user did
-// not decide and that asks for a decision.
+// the current step. When curID names a step, that step remains the current
+// one. Otherwise, replan takes the first step that the user did not decide
+// and that needs a decision.
 func (m *Model) replan() {
 	was := m.curID
 
 	// A planner plans the same migration for the same skips, so an accept
-	// of a whole step keeps the plan.
+	// of a whole step does not need another plan.
 	if skips := m.Skips(); m.plan == nil || !slices.EqualFunc(skips, m.planned, Skip.equal) {
 		m.plan, m.planErr = m.planner.Plan(m.cfg.ctx, skips)
 		m.planned = skips
@@ -419,8 +422,8 @@ func (m *Model) replan() {
 		s := &m.plan.Steps[i]
 
 		// A step that does not change its text does not need a decision,
-		// so the walkthrough passes over it. The step that the
-		// walkthrough shows stays, also with each of its places off.
+		// so the walkthrough passes over it. The step that the walkthrough
+		// shows remains the current one, even with each of its places off.
 		if decided[s.ID] || (s.ID != was && len(s.Ops) == 0 && s.Err == nil) {
 			continue
 		}
@@ -435,8 +438,9 @@ func (m *Model) replan() {
 
 // remember gives each step of the plan that did not name itself the title
 // and the reason of an earlier plan. The calls of a step name it, so a
-// step comes without them when the plan leaves it out, or when its path
-// does not select a place after an earlier skip.
+// step that the plan leaves out comes without them. So does a step whose
+// path does not select a place because the plan leaves out an earlier
+// step.
 func (m *Model) remember() {
 	if m.plan == nil {
 		return
@@ -473,15 +477,16 @@ func (m *Model) show() {
 			break
 		}
 
-		// A Source is a revision, so the text of a file before and after
-		// the plan goes to the viewport as it is.
+		// A Source is a revision, so the viewport takes the two Sources of
+		// a file as they are.
 		f := &m.plan.Files[m.file]
 		m.viewport.SetRevisions(f.Before, f.After)
 
 	default:
-		// A view that carries marks goes in through NewRevision. At the
-		// second revision, the viewport shows the diff of the two. Each
-		// line of the diff keeps the marks that it has in its revision.
+		// The viewport takes a view that carries marks through
+		// NewRevision. At the second revision, the viewport shows the diff
+		// of the two. Each line of the diff keeps the marks that it has in
+		// its revision.
 		m.marks = mark(m.cfg.ctx, m.step(), m.places, m.off)
 		m.viewport.SetRevisions(
 			yamlviewport.NewRevision("before", m.marks.beforeView),
@@ -509,15 +514,15 @@ func (m *Model) reveal() {
 	m.viewport.Reveal(yamlviewport.Hit{Revision: rev, Position: position.New(ln, 0)})
 }
 
-// decide records the current step as accepted or skipped and moves to the
-// step after it.
+// decide records the current step as accepted or skipped and opens the
+// next one.
 func (m *Model) decide(accept bool) {
 	s := m.step()
 	changed := len(m.places) - len(m.off)
 	d := decision{out: Outcome{Step: s.ID, Title: s.title(), Status: StatusSkipped, Places: len(m.places)}}
 
 	// An accepted step that does not change a place leaves the text as a
-	// skipped step does, so its outcome is a skipped step.
+	// skipped step does, so its status is StatusSkipped.
 	if accept && changed > 0 {
 		d.out.Status, d.out.Changed = StatusAccepted, changed
 
@@ -528,7 +533,7 @@ func (m *Model) decide(accept bool) {
 	}
 
 	// A copy of the Model shares the array of the slice, so the append
-	// goes to an array of its own.
+	// writes to a new array.
 	m.decided = append(slices.Clip(m.decided), d)
 	m.open()
 }
@@ -537,7 +542,7 @@ func (m *Model) decide(accept bool) {
 func (m *Model) toggle() {
 	i := m.places[m.sel].index
 
-	// A copy of the Model shares the map, so the change goes to a clone.
+	// A copy of the Model shares the map, so toggle changes a clone.
 	off := maps.Clone(m.off)
 	if off == nil {
 		off = map[int]bool{}
@@ -586,7 +591,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 }
 
 // updateKey runs the action of a key of the walkthrough. It reports false
-// for a key that belongs to the viewport.
+// for any other key, and Update then sends that key to the viewport.
 func (m *Model) updateKey(msg tea.KeyPressMsg) bool {
 	if m.listing && m.updateListKey(msg) {
 		return true

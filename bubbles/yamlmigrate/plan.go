@@ -9,19 +9,19 @@ import (
 	"go.jacobcolvin.com/niceyaml/edit"
 )
 
-// Planner plans a migration without the steps that its user turned down.
-// The walkthrough calls Plan for the first view, and again each time a
-// decision of the user changes the skips. Each view thus shows what a
-// write of the current plan does. A Planner must plan the same migration
-// for the same skips, because the walkthrough keeps the plan of skips
-// that a decision leaves as they are.
+// Planner plans a migration without the steps and the places that its user
+// turned down. The walkthrough calls Plan for the first view, and again
+// each time the user changes the skips. Each view thus shows what a write
+// of the current plan does. A Planner must plan the same migration for the
+// same skips, because the walkthrough keeps the plan that Plan returned
+// until the skips change.
 //
 // See [DocumentPlanner] and [RegistryPlanner] for implementations.
 type Planner interface {
 	// Plan returns the plan of the migration that leaves out skips. It
 	// returns an error only when it cannot plan at all, such as for an
-	// input that it cannot read. A problem of one step or one file goes
-	// in the [Plan].
+	// input that it cannot read. The [Plan] holds a problem of one step or
+	// one file.
 	Plan(ctx context.Context, skips []Skip) (*Plan, error)
 }
 
@@ -43,12 +43,13 @@ func (s Skip) equal(other Skip) bool {
 
 // Plan is one plan of a migration, as a [Planner] returns it.
 type Plan struct {
-	// Err holds the problems that keep the plan from writing every file,
-	// or nil. A plan that leaves out a step that a document needs has
-	// such a problem, and the summary of the walkthrough shows it.
+	// Err holds the problems of the plan, or nil. The plan does not write
+	// a file that such a problem blocks. A plan that leaves out a step
+	// that a document needs has a problem, and the summary of the
+	// walkthrough shows it.
 	Err error
 	// Steps holds each step of the migration in the order that the
-	// walkthrough offers them, also each step that the plan left out.
+	// walkthrough offers them, including each step that the plan left out.
 	Steps []PlanStep
 	// Files holds each file that the plan read and that the migration
 	// can change.
@@ -81,9 +82,9 @@ type PlanStep struct {
 	// why the migration makes the step. The calls of a step give it both,
 	// so a step that a plan leaves out comes without them. The
 	// walkthrough then keeps what an earlier plan gave the step. It shows
-	// the Path of a step that never had a title. Its Err is the problem
-	// that keeps the step from running, or nil. Skip is the only decision
-	// that the user can make for such a step.
+	// the Path of a step that never had a title. The Err of the record is
+	// the problem that failed the step, or nil. The only decision that the
+	// user can make for a step that failed is to skip it.
 	edit.Applied
 
 	// Document is the index, from 0, of the document that the step edits

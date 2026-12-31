@@ -11,10 +11,10 @@ import (
 
 // RegistryPlanner is a [Planner] that plans the rewrite of the files of an
 // input with a [manifest.Registry]. Each plan is one
-// [manifest.Registry.PlanMigration], so each step of the walkthrough is
-// an edit of a version of the registry, and the plan runs every check of
-// a load.
-// The user thus reviews what [manifest.Plan.Apply] writes.
+// [manifest.Registry.PlanMigration], so each step of the walkthrough is an
+// edit of a version of the registry. The plan also runs the checks that a
+// load runs on each document. The user thus reviews what
+// [manifest.Plan.Apply] writes.
 //
 // Create instances with [NewRegistryPlanner].
 type RegistryPlanner struct {
@@ -41,10 +41,10 @@ func NewRegistryPlanner(reg *manifest.Registry, in input.Input, opts ...manifest
 	}
 }
 
-// Last returns the plan of the last call of [RegistryPlanner.Plan], or nil
-// before the first call. After the user confirms the walkthrough, it is
-// the plan that leaves out what the user turned down, and the program
-// writes it:
+// Last returns the plan of the last call of [RegistryPlanner.Plan] that
+// returned one, or nil before that call. After the user confirms the
+// walkthrough, it is the plan that leaves out what the user turned down,
+// and the program writes it:
 //
 //	if m.walk.Confirmed() {
 //		res, err := planner.Last().Apply(ctx)
@@ -70,7 +70,8 @@ func (p *RegistryPlanner) Plan(ctx context.Context, skips []Skip) (*Plan, error)
 	opts := append(append([]manifest.LoadOption(nil), p.opts...), manifest.WithSkips(out...))
 
 	// PlanMigration returns the plan beside the problems of its files. It
-	// returns a nil plan only for an input that it cannot read.
+	// returns a nil plan only when it cannot finish, such as for an input
+	// that it cannot read.
 	mp, err := p.reg.PlanMigration(ctx, p.in, opts...)
 	if mp == nil {
 		return nil, err //nolint:wrapcheck // The error names the input.
@@ -96,8 +97,9 @@ func (p *RegistryPlanner) Plan(ctx context.Context, skips []Skip) (*Plan, error)
 			p.names[doc] = s.Name
 		}
 
-		// A document without a name takes its place in the file, so two
-		// such documents of one kind do not share a group.
+		// Two documents of one kind without a name must not share a group.
+		// So the group of a document without a name holds its number in
+		// the file, except for the first document.
 		group := fmt.Sprintf("%s: %s", s.File, s.ID.Kind)
 		if name := p.names[doc]; name != "" {
 			group += " " + name
@@ -133,7 +135,7 @@ func (p *RegistryPlanner) Plan(ctx context.Context, skips []Skip) (*Plan, error)
 	}
 
 	// The plan holds each file that it rewrites and each file that a
-	// problem blocks. A file that is up to date stays out.
+	// problem blocks. It leaves out each file that is up to date.
 	for _, src := range mp.Sources() {
 		after, ok := rewritten[src.Name()]
 

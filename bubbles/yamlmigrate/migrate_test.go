@@ -40,9 +40,9 @@ menu:
 // errStep is the problem of the step that [failing] returns.
 var errStep = errors.New("the step fails")
 
-// testSteps returns the steps that the tests run on [menu]: a rename of
-// several places, a set that leaves one place, a move, a removal, and a
-// set of one scalar. Each step names itself in its calls.
+// testSteps returns the steps that the tests run on [menu]. They are a
+// rename of several places, a set that leaves one place, a move, a
+// removal, and a set of one scalar. Each step names itself in its calls.
 func testSteps() []yamlmigrate.DocumentOption {
 	return []yamlmigrate.DocumentOption{
 		yamlmigrate.WithStep(paths.MustParse("$.menu[*].cost"),
@@ -184,7 +184,7 @@ func fileTexts(files []yamlmigrate.PlanFile) []fileText {
 	return got
 }
 
-// decided returns the text that the steps that the user decided leave. The
+// decided returns the text after only the steps that the user decided. The
 // plan of a walkthrough runs each step that the user did not decide yet,
 // so decided skips those steps on a copy of m.
 //
@@ -400,8 +400,8 @@ func TestModel_Outcomes(t *testing.T) {
 
 	m := send(testModel(t, testSteps()), keys("y", "enter", "space", "y", "n", "y")...)
 
-	// The rename edits each of its places. The user turned off one of
-	// the two prices that the next step changes, and that step leaves the
+	// The rename edits each of its places. The next step can change two
+	// prices, and the user turned off one of them. That step leaves the
 	// price in another currency as it is.
 	assert.Equal(t, []yamlmigrate.Outcome{
 		{Step: "0", Title: "Rename cost to price", Status: yamlmigrate.StatusAccepted, Places: 3, Changed: 3},
@@ -423,8 +423,8 @@ func TestModel_StepIndex(t *testing.T) {
 
 	// The step after the rename reads the key that the rename writes.
 	// Without the rename it does not change the text, so the walkthrough
-	// passes over it, and it comes back when the user takes the skip
-	// back.
+	// passes over it. An undo of the skip and an accept of the rename lead
+	// to it again.
 	m.Skip()
 	assert.Equal(t, 2, m.StepIndex())
 
@@ -497,7 +497,7 @@ func TestModel_Plan_Skips(t *testing.T) {
 	assert.Equal(t, "Move wifi", m.Plan().Steps[2].Title)
 }
 
-// planFunc is a [yamlmigrate.Planner] that a function makes.
+// planFunc is a function that implements [yamlmigrate.Planner].
 type planFunc func(ctx context.Context, skips []yamlmigrate.Skip) (*yamlmigrate.Plan, error)
 
 func (f planFunc) Plan(ctx context.Context, skips []yamlmigrate.Skip) (*yamlmigrate.Plan, error) {
@@ -635,7 +635,7 @@ func TestModel_DiffStats(t *testing.T) {
 	assert.Equal(t, 3, stats.Added)
 	assert.Equal(t, 3, stats.Removed)
 
-	// The summary counts the lines of the accepted steps alone.
+	// The summary counts only the lines that the accepted steps change.
 	m = send(m, keys("n", "n", "y", "n")...)
 	stats = m.DiffStats()
 	assert.Equal(t, 0, stats.Added)

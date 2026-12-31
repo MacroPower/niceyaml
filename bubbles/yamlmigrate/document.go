@@ -17,13 +17,13 @@ import (
 //   - [WithLabel]
 type DocumentOption func(*DocumentPlanner)
 
-// WithStep is a [DocumentOption] that adds a step to the planner, after
-// the steps before it. The step calls fn once for each place that path
+// WithStep is a [DocumentOption] that adds a step after the steps that the
+// planner already has. The step calls fn once for each place that path
 // selects, as one [edit.Doc.Apply].
 //
 // Fn names the step for the user with [edit.Node.SetEditTitle] and says
-// why the migration makes it with [edit.Node.SetEditReason]. Both take
-// what the node of a call reads, so a title can name a value of the
+// why the migration makes it with [edit.Node.SetEditReason]. It can build
+// both from the node of its call, so a title can name a value of the
 // document. The walkthrough shows the path of a step that does not name
 // itself.
 func WithStep(path paths.Path, fn edit.Func) DocumentOption {
@@ -32,19 +32,19 @@ func WithStep(path paths.Path, fn edit.Func) DocumentOption {
 	}
 }
 
-// WithEditOptions is a [DocumentOption] that passes opts to the
-// [edit.New] of each plan, such as the [edit.WithProtected] paths of the
-// program.
+// WithEditOptions is a [DocumentOption] that passes opts to the [edit.New]
+// of each plan, such as [edit.WithProtected].
 func WithEditOptions(opts ...edit.Option) DocumentOption {
 	return func(p *DocumentPlanner) {
 		p.opts = append(p.opts, opts...)
 	}
 }
 
-// WithLabel is a [DocumentOption] that names the edits of the steps in the
-// messages, the removals, and the Ops of the edit package, as
-// [edit.WithLabel] does for one Apply. A migration names its edits by the
-// version that it brings the file to.
+// WithLabel is a [DocumentOption] that sets the label of every step, as
+// [edit.WithLabel] does for one Apply. The label names the edits in the
+// messages of the edit package. The [edit.Applied] of each step and each
+// [edit.Removal] hold it too. A migration can use the version that it
+// brings the file to, such as "v2".
 func WithLabel(label string) DocumentOption {
 	return func(p *DocumentPlanner) {
 		p.label = label
@@ -108,9 +108,9 @@ func (p *DocumentPlanner) Plan(ctx context.Context, skips []Skip) (*Plan, error)
 		step := PlanStep{ID: strconv.Itoa(i), Document: p.doc.DocumentIndex(), Before: before, Path: s.path}
 
 		// An Apply that fails leaves the Doc as it found it, so the steps
-		// after it read the text of the steps before it. The record of
-		// the Apply holds its problem, and the title that its calls gave
-		// the step.
+		// after it read the text of the steps before it. The record of the
+		// Apply holds its problem and the title that its calls gave the
+		// step.
 		if skip, skipped := off[step.ID]; !skipped || len(skip.Places) > 0 {
 			//nolint:errcheck // The record of the Apply holds its error.
 			_ = d.Apply(ctx, s.path, s.fn, edit.WithLabel(p.label), edit.WithoutPlaces(skip.Places...))

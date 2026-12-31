@@ -205,9 +205,9 @@ func TestModel_View_KeyMap(t *testing.T) {
 func TestModel_View_Said(t *testing.T) {
 	t.Parallel()
 
-	// The calls of a step name it. With every place of the step off, the
-	// step does not make a call, and the walkthrough keeps the title and
-	// the reason of the plan before.
+	// The calls of a step name it. With every place off, the step does not
+	// make a call. The walkthrough then keeps the title and the reason of
+	// the last plan that had them.
 	m := send(testModel(t, testSteps()), keys("enter", "space", "down", "space", "down", "space")...)
 	assert.Empty(t, m.Plan().Steps[0].Ops)
 
@@ -220,7 +220,8 @@ func TestModel_View_Removals(t *testing.T) {
 	t.Parallel()
 
 	// A Set of a mapping drops the entries that its value lacks. The
-	// summary lists each value that the plan removes, also such a one.
+	// summary lists each value that the plan removes, including such an
+	// entry.
 	m := testModel(t, []yamlmigrate.DocumentOption{
 		yamlmigrate.WithStep(paths.MustParse("$.restaurant"), func(ctx context.Context, n *edit.Node) error {
 			return n.Set(ctx, map[string]string{"title": "Cafe"}, edit.WithReason("v2 calls it a title"))

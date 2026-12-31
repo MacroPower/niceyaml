@@ -17,11 +17,12 @@ const (
 	railWidth = 32
 	// The width of the narrowest walkthrough that shows the rail.
 	railMinWidth = 72
-	// The number of places that the card lists at a time.
+	// The largest number of places that the card lists at a time.
 	maxPlaces = 6
-	// The number of rows that the summary gives each of its lists.
+	// The number of rows that each list of the summary shows before it
+	// counts the rest.
 	maxRows = 4
-	// The rows of the title row and the help row.
+	// The number of rows that the title row and the help row take.
 	frameRows = 2
 )
 
@@ -53,7 +54,8 @@ func badgeText(k edit.OpKind) string {
 // [Model.SetWidth] and [Model.SetHeight] set. It draws a title row, then
 // the list of steps beside the card and the diff of the current step, then
 // a help row. A walkthrough narrower than 72 cells leaves the list of
-// steps out. View returns "" for a walkthrough of fewer than 3 rows.
+// steps out. View returns "" for a walkthrough without a width or of fewer
+// than 3 rows.
 //
 //nolint:gocritic // hugeParam: value receivers match the Bubbles convention.
 func (m Model) View() string {
@@ -198,8 +200,8 @@ func (m *Model) stepRailRows(width int) []string {
 
 	rows := []string{m.style(kind.TextAccent).Bold(true).Render("STEPS")}
 
-	// A plan of several groups names the group of the current step and
-	// its place among the groups.
+	// In a plan of several groups, the rail names the group of the current
+	// step and its number among the groups.
 	if groups := m.groups(); len(groups) > 1 {
 		at := 0
 		for i, g := range groups {
@@ -459,7 +461,7 @@ func (m *Model) summaryRows() []string {
 	rows := []string{head}
 
 	// A skipped step leaves a file short of what the migration writes, so
-	// the summary names each one before the user confirms.
+	// the summary names the skipped steps before the user confirms.
 	var skipped, removed []string
 
 	for _, d := range m.decided {
@@ -468,8 +470,8 @@ func (m *Model) summaryRows() []string {
 		}
 	}
 
-	// A Removal covers each value that the plan removes, also one that a
-	// Set of its mapping drops.
+	// The Removals hold each value that the plan removes, including one
+	// that a Set of its mapping drops.
 	for i := range m.plan.Removals {
 		rm := &m.plan.Removals[i]
 
@@ -484,8 +486,8 @@ func (m *Model) summaryRows() []string {
 	rows = append(rows, m.capped(skipped, kind.TextWarn)...)
 	rows = append(rows, m.capped(removed, kind.TextError)...)
 
-	// The plan runs every check of its files, so a step that the user
-	// skipped can leave a file that the plan does not write.
+	// A plan can check the documents that it migrates, so a step that the
+	// user skipped can block a file.
 	if m.plan.Err != nil {
 		problem := strings.Split(strings.TrimSpace(escape.Message(m.plan.Err.Error())), "\n")
 		rows = append(rows, m.style(kind.TextError).Render("The plan has problems, so it does not write every file:"))
