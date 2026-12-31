@@ -206,12 +206,21 @@ func (p Path) Selectors() iter.Seq[Selector] {
 // ignores them for the other kinds, so the result equals the path that the
 // matching builder, such as [Path.IndexAll], gives.
 //
+// Append drops a `~` selector that directly follows another one, because
+// the path before it already names the key, as [Path.Key] describes. The
+// first `~` can end the receiver or come from sels:
+//
+//	key := paths.Selector{Kind: paths.SelectorKey}
+//	paths.Doc().Child("name").Append(key, key)   // $.name~
+//	paths.Doc().Child("name").Key().Append(key)  // $.name~
+//
 // Panics on a selector of an unknown kind, such as the zero [Selector].
 // Also panics on a selector of kind SelectorIndex with a negative Index,
 // as [Path.Index] does. A caller that builds selectors from untrusted
 // input should check the kind and the index before it calls Append.
 func (p Path) Append(sels ...Selector) Path {
 	segs := make([]segment, 0, len(sels))
+	afterKey := p.IsKey()
 
 	for _, sel := range sels {
 		seg, ok := sel.segment()
@@ -223,7 +232,13 @@ func (p Path) Append(sels ...Selector) Path {
 			panic(fmt.Sprintf("paths.Path.Append: index %d is below 0", seg.index))
 		}
 
+		isKey := seg.kind == segmentKey
+		if isKey && afterKey {
+			continue
+		}
+
 		segs = append(segs, seg)
+		afterKey = isKey
 	}
 
 	return p.extend(segs...)

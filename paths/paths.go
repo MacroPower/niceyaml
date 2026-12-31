@@ -421,11 +421,11 @@ func (p Path) IndexAll() Path {
 //
 // Key returns a path that already ends in `~` as it is, because that path
 // already names the key. [Path.Join] also writes one `~` where a path that
-// ends in `~` meets one that starts with it, and [Parse] rejects `~~`. No
-// path thus holds `~~`, so p.Key().Key() and the join of p.Key() with
-// Current().Key() both equal p.Key() and print the same [Path.String].
-// [Path.IsKey] reports whether a path ends in `~`, and [Path.Value] drops
-// that `~`.
+// ends in `~` meets one that starts with it. [Path.Append] writes one `~`
+// for several in a row, and [Parse] rejects `~~`. No path thus holds `~~`,
+// so p.Key().Key() and the join of p.Key() with Current().Key() both equal
+// p.Key() and print the same [Path.String]. [Path.IsKey] reports whether a
+// path ends in `~`, and [Path.Value] drops that `~`.
 //
 // No selector after a `~` selects anything, whatever the `~` followed,
 // because a path does not reach into a key. [Resolver.Node] returns an

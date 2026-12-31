@@ -320,6 +320,29 @@ func TestPath_Append(t *testing.T) {
 			},
 			want: paths.Doc().Child("a").Index(1).IndexAll().ChildAll().RecursiveAll().Key(),
 		},
+		"key onto a key": {
+			p:    paths.Doc().Child("a").Key(),
+			sels: []paths.Selector{{Kind: paths.SelectorKey}},
+			want: paths.Doc().Child("a").Key(),
+		},
+		"keys in a row": {
+			p: paths.Doc().Child("a"),
+			sels: []paths.Selector{
+				{Kind: paths.SelectorKey},
+				{Kind: paths.SelectorKey},
+				{Kind: paths.SelectorKey},
+			},
+			want: paths.Doc().Child("a").Key(),
+		},
+		"keys apart": {
+			p: paths.Doc().Child("a").Key(),
+			sels: []paths.Selector{
+				{Kind: paths.SelectorKey},
+				{Kind: paths.SelectorChild, Name: "b"},
+				{Kind: paths.SelectorKey},
+			},
+			want: paths.Doc().Child("a").Key().Child("b").Key(),
+		},
 	}
 
 	for name, tc := range tcs {
@@ -332,9 +355,13 @@ func TestPath_Append(t *testing.T) {
 
 			// The appended path holds the selectors as the builders store
 			// them, so it starts with the path it extends.
-			rest, ok := got.CutPrefix(tc.p)
-			require.True(t, ok)
-			assert.Equal(t, len(tc.sels), rest.Len())
+			_, ok := got.CutPrefix(tc.p)
+			assert.True(t, ok)
+
+			// Parse reads the path back from its string.
+			parsed, err := paths.Parse(got.String())
+			require.NoError(t, err)
+			assert.True(t, parsed.Equal(got), "parsed %s from %s", parsed, got)
 		})
 	}
 
