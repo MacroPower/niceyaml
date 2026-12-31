@@ -18,33 +18,21 @@ import (
 )
 
 var (
-	// ErrNoDocument indicates a document without content to resolve in.
-	// Such a document is nil, lacks a body, holds only directives or
-	// comments, or holds only whitespace. Nothing exists at any path in
-	// such a document, so the errors that wrap ErrNoDocument also wrap
-	// [ErrNotFound]. The root path of such a document under a "---" header
-	// still resolves, to the null at the header. [Resolver.Token] also
-	// resolves `$~` there, to the token of the header. In every other
-	// case, [Resolver.Node] and Resolver.Token return ErrNoDocument for a
-	// `$` path without a wildcard in each of these documents.
-	// [Resolver.Nodes] and [Resolver.Matches] return it for a `$` path
-	// only in a nil document, and do not select anything in the others.
-	// For an `@` path, each of these methods returns [ErrNoCurrentNode]
-	// instead, whatever the document holds.
+	// ErrNoDocument indicates that a path does not select anything because
+	// the document does not have content, such as an empty document or one
+	// that holds only comments. Every error that wraps ErrNoDocument also
+	// wraps [ErrNotFound].
 	ErrNoDocument = errors.New("document has no content")
 
 	// ErrNotFound indicates that nothing exists at the path in the
 	// document.
 	ErrNotFound = errors.New("not found")
 
-	// ErrNoCurrentNode indicates an `@` path given to a method that does
-	// not have a current node for it to read from. [Resolver.Node],
-	// [Resolver.Token], [Resolver.Nodes], and [Resolver.Matches] start at
-	// the document root, so each of them returns an error wrapping
-	// ErrNoCurrentNode for an `@` path. [Resolver.NodeFrom] and
-	// [Resolver.MatchesFrom] take the node that an `@` path reads from. A
-	// caller that knows the `$` path q of that node can resolve q joined
-	// with the `@` path instead, as [Path.Join] gives it.
+	// ErrNoCurrentNode indicates an `@` path given to a method that
+	// resolves paths from the document root, such as [Resolver.Node].
+	// [Resolver.NodeFrom] and [Resolver.MatchesFrom] take the node that an
+	// `@` path reads from. A caller that knows the `$` path of that node
+	// can put it in front of the `@` path with [Path.Join] instead.
 	ErrNoCurrentNode = errors.New("@ path needs a current node")
 
 	// ErrAlias indicates an alias on the path that does not name an anchor
@@ -56,7 +44,8 @@ var (
 
 	// ErrAliasCycle indicates an alias on the path that leads back to
 	// itself, such as one inside the content of the anchor it refers to.
-	// Every error that wraps ErrAliasCycle also wraps [ErrAlias].
+	// The decoder reads an alias there as null, but a path cannot enter
+	// it. Every error that wraps ErrAliasCycle also wraps [ErrAlias].
 	ErrAliasCycle = errors.New("alias forms a cycle")
 
 	// ErrAnchorMissing indicates an alias on the path that does not have
@@ -67,10 +56,11 @@ var (
 
 	// ErrReferenceAlias indicates that the value at the path lies in a
 	// reference document, as [WithReferenceAnchors] names the anchors of
-	// those documents. A path selects an alias that reads such an anchor
-	// but does not enter it. A path through a key that a `<<` merge key
-	// brings in from such an anchor stops at the alias of the merge key.
-	// Every error that wraps ErrReferenceAlias also wraps [ErrAlias].
+	// those documents. A path can end at an alias that reads such an
+	// anchor, and it then selects the alias. A path cannot enter the
+	// alias, and it cannot select an entry that a `<<` merge key brings in
+	// from such an anchor. Every error that wraps ErrReferenceAlias also
+	// wraps [ErrAlias].
 	ErrReferenceAlias = errors.New("alias reads a reference document")
 
 	// ErrWildcard indicates a request for a single node or token from a
@@ -83,45 +73,26 @@ var (
 	// them. [Path.YAMLPath] returns it.
 	ErrNoYAMLPath = errors.New("selector has no goccy/go-yaml equivalent")
 
-	// ErrExcessiveAliasing indicates a path whose selectors reach far more
-	// nodes than the document holds. A `[*]` selector lists the elements
-	// of a sequence once for each alias that leads to it, and a `.*`
-	// selector lists the entries of a mapping the same way. A few hundred
-	// bytes of nested aliases can thus make a path select millions of
-	// nodes.
-	//
-	// The limit lets a selector reach as many nodes as the document holds.
-	// The nodes past that count can make up only a limited share of all
-	// the nodes that the selector reaches. That share is the one that
-	// gopkg.in/yaml.v3 allows for the aliases in a document that it
-	// decodes. [WithAliasLimit] turns the limit off.
+	// ErrExcessiveAliasing indicates a path with a selector that aliases
+	// lead to far more nodes than the document holds. A few hundred bytes
+	// of nested aliases can make a path select millions of nodes, so the
+	// resolve of such a path stops with this error. [WithAliasLimit] turns
+	// the limit off for a document that the program trusts.
 	//
 	// ErrExcessiveAliasing is the same error value as
 	// [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing].
 	ErrExcessiveAliasing = aliaslimit.ErrExcessiveAliasing
 
 	// ErrExcessiveMerging indicates a path whose key lookups read far more
-	// nodes under `<<` merge keys than the document holds. A key lookup
-	// reads the value of each merge key it reaches, and each element of
-	// that value when it is a sequence of sources. It continues into the
-	// mappings those merge keys bring in until it finds the key. A lookup
-	// on a chain of merges can thus read the whole chain. A lookup that
-	// reaches many mappings that merge one sequence through an alias reads
-	// that sequence once for each of them.
+	// nodes under `<<` merge keys than the document holds. One lookup can
+	// read a long chain of merges, and one selector can look up many keys.
+	// A small document can thus make a path do a lot of work, so the
+	// resolve of such a path stops with this error.
 	//
-	// Some selectors look up many keys. A `..name` selector looks up `<<`
-	// at the last merge key of each mapping it walks, to learn whether a
-	// merge brings in a real `<<` key. That lookup reads the whole merge
-	// chain behind the mapping, whatever name the selector searches for. A
-	// `.name` after a `[*]` looks up its key in each element, and a `.*`
-	// looks up each key of its mapping and of the mappings it merges. Each
-	// of these selectors can read one chain many times.
-	//
-	// A selector can read 64 times as many of these nodes as the document
-	// holds, or 524,288 of them, whichever is more. A call of
-	// [Resolver.Entry] can read as many as one selector, and the calls of
-	// one [EntryFinder] can read that many between them. [WithAliasLimit]
-	// turns the limit off.
+	// The limit applies to each selector of a path, to each call of
+	// [Resolver.Entry], and to all the lookups of one [EntryFinder]
+	// together. [WithAliasLimit] turns it off for a document that the
+	// program trusts.
 	ErrExcessiveMerging = errors.New("excessive merging")
 
 	// The nameEscaper replacer escapes the backslashes and single quotes
@@ -279,25 +250,10 @@ func forcesQuotes(r rune) bool {
 }
 
 // Path is a location in a YAML document, given as a sequence of selectors
-// that apply from where the path starts: `$` or `@`.
-//
-// The two starting points follow RFC 9535 JSONPath. A path that starts at
-// `$` reads from the document root, wherever it resolves. A path that
-// starts at `@` reads from the current node: the node that resolves the
-// path, binds an error that carries it, or rebases it. [Doc] starts a path
-// at `$`, and [Current] starts one at `@`:
-//
-//	paths.Doc().Child("spec", "replicas")  // $.spec.replicas
-//	paths.Current().Child("replicas")      // @.replicas
-//
-// A check written for a type reports its paths from `@`, the value it
-// checked. The [go.jacobcolvin.com/niceyaml.Node] of that value puts those
-// paths under its own path when it binds them. Every path that the library
-// returns, such as [go.jacobcolvin.com/niceyaml.Node.Path] or the path of
-// a bound error, starts at `$`. Such a path names the same node from any
-// Node of the document. A resolve without a current node, such as
-// [Resolver.Node], returns an error wrapping [ErrNoCurrentNode] for an `@`
-// path. [Doc] joined with an `@` path reads it from the root.
+// that apply from where the path starts. A path that starts at `$` reads
+// from the document root, and a path that starts at `@` reads from the
+// current node. The Starting Points section of the package documentation
+// describes both.
 //
 // A Path is a value and never changes. Each selector method returns a new
 // Path and leaves the receiver as it was, so a Path is safe to share as a
@@ -307,11 +263,10 @@ func forcesQuotes(r rune) bool {
 //	replicas := spec.Child("replicas") // $.spec.replicas
 //	image := spec.Child("image")       // $.spec.image
 //
-// The zero value is `@` with no selectors, the same as [Current], so a
-// path built on it needs a current node. A path selects a node, and for a
-// mapping entry that node is the value. [Path.Key] appends the `~`
-// selector, which picks the key of the entry instead. One Path thus names
-// either node of an entry. [Resolver.Token],
+// The zero value is `@` with no selectors, the same as [Current]. A path
+// selects a node, and for a mapping entry that node is the value.
+// [Path.Key] appends the `~` selector, which picks the key of the entry
+// instead. One Path thus names either node of an entry. [Resolver.Token],
 // [go.jacobcolvin.com/niceyaml.AtPath], and every other function that
 // takes a Path read the key or the value from the Path alone.
 //
@@ -371,10 +326,11 @@ func (p Path) Child(name ...string) Path {
 }
 
 // ChildAll returns a copy of the path with a `.*` wildcard selector
-// appended. The `.*` selector selects the value of every entry of a
-// mapping. It selects the entries that a `.name` selector resolves in that
-// mapping, one for each name. It thus sees the entries a `<<` merge key
-// brings in and leaves out the merge key itself:
+// appended. The `.*` selector selects the value of each entry that a
+// `.name` selector resolves in a mapping, one for each name. It thus sees
+// the entries that a `<<` merge key brings in. It leaves out the merge key
+// itself and an entry whose key does not have a name, as
+// [Resolver.KeyName] reports it:
 //
 //	paths.Doc().Child("jobs").ChildAll()                 // $.jobs.*
 //	paths.Doc().Child("jobs").ChildAll().Child("steps")  // $.jobs.*.steps
@@ -414,44 +370,27 @@ func (p Path) IndexAll() Path {
 
 // Key returns a copy of the path with a `~` selector appended. The `~`
 // selector picks the key of the mapping entry that the selector before it
-// picked, rather than its value. It looks through the `?` indicator of an
-// explicit key. It keeps a tag on the key, as a path to a value keeps a
-// tag on the value. The key thus decodes as it does when the decoder reads
-// the mapping, and [Resolver.Token] still gives the key text.
-//
-// Key returns a path that already ends in `~` as it is, because that path
-// already names the key. [Path.Join] also writes one `~` where a path that
-// ends in `~` meets one that starts with it. [Path.Append] writes one `~`
-// for several in a row, and [Parse] rejects `~~`. No path thus holds `~~`,
-// so p.Key().Key() and the join of p.Key() with Current().Key() both equal
-// p.Key() and print the same [Path.String]. [Path.IsKey] reports whether a
-// path ends in `~`, and [Path.Value] drops that `~`.
-//
-// No selector after a `~` selects anything, whatever the `~` followed,
-// because a path does not reach into a key. [Resolver.Node] returns an
-// error wrapping [ErrNotFound] for a path such as `$.a~.b`.
-//
-// A sequence element and the root do not have a key, so a `~` after either
-// selects nothing. Resolver.Node returns an error wrapping ErrNotFound for
-// such a path, and [Resolver.Nodes] leaves the element out. The path
-// `$..*~` thus selects the key of each entry that `..*` selects and none
-// of the sequence elements. It does not select the key of an entry that
-// `..*` leaves out, such as a `<<` merge key, as [Path.RecursiveAll]
-// describes.
-//
-// For a path that ends in such a `~`, [Resolver.Token] points where the
-// path before the `~` does. An error at that path thus still has a place
-// in the source. A check that reports each problem at the key of the node
-// it checks also binds on a sequence element and on the root.
-//
-// A path to a mapping or a sequence under a key already points at that
-// key, as [Resolver.Token] describes. The `~` there changes the node the
-// path selects but not the token it points at.
+// picked, rather than its value:
 //
 //	name := paths.Doc().Child("metadata", "name")
 //	r := paths.NewResolver(doc)
 //	value, err := r.Token(name)         // the token of the value
 //	key, err := r.Token(name.Key())     // the key token "name"
+//
+// A sequence element and the root do not have a key, so a `~` after either
+// selects nothing. The path `$..*~` thus selects the key of each entry
+// that `..*` selects and none of the sequence elements. No selector after
+// a `~` selects anything, because a path does not reach into a key.
+//
+// For a path that ends in a `~` without a key to select, [Resolver.Token]
+// still points where the path before the `~` does. A check that reports
+// each problem at the key of the node it checks thus also binds on a
+// sequence element and on the root.
+//
+// A second `~` does not change a path. Key returns a path that already
+// ends in `~` as it is. [Path.Join] and [Path.Append] drop a `~` that
+// follows another one, and [Parse] rejects `~~`. [Path.IsKey] reports
+// whether a path ends in `~`, and [Path.Value] drops that `~`.
 func (p Path) Key() Path {
 	if p.IsKey() {
 		return p
@@ -501,11 +440,12 @@ func (p Path) Recursive(selector string) Path {
 // selector appended. The `..*` selector selects every node below the node
 // that the path before it selects, at any depth and in document order.
 // Those nodes are the value of each mapping entry and each element of a
-// sequence. The selector follows the rules [Resolver.Nodes] gives for a
-// `..name` selector. It thus lists each node once, where the source writes
-// it, and does not follow aliases. It leaves out the entry of a `<<` merge
-// key, as `.*` does, and the sources that key lists. It still walks a
-// mapping written inline there:
+// sequence. The selector lists each node once, where the source writes it,
+// and does not follow aliases. It leaves out the entry of a `<<` merge
+// key, but it lists the entries of a mapping written inline there. It also
+// leaves out an entry that a later entry with the same key shadows, and an
+// entry whose key does not have a name, as [Resolver.KeyName] reports it.
+// It selects nothing below either:
 //
 //	paths.Doc().RecursiveAll()               // $..*
 //	paths.Doc().Child("spec").RecursiveAll() // $.spec..*
@@ -526,23 +466,13 @@ func (p Path) RecursiveAll() Path {
 //	hours.Join(open) // $.spec.hours.open
 //
 // An `@` path in qs reads from the node that the path before it selects,
-// so Join appends its selectors. When qs does not hold a `$` path, the
-// result thus starts where the receiver does. A `$` path reads from the
-// document root wherever it appears, so it replaces the path before it,
-// and Join appends the paths after it:
+// so Join appends its selectors. A `$` path reads from the document root
+// wherever it appears, so it replaces the path before it, and Join appends
+// the paths after it:
 //
 //	hours.Join(paths.Doc().Child("name")) // $.name
 //
-// A path that ends in the `~` from [Path.Key] already names a key, so Join
-// drops a `~` that starts the path after it, as Key does:
-//
-//	key := paths.Doc().Child("name").Key()
-//	key.Join(paths.Current().Key()) // $.name~
-//
-// Join returns the receiver as it is when qs is empty or holds only
-// [Current], and joining an `@` path to Current yields that path. Join
-// copies each selector once, so joining many short paths in one call takes
-// time in proportion to their total length.
+// Join drops a `~` that follows another one, as [Path.Key] describes.
 func (p Path) Join(qs ...Path) Path {
 	start, rest := p, qs
 
@@ -587,22 +517,13 @@ func (p Path) Join(qs ...Path) Path {
 //	open := paths.Doc().Child("spec", "hours", "open")
 //	open.CutPrefix(hours) // @.open, true
 //
-// CutPrefix cannot restore a `~` that Join dropped. When prefix ends in
-// `~` and the joined path starts with `~`, the rest lacks that `~`:
+// The rest reads from the node that prefix selects, so it is an `@` path
+// wherever the receiver starts. It does not hold a `~` that Join dropped.
 //
-//	key := paths.Doc().Child("a").Key()
-//	key.Join(paths.Current().Key()).CutPrefix(key) // @, true
-//
-// The rest reads from the node that prefix selects. It is thus an `@` path
-// wherever the receiver starts, and a path cut by itself is [Current]. A
-// path starts with prefix when both start at the same point and the
-// selectors of prefix lead its own. A `$` path thus never starts with an
-// `@` path, and an `@` path never starts with a `$` path. A path that does
-// not start with prefix comes back as it is, with false.
-//
-// Two selectors match when they are equal. A `[*]` thus matches `[*]` but
-// not the index of an element it selects, and `.*` matches `.*` but not
-// the name of an entry it selects.
+// A path starts with prefix when both start at the same point and the
+// selectors of prefix lead its own. CutPrefix compares two selectors as
+// [Path.Equal] does. A path that does not start with prefix comes back as
+// it is, with false.
 func (p Path) CutPrefix(prefix Path) (Path, bool) {
 	n := len(prefix.segments)
 	if p.absolute != prefix.absolute || n > len(p.segments) || !slices.Equal(p.segments[:n], prefix.segments) {
@@ -682,15 +603,10 @@ func (p Path) IsAbsolute() bool {
 // operator does not compile for it, and Equal compares two paths in its
 // place.
 //
-// Two selectors are equal when they have the same kind and the same name
-// or index. A wildcard therefore equals the same wildcard but does not
-// equal a selector it stands for. The path `$.items[*]` thus differs from
-// `$.items[0]`, and `$.jobs.*` differs from `$.jobs.build`. Equal compares
-// the paths and not the nodes they select, so `$.name` differs from
-// `@.name`, and two paths that reach one node through an alias differ.
-// Paths that print the same [Path.String] are equal, so a caller can key a
-// map of paths by that string. A path holds at most one `~` in a row, as
-// [Path.Key] describes, so p.Key().Key() equals p.Key().
+// Equal compares the selectors and not the nodes that they select. The
+// path `$.items[*]` thus differs from `$.items[0]`, and `$.name` differs
+// from `@.name`. Paths that print the same [Path.String] are equal, so a
+// caller can key a map of paths by that string.
 func (p Path) Equal(q Path) bool {
 	return p.absolute == q.absolute && slices.Equal(p.segments, q.segments)
 }
@@ -763,54 +679,28 @@ func (p *Path) UnmarshalText(text []byte) error {
 // tree. A caller should thus run a call that edits a tree, such as
 // [yaml.Path.ReplaceWithNode], on a tree of its own.
 //
-// The goccy/go-yaml syntax lacks `@`, and a goccy/go-yaml path always
-// reads from the node that a call such as FilterNode starts at. YAMLPath
-// writes `$` for both `$` and `@`, so the result of either path applies
-// its selectors from that node. A caller with an `@` path should pass
-// FilterNode the node that the path reads from.
+// A goccy/go-yaml path always reads from the node that a call such as
+// FilterNode starts at. YAMLPath thus writes `$` for both `$` and `@`. A
+// caller with an `@` path should pass FilterNode the node that the path
+// reads from.
 //
-// The result holds each child name as its raw text. [yaml.Path.FilterNode]
-// and [yaml.Path.ReplaceWithNode] compare that name with the text of the
-// first token of each key, but [Resolver.Node] compares it with the name
-// [Resolver.KeyName] gives. A key with an anchor, a tag, an alias, an
-// explicit `?`, or a block scalar header matches the text of that
-// indicator, such as `&`, `!!str`, `*`, `?`, or `|-`, rather than its
-// name. FilterNode and ReplaceWithNode do not see the entries a `<<` merge
-// key brings in. Among duplicate keys, FilterNode selects the first and
-// ReplaceWithNode replaces all of them. [Resolver.Node] selects the last.
+// The result can select another node than [Resolver.Node] does, or no
+// node. The goccy/go-yaml API compares a name with the text of the first
+// token of each key. It thus does not find an alias key or a key with an
+// anchor, a tag, or a `?` by its name. It does not see the entries that a
+// `<<` merge key brings in. Among duplicate keys, FilterNode selects the
+// first, but Resolver.Node selects the last. ReplaceWithNode does not
+// return an error when it does not find a key, and it replaces the value
+// of every duplicate.
 //
-// FilterNode also strips single quotes from around a name and quotes from
-// around the text of a key. The result for Child("'id'") thus selects the
-// key id. A path does not have a goccy/go-yaml string form when it holds
-// an empty name, a name that is not valid UTF-8, or a recursive name with
-// `.`, `[`, `]`, `$`, or `*`. YAMLPath builds such a path with
-// [yaml.PathBuilder], whose ReplaceWithNode skips any child name that
-// holds `.` or `*`.
+// The String of the result is the goccy/go-yaml form, which [Parse] does
+// not always read. Use [Path.String] for a form that Parse reads back.
 //
-// The String of the result is the goccy/go-yaml form. That form differs
-// from [Path.String] for names with reserved characters, and
-// [yaml.PathString] does not always read it back. The goccy/go-yaml syntax
-// does not quote recursive selectors, so Recursive("a.b") prints as
-// `$..a.b`. [yaml.PathString] reads that text as two selectors. The
-// goccy/go-yaml form also prints a name with whitespace or `:` without
-// quotes, as in `$.my key`, and [Parse] rejects such an unquoted name. Use
-// [Path.String] for a form that Parse reads back.
-//
-// The goccy/go-yaml syntax does not have a selector for the key of an
-// entry. Dropping the `~` selector from [Path.Key] leaves a path to the
-// value rather than to the key, so [yaml.Path.ReplaceWithNode] on it
-// replaces the value. YAMLPath thus returns an error wrapping
-// [ErrNoYAMLPath] for a path that holds a `~` selector. A caller that
-// wants the value of the entry converts [Path.Value] instead.
-//
-// The goccy/go-yaml syntax also lacks a selector for every entry of a
-// mapping, and its `[*]` lists only the elements of a sequence. Dropping
-// the `.*` selector from [Path.ChildAll] leaves a path to the mapping
-// rather than to its entries. YAMLPath thus returns an error wrapping
-// ErrNoYAMLPath for a path that holds a `.*` selector. The goccy/go-yaml
-// `..` takes only a name, so YAMLPath also returns that error for the
-// `..*` selector from [Path.RecursiveAll]. A caller can resolve such a
-// path with [Resolver.Matches] and convert the path of each match.
+// The goccy/go-yaml syntax does not have the `~`, `.*`, and `..*`
+// selectors, so YAMLPath returns an error wrapping [ErrNoYAMLPath] for a
+// path that holds one. A caller that wants the value of the entry under a
+// `~` converts [Path.Value] instead. For a path with a wildcard, a caller
+// can call [Resolver.Matches] and convert the path of each match.
 func (p Path) YAMLPath() (*yaml.Path, error) {
 	// Only a path that yaml.PathString reads holds a quoted name as its
 	// raw text. The builder holds a name with `.` or `*` still quoted, and
@@ -906,11 +796,10 @@ func (p Path) goccyString() (string, bool) {
 }
 
 // HasWildcard reports whether the path holds a `.*`, `[*]`, `..name`, or
-// `..*` selector. Each of those selects any number of nodes, so
-// [Resolver.NodeFrom] returns [ErrWildcard] for every such path.
-// [Resolver.Node] and [Resolver.Token] return it for a `$` path that holds
-// one, and return [ErrNoCurrentNode] for any `@` path. A caller can thus
-// reject such a path where it builds one:
+// `..*` selector. Each of those selects any number of nodes, so a method
+// that resolves a single node, such as [Resolver.NodeFrom], returns
+// [ErrWildcard] for such a path. A caller can thus reject such a path
+// where it builds one:
 //
 //	if p.HasWildcard() {
 //		return fmt.Errorf("%s can select several nodes", p)
@@ -1052,12 +941,7 @@ func (p Path) singleFrom(r *resolver, node ast.Node) (match, error) {
 // selector by the name of the entry, as [Resolver.KeyName] gives it. In
 // place of each `..name` or `..*` selector, the path holds the selectors
 // from the node that selector applied to down to the node it found. The
-// path thus names the node wherever it lies. The path of a match of a `$`
-// path starts at `$`. The path of a match of an `@` path of
-// [Resolver.MatchesFrom] starts at `@`, because it reads from the node
-// that MatchesFrom starts at. A caller that knows the `$` path of that
-// node can join it with the path of the match, as [Path.Join] gives it, to
-// resolve the match from the root.
+// path starts at `$` or at `@`, as the path as given does.
 //
 // A match also carries what holds its node in the document. That holder is
 // the mapping entry whose value the node is, or the sequence that holds
@@ -1068,16 +952,11 @@ func (p Path) singleFrom(r *resolver, node ast.Node) (match, error) {
 //		key := m.Entry.Key // $.jobs.* selects the value of each entry
 //	}
 //
-// The holder can differ from Node in two ways. First, Node is the content
-// that the path names, but Entry.Value and the element of Sequence hold
-// the node as the document writes it. That node can be an alias, or an
-// anchor or a tag on the content. Second, a node that the path reaches
-// through an alias lies in the content of the anchor. A node that a `<<`
-// merge key brings in lies in the mapping that the merge key names. That
-// mapping is the content of an anchor or a mapping that the document
-// writes inline after the merge key. The holder is the entry or the
-// sequence there, not the place where the document writes the alias or the
-// merge key.
+// The holder shows the node as the document writes it, where the document
+// writes it. Entry.Value can thus be an alias, or an anchor or a tag on
+// Node. When the path reaches Node through an alias or a `<<` merge key,
+// the holder lies where the document writes Node, such as in the content
+// of the anchor.
 //
 // Three nodes do not have a holder: the key that a `~` selector selects,
 // the root of the document, and the node that [Resolver.MatchesFrom]
@@ -1101,11 +980,9 @@ type Match struct {
 
 // Token returns the token that the match points at in the source, where an
 // error at the match binds. For a match of [Resolver.Matches], it is the
-// token that [Resolver.Token] gives for the path of the match. An alias
-// thus points at its own token, as the document writes it, not at the
-// content of its anchor. The node that [Resolver.MatchesFrom] starts at
-// does not have a holder. A mapping or a sequence there thus points at its
-// own first token rather than at its key or its "-".
+// token that [Resolver.Token] gives for the path of the match. The node
+// that [Resolver.MatchesFrom] starts at does not have a holder, so a
+// mapping or a sequence there points at its own first token.
 //
 // Token returns nil for a match without such a token, such as a Match
 // built by hand.

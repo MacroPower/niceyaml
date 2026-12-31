@@ -91,11 +91,8 @@ type Selector struct {
 }
 
 // String returns the selector in path expression syntax, as [Path.String]
-// writes it, such as `.name`, `[0]`, or `~`. A name that Path.String
-// quotes comes back in single quotes here too. A control character, a
-// Unicode line or paragraph separator, or a bidirectional embedding,
-// override, or isolate in it comes back as an escape. A selector of an
-// unknown kind, such as the zero Selector, gives the empty string.
+// writes it, such as `.name`, `[0]`, or `~`. A selector of an unknown
+// kind, such as the zero Selector, gives the empty string.
 func (s Selector) String() string {
 	seg, ok := s.segment()
 	if !ok {
@@ -204,15 +201,8 @@ func (p Path) Selectors() iter.Seq[Selector] {
 // Append reads Name only for the kinds [SelectorChild] and
 // [SelectorRecursive], and Index only for the kind [SelectorIndex]. It
 // ignores them for the other kinds, so the result equals the path that the
-// matching builder, such as [Path.IndexAll], gives.
-//
-// Append drops a `~` selector that directly follows another one, because
-// the path before it already names the key, as [Path.Key] describes. The
-// first `~` can end the receiver or come from sels:
-//
-//	key := paths.Selector{Kind: paths.SelectorKey}
-//	paths.Doc().Child("name").Append(key, key)   // $.name~
-//	paths.Doc().Child("name").Key().Append(key)  // $.name~
+// matching builder, such as [Path.IndexAll], gives. Append drops a `~`
+// selector that directly follows another one, as [Path.Key] describes.
 //
 // Panics on a selector of an unknown kind, such as the zero [Selector].
 // Also panics on a selector of kind SelectorIndex with a negative Index,

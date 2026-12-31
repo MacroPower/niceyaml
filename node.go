@@ -475,10 +475,9 @@ func (n *Node) valueNode() ast.Node {
 // does a path through a key whose entry a `<<` merge key brings in from
 // such a document. A key that the merge key does not bring in resolves as
 // it does in a mapping without the merge key. An alias inside the content
-// of the anchor that it refers to reads null, as the
-// go.jacobcolvin.com/niceyaml/paths package describes. A decode of a Node
-// at such an alias thus reads null. A path that enters such an alias
-// returns an error that wraps [paths.ErrAlias].
+// of the anchor that it refers to reads null, as [paths.ErrAliasCycle]
+// describes. A decode of a Node at such an alias thus reads null. A path
+// that enters such an alias returns an error that wraps [paths.ErrAlias].
 //
 // A sequence element and the root do not have a key. A path with the `~`
 // selector of [paths.Path.Key] after either thus does not select a node,

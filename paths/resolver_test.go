@@ -2297,6 +2297,25 @@ func TestResolver_Anchor(t *testing.T) {
 		})
 	}
 
+	t.Run("alias inside the content of its anchor", func(t *testing.T) {
+		t.Parallel()
+
+		// Anchor finds the anchor around the alias, but Deref cannot
+		// follow the alias.
+		doc := documentOf(t, "v: &a [*a]\n")
+		aliases := ast.Filter(ast.AliasType, doc)
+		require.Len(t, aliases, 1)
+
+		r := paths.NewResolver(doc)
+
+		got, err := r.Anchor(requireAs[*ast.AliasNode](t, aliases[0]))
+		require.NoError(t, err)
+		assert.Same(t, valueOfV(t, doc), got)
+
+		_, err = r.Deref(aliases[0])
+		require.ErrorIs(t, err, paths.ErrAliasCycle)
+	})
+
 	t.Run("anchors that share their content", func(t *testing.T) {
 		t.Parallel()
 

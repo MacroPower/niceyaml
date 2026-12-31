@@ -96,12 +96,13 @@ import (
 // A name can lead behind an alias that the document cannot follow, such as
 // an alias to an anchor of a document from [WithReferences]. So can a name
 // in a mapping whose `<<` merge key holds such an alias. That merge key
-// brings in the entry of the name from that document, as the paths package
-// describes. Such a name keeps its form too, and so does each name below
-// it. The error binds where that path binds. A name such as 3.10 there
-// binds where a path through the key 3.10 binds. Elsewhere, a name that
-// does not match a member but whose text a path selects, such as 3.10 for
-// the member 3.1, binds at the last value the names lead to.
+// brings in the entry of the name from that document, as
+// [paths.WithReferenceAnchors] describes. Such a name keeps its form too,
+// and so does each name below it. The error binds where that path binds. A
+// name such as 3.10 there binds where a path through the key 3.10 binds.
+// Elsewhere, a name that does not match a member but whose text a path
+// selects, such as 3.10 for the member 3.1, binds at the last value the
+// names lead to.
 func AtData(names ...string) ErrorOption {
 	return newDataNames(names, false).option()
 }

@@ -43,10 +43,8 @@ var (
 //     the key `*`.
 //   - `[n]` selects a sequence element by 0-based index.
 //   - `[*]` selects every sequence element.
-//   - `~` selects the key of the entry the selector before it picked. It
-//     selects nothing after a sequence element and on the root, which do
-//     not have a key. No selector after a `~` selects anything, and a `~`
-//     cannot follow another `~`.
+//   - `~` selects the key of the entry the selector before it picked, as
+//     [Path.Key] describes. A `~` cannot follow another `~`.
 //
 // Inside quotes, `\` escapes the next character, so `\'` is a quote and
 // `\\` is a backslash. Parse reads each escape that [Path.String] writes,
@@ -56,14 +54,11 @@ var (
 // the escape character. Any other character after `\` stands for itself.
 //
 // An unquoted name ends at the next `.`, `[`, or `~`, and it must be a
-// name that [Path.String] writes without quotes. Parse thus rejects an
-// unquoted name that holds whitespace, a control character, a
-// bidirectional embedding, override, or isolate, or one of `:`, `'`, `"`,
-// `\`, `$`, `*`, and `]`. The error for such a name shows the selector
-// with the quotes. An expression with a space or a line feed at its end is
-// malformed, and so is a name in double quotes. Quotes around a name that
-// does not need them are valid, so `$.'a'` parses to the path that prints
-// as `$.a`.
+// name that [Path.String] writes without quotes. The error for any other
+// name shows the selector with the quotes. An expression with a space or a
+// line feed at its end is malformed, and so is a name in double quotes.
+// Quotes around a name that does not need them are valid, so `$.'a'`
+// parses to the path that prints as `$.a`.
 //
 // An index is a decimal without a sign or a leading zero. Brackets hold an
 // index or `*` and never a quoted name, so the JSONPath form `['name']` is

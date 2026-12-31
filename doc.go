@@ -1923,10 +1923,9 @@
 // reference document. A path through a name that the mapping writes
 // selects the entry of the mapping, before or after the merge key, because
 // that entry wins over the merge key. A path through any other name does
-// not select anything, as the go.jacobcolvin.com/niceyaml/paths package
-// describes. A path also returns the error when the reference document
-// merges an anchor that no reference document defines. A decode of the
-// Node of the mapping reads the entries that the merge key brings in.
+// not select anything. A path also returns the error when the reference
+// document merges an anchor that no reference document defines. A decode of
+// the Node of the mapping reads the entries that the merge key brings in.
 //
 // A validator that reads a value below such an alias decodes the Node it
 // gets, as [Each] hands it, rather than call Node.DecodeAt with a path
