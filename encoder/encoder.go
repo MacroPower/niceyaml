@@ -94,16 +94,14 @@ var (
 	// allow in a text, such as U+0001, whatever value they encode. They
 	// return it for a node that cannot hold a comment in the position it
 	// got. They return it for a path that names a group of nodes, such as
-	// "$..name". They also return it for a mapping key that go-yaml cannot
-	// read when it looks for the key that a path names. [WithYAMLComments]
-	// describes such paths and keys. For a key that is not a path, the
-	// error wraps [yaml.ErrInvalidPathString]. The errors of go-yaml for a
-	// comment position, such as [yaml.ErrUnknownCommentPositionType], stay
-	// in the chain. A path of keys and indexes that does not select a node
-	// in a document does not cause the error. The encoder skips its
-	// comments, but it still checks their texts. A text with a byte that
-	// is not UTF-8, a line break, or a character that YAML does not allow
-	// thus fails on that path too.
+	// "$..name", as [WithYAMLComments] describes. For a key that is not a
+	// path, the error wraps [yaml.ErrInvalidPathString]. The errors of
+	// go-yaml for a comment position, such as
+	// [yaml.ErrUnknownCommentPositionType], stay in the chain. A path of
+	// keys and indexes that does not select a node in a document does not
+	// cause the error. The encoder skips its comments, but it still checks
+	// their texts. A text with a byte that is not UTF-8, a line break, or a
+	// character that YAML does not allow thus fails on that path too.
 	ErrComment = errors.New("comment does not apply")
 
 	// ErrWrite indicates a write that the writer of an [Encoder] refused.
@@ -495,13 +493,6 @@ func WithAutoInt(enabled bool) Option {
 //   - A foot comment selects a root mapping that the encoder writes in
 //     flow style or that is empty, as with the path "$". Go-yaml does not
 //     write the foot comment of such a mapping.
-//   - Go-yaml looks for the mapping key that a path names and cannot read
-//     a key of that mapping. A marshaler's YAML can hold such a key, for
-//     example the single-quoted key `'"x'`. With [WithLiteralBlocks], a
-//     string key that starts with a double quote and holds a line break is
-//     such a key too. Go-yaml reads the keys from the first one, so a path
-//     to a later key fails. A path to a key that the mapping does not have
-//     fails too.
 //   - A path names a group of nodes. A recursive step names a group, as in
 //     "$..name". So does "[*]" with a step after it, as in
 //     "$.items[*].name". No position holds a comment on a group, so the
@@ -614,16 +605,22 @@ func WithAutoInt(enabled bool) Option {
 // line above its first entry, as [yaml.WithComment] does. A decode of the
 // output reads the comment as the head comment of the first key.
 //
-// A path names a key that has a tag or an anchor by the name that a decode
-// into an any value gives the key, as
-// [go.jacobcolvin.com/niceyaml.Node.YAMLComments] does. It names an alias
-// key and an explicit key of a flow mapping the same way. So the path
+// A path names each key by the name that a decode into an any value gives
+// the key, as [go.jacobcolvin.com/niceyaml.Node.YAMLComments] does. So the
+// path "$.1" selects the value of `0x1: 2`, and "$.'1.5'" selects that of
+// `1.50: 2`. The path "$.0x1" selects the value of `"0x1": 2`. The path
 // "$.a" selects the value of `!!str a: 2`, of `&x a: 2`, and of
-// `{? "a" : 2}`. The path "$.1" selects the value of `&x 0x1: 2`. A
-// marshaler's YAML can hold such a key, and so can an AST node in the
-// value. [yaml.WithComment] skips such a path, because go-yaml compares
-// the path with the first token of the key. That token is the tag, the
-// "&", the "*", or the "?".
+// `{? "a" : 2}`. A path names an alias key the same way. When two keys of
+// a mapping have one name, as 1 and "1" do, the path selects the value of
+// the first one.
+//
+// [yaml.WithComment] compares a path with the text of the first token of
+// the key instead. So there "$.0x1" selects the value of `0x1: 2`, and
+// "$.1" does not. For a key such as `!!str a`, that token is the tag, the
+// "&", the "*", or the "?", so [yaml.WithComment] skips the path. It strips
+// single quotes from around the text of a key, so it takes the key
+// `"'x'"` for x. It fails on a path past a key such as `'"x'`, whose text
+// starts with a double quote and is not a quoted string.
 //
 // [Encoder.Encode] writes the key after the "?" of an explicit key in a
 // block mapping as an implicit key when the key does not hold a
@@ -2973,9 +2970,7 @@ func collection(node ast.Node) bool {
 }
 
 // utf8Finder is an [ast.Visitor] that finds the first byte that is not
-// UTF-8 in the strings of a tree. Go-yaml's encoder gives a string that it
-// quotes the text that [strconv.Quote] writes for the string, quotes
-// included. The finder reads the string from that text.
+// UTF-8 in the strings of a tree, as [stringText] reads them.
 type utf8Finder struct {
 	// Holds the first byte that is not UTF-8.
 	b byte
@@ -2994,20 +2989,26 @@ func (f *utf8Finder) Visit(node ast.Node) ast.Visitor {
 		return f
 	}
 
-	s := n.Value
-	if n.Token.Type == token.StringType && strings.HasPrefix(s, `"`) {
-		text, err := strconv.Unquote(s)
-		if err == nil {
-			s = text
-		}
-	}
-
-	f.b, f.found = invalidUTF8(s)
+	f.b, f.found = invalidUTF8(stringText(n))
 	if f.found {
 		return nil
 	}
 
 	return f
+}
+
+// stringText returns the string that n holds. Go-yaml's encoder gives a
+// string that it quotes the text that [strconv.Quote] writes for the
+// string, quotes included. StringText reads the string from that text.
+func stringText(n *ast.StringNode) string {
+	if n.Token.Type == token.StringType && strings.HasPrefix(n.Value, `"`) {
+		text, err := strconv.Unquote(n.Value)
+		if err == nil {
+			return text
+		}
+	}
+
+	return n.Value
 }
 
 // notUTF8 returns an error that matches [ErrEncode] for a string that holds

@@ -1487,10 +1487,10 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // [parsedKeyStep] of the name differs from the step that the parser gives
 // the key. A key that does not decode keeps its step. When the new step
 // ends a path, as [keyStep] tells, the walk leaves out the comments below
-// the key, as it does for an empty key. Keys of one mapping with one path,
-// such as `~` and `"~"`, take one name only when each decodes to that
-// name, and keep their path otherwise. A key whose path runs below or
-// above the path of another key of its mapping keeps its step too.
+// the key, as it does for an empty key. Two keys of one mapping can share
+// a path, as `~` and `"~"` do, and the path of one key can run below the
+// path of another. The walk still gives each such key the step of its own
+// name, so `~` takes `$.m.null` and `"~"` takes `$.m.~`.
 //
 // Go-yaml's path syntax names an empty key only as the last step of a
 // path, spelled as a quoted step that holds two escaped quotes. The walk
@@ -1586,14 +1586,14 @@ func commentMap(
 	// because the parser quotes such a step. So no path outside an alias
 	// key holds the path of that key as a prefix. Record renames a scalar
 	// key only when no key of its mapping has a path that runs below or
-	// lies above the path of that key. It renames no key in the entry of a
-	// key that sets under, so no key outside that entry holds such a path
-	// as a prefix. Rename reports false when the map leaves out the
-	// comments at path. It does so below an alias key that no path names.
-	// It also does so past the path of an exact rename, and at that path
-	// when mapping is true. Mapping says that path is the path of a
-	// mapping. The value mapping of an alias key has the path of the key,
-	// but its keys run past the key.
+	// lies above the path of that key. Leave drops the renames of a mapping
+	// before the walk enters a later entry of an outer mapping, so rename
+	// never applies them to a key outside the mapping. Rename reports false
+	// when the map leaves out the comments at path. It does so below an
+	// alias key that no path names. It also does so past the path of an
+	// exact rename, and at that path when mapping is true. Mapping says
+	// that path is the path of a mapping. The value mapping of an alias key
+	// has the path of the key, but its keys run past the key.
 	rename := func(path string, mapping bool) (string, bool) {
 		if len(renames) == 0 {
 			return path, true
@@ -1624,13 +1624,61 @@ func commentMap(
 		return path, true
 	}
 
+	// Shared holds the entries of the scalar keys that record cannot put in
+	// renames, because the new path would also apply to another key of the
+	// mapping. That key has the same path but another name, or its path runs
+	// below or lies above the path of the scalar key. EntryRename renames
+	// these keys instead.
+	shared := map[*ast.MappingValueNode]bool{}
+
+	// Recorded holds each mapping that record read and that leave did not
+	// drop, the outermost first.
+	type recordedMapping struct {
+		path   string
+		values []*ast.MappingValueNode
+	}
+
+	var recorded []recordedMapping
+
+	// Leave drops the renames of each mapping that record read after the
+	// mapping at path. The walk calls it before it enters an entry of the
+	// mapping at path, so the walk already left the entries that hold the
+	// other mappings. The path of a later key can equal or run below the
+	// path of a key in a dropped mapping. The path of `"a.b"` equals that of
+	// the key `"b'"` below an earlier key `"'a"`.
+	leave := func(path string) {
+		at := -1
+
+		for i, m := range slices.Backward(recorded) {
+			if m.path == path {
+				at = i
+
+				break
+			}
+		}
+
+		if at < 0 {
+			return
+		}
+
+		for _, m := range recorded[at+1:] {
+			for _, v := range m.values {
+				if v != nil && !astnode.IsNil(v.Key) {
+					delete(renames, v.Key.GetPath())
+				}
+			}
+		}
+
+		recorded = recorded[:at+1]
+	}
+
 	// ParentOf holds the path of the mapping that holds each entry.
 	parentOf := map[*ast.MappingValueNode]string{}
 
-	// Spells holds the renames of the flow collection keys whose entries
-	// the walk is in, the outermost first. The raw path of each is the
-	// path of its key after rename, and its new path names the key that a
-	// decode gives.
+	// Spells holds the renames that entryRename gives for the entries that
+	// the walk is in, the outermost first. The raw path of each is the path
+	// of its key after rename, and its new path names the key that a decode
+	// gives.
 	var spells []keySpelling
 
 	// Spell returns path with the raw path of the innermost entry of
@@ -1713,15 +1761,17 @@ func commentMap(
 	// does not decode keeps its step.
 	//
 	// Scalar keys of the mapping with one step, such as `~` and `"~"`,
-	// share their path. Record renames them only when each decodes to one
-	// name, and keeps their path otherwise, so the comments of those keys
-	// stay at one key. The rename of a key whose path runs below or lies
-	// above the path of another key of the mapping moves the comments of
-	// both entries onto one key. So record keeps the path of such a scalar
-	// key, and it leaves out the comments of such an alias key. In the
-	// entry of a key that sets under, the map leaves out every comment
-	// below that key, so record renames no key there.
+	// share their path. An entry of renames for that path applies to each of
+	// them, so record adds one only when they all decode to one name. An
+	// entry of renames for a key whose path runs below or lies above the
+	// path of another key of the mapping applies to the comments of both
+	// keys. So record puts each such scalar key in shared instead, and it
+	// leaves out the comments of such an alias key. In the entry of a key
+	// that sets under, the map leaves out every comment below that key, so
+	// record renames no key there.
 	record := func(path string, values []*ast.MappingValueNode) {
+		recorded = append(recorded, recordedMapping{path: path, values: values})
+
 		mappingPath, mappingOK := rename(path, true)
 		mappingPath = spell(mappingPath)
 
@@ -1831,6 +1881,8 @@ func commentMap(
 				}
 
 				if same(keyPath) > 1 && !sameName(keyPath) || near(keyPath) > 0 {
+					shared[v] = true
+
 					continue
 				}
 
@@ -1925,52 +1977,51 @@ func commentMap(
 		return path, key + "." + step
 	}
 
-	// CollectionRename returns the rename of the key of v when that key is
-	// a collection that decodes, in flow style or in block style. It
-	// reports false for any other key. A decode names such a key by the
-	// [fmt.Sprint] text of its value, such as `[a b]` or `map[a:b]`. The
+	// EntryRename returns the rename of the key of v that applies only
+	// inside v. It does so for a key that shared holds, and for a key that
+	// is a collection that decodes, in flow style or in block style. It
+	// reports false for any other key. A decode names a collection key by
+	// the [fmt.Sprint] text of its value, such as `[a b]` or `map[a:b]`. The
 	// parser gives the key the source text of the collection in its path.
-	collectionRename := func(v *ast.MappingValueNode) (collectionKeyRename, bool) {
+	entryRename := func(v *ast.MappingValueNode) (entryKeyRename, bool) {
 		if astnode.IsNil(v.Key) {
-			return collectionKeyRename{}, false
+			return entryKeyRename{}, false
 		}
 
 		switch astnode.Content(v.Key).(type) {
 		case *ast.MappingNode, *ast.SequenceNode:
 		default:
-			return collectionKeyRename{}, false
+			if !shared[v] {
+				return entryKeyRename{}, false
+			}
 		}
 
 		mapping, ok := parentOf[v]
 		if !ok {
-			return collectionKeyRename{}, false
+			return entryKeyRename{}, false
 		}
 
 		name, ok := keys.Key(v.Key)
 		if !ok {
-			return collectionKeyRename{}, false
+			return entryKeyRename{}, false
 		}
 
 		raw, ok := rename(v.Key.GetPath(), false)
 		if !ok {
-			return collectionKeyRename{}, false
+			return entryKeyRename{}, false
 		}
 
 		parent, ok := rename(mapping, true)
 		if !ok {
-			return collectionKeyRename{}, false
+			return entryKeyRename{}, false
 		}
 
 		parent = spell(parent)
 
-		// Every name of a flow collection holds `[`, so the step always
-		// takes quotes.
-		r := collectionKeyRename{escaped: strings.ContainsAny(name, `'\`)}
+		step, last := keyStep(name)
+		r := entryKeyRename{escaped: last}
 
-		step := "'" + name + "'"
 		if r.escaped {
-			step = quotedKeyStep(name)
-
 			if key, ok := cut(parent); ok && !strings.HasSuffix(key, ".") {
 				r.key = key + "." + step
 			}
@@ -1990,8 +2041,8 @@ func commentMap(
 
 	// Seal fills later for the entries of values, the entries of one
 	// mapping, after record has filled renames for them. Two keys with one
-	// path share their comments as the parser files them, so seal marks
-	// only a key whose path differs from that of the earlier key.
+	// path and one name share their comments, so seal marks only a key
+	// whose path differs from that of the earlier key.
 	seal := func(values []*ast.MappingValueNode) {
 		first := map[string]string{}
 
@@ -2003,7 +2054,7 @@ func commentMap(
 			raw := v.Key.GetPath()
 
 			key, ok := "", false
-			if r, isCollection := collectionRename(v); isCollection {
+			if r, renamed := entryRename(v); renamed {
 				key, ok = r.key, r.key != ""
 				if !r.escaped {
 					key, ok = cut(r.path)
@@ -2157,7 +2208,7 @@ func commentMap(
 		c = yaml.HeadComment(slices.Concat(c.Texts, firstEntryHead(m.Values[0], path))...)
 
 		if under == "" {
-			if r, ok := collectionRename(m.Values[0]); ok {
+			if r, ok := entryRename(m.Values[0]); ok {
 				spells = append(spells, r.keySpelling)
 
 				defer func() { spells = spells[:len(spells)-1] }()
@@ -2205,6 +2256,12 @@ func commentMap(
 			return false
 		}
 
+		if v, ok := n.(*ast.MappingValueNode); ok {
+			if path, ok := parentOf[v]; ok {
+				leave(path)
+			}
+		}
+
 		// For the entry of a `<<` merge key, the decoder files the
 		// comments of the entry and of the entries of each mapping that
 		// the key merges. It files nothing else of the key or the value.
@@ -2247,12 +2304,12 @@ func commentMap(
 			prevSeal                = sealFrom
 		)
 
-		// The walk renames a flow collection key that decodes before it
-		// files any comment of the entry. While under is set, the map
-		// leaves out the comments below the outer key, so the walk renames
-		// no key there.
+		// EntryRename renames a key only in its entry, so the walk adds the
+		// rename to spells before it files any comment of the entry. While
+		// under is set, the map leaves out the comments below the outer key,
+		// so the walk renames no key there.
 		if v, ok := n.(*ast.MappingValueNode); ok && under == "" {
-			if r, ok := collectionRename(v); ok {
+			if r, ok := entryRename(v); ok {
 				entry, spelled = v, true
 
 				spells = append(spells, r.keySpelling)
@@ -2526,20 +2583,21 @@ func misreadKeyText(text string) bool {
 		strings.ContainsAny(text, pathSpecialChars) && strings.ContainsAny(text, `'\`)
 }
 
-// keySpelling is the rename of a flow collection key in [commentMap]. The
-// raw path is the path that the walk takes for the key, and the new path
-// names the key that a decode gives.
+// keySpelling holds the paths of a key that [commentMap] renames only
+// inside the entry of the key. The raw path is the path that the walk takes
+// for the key, and the new path names the key that a decode gives.
 type keySpelling struct {
 	raw, path string
 }
 
-// collectionKeyRename is the rename of a flow collection key in
-// [commentMap]. Escaped reports that the name that a decode gives the key
-// holds `'` or `\`, so the new path ends in the spelling of
-// [quotedKeyStep]. Go-yaml's path syntax reads that spelling only as the
-// last step of a path. For such a key, key holds the map key of the
-// comments of its entry, or "" when the map leaves them out.
-type collectionKeyRename struct {
+// entryKeyRename is the rename of a key in [commentMap] that applies only
+// inside the entry of the key. The key is a collection, or a scalar that an
+// [aliasRename] cannot rename, because its path also covers another key of
+// the mapping. Escaped reports that go-yaml's path syntax reads the step of
+// the new name only as the last step of a path, as [keyStep] tells. For
+// such a key, key holds the map key of the comments of its entry, or ""
+// when the map leaves them out.
+type entryKeyRename struct {
 	key string
 	keySpelling
 	escaped bool

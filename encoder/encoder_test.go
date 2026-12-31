@@ -11,7 +11,6 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -7308,6 +7307,102 @@ func TestMarshal_quotedKeyComments(t *testing.T) {
 	}
 }
 
+// The text of each key differs from the name that a decode gives the key,
+// or from the text that go-yaml takes for the name.
+func TestMarshal_scalarKeyComments(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// Holds the output when it differs from input.
+		want string
+	}{
+		"hexadecimal number": {
+			input: "# h\n0x1: 2 # c\n# f\n",
+		},
+		"hexadecimal number above a sequence": {
+			input: "0x1: # c\n  - 1 # d\n",
+		},
+		"hexadecimal number above a mapping": {
+			input: "0x1:\n  # h\n  0x2: 1 # d\n",
+		},
+		"hexadecimal number above a string with its text": {
+			input: "0x1: 1\n\"0x1\": 2 # c\n",
+		},
+		"hexadecimal number with a comment above a string with its text": {
+			input: "0x1: 1 # c\n\"0x1\": 2 # d\n",
+		},
+		"hexadecimal number below a string with its text": {
+			input: "\"0x1\": 1 # c\n0x1: 2 # d\n",
+		},
+		"hexadecimal numbers above strings with their texts at two levels": {
+			input: "0x1:\n  0x2: 1 # c\n\"0x1\":\n  \"0x2\": 2 # d\n  y: 3 # e\n",
+		},
+		"float with a final zero": {
+			input: "1.50: 2 # c\n",
+		},
+		"float with a final zero whose path is a prefix of the path of a string": {
+			input: "1.50: 1 # c\n\"1.50'.b\": 2 # d\n",
+		},
+		"infinity": {
+			input: ".inf: 2 # c\n",
+		},
+		"infinity above a string that holds one single quote": {
+			input: ".inf: 1 # c\n\"'\": 2 # d\n",
+		},
+		"boolean in capitals": {
+			input: "TRUE: 2 # c\n",
+		},
+		"tilde": {
+			input: "~: 2 # c\n",
+			want:  "null: 2 # c\n",
+		},
+		"string that holds single quotes": {
+			input: "\"'x'\": 1 # c\n",
+		},
+		"string that holds single quotes above its text": {
+			input: "\"'x'\": 1 # c\nx: 2 # d\n",
+		},
+		"single-quoted string that starts with a double quote": {
+			input: "'\"x': 1 # c\nb: 2 # d\n",
+		},
+		"single-quoted string that holds double quotes": {
+			input: "'\"x\"': 1 # c\nx: 2 # d\n",
+		},
+		"empty string": {
+			input: "\"\": 1 # c\n",
+		},
+		"merge key": {
+			input: "<<:\n  a: 1 # c\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			comments, err := doc.YAMLComments(t.Context())
+			require.NoError(t, err)
+
+			want := cmp.Or(tc.want, tc.input)
+
+			node := doc.AST()
+			before := node.String()
+
+			got, err := encoder.Marshal(t.Context(), node, encoder.WithYAMLComments(comments))
+			require.NoError(t, err)
+			assert.Equal(t, want, string(got))
+			assert.Equal(t, before, node.String(), "Marshal leaves the AST of the value as it is")
+
+			got, err = encoder.Marshal(t.Context(), rawYAML(tc.input), encoder.WithYAMLComments(comments))
+			require.NoError(t, err)
+			assert.Equal(t, want, string(got))
+		})
+	}
+}
+
 // A tag, an anchor, or an alias key stands before the text of the key.
 func TestMarshal_taggedAnchoredAndAliasKeyComments(t *testing.T) {
 	t.Parallel()
@@ -9198,36 +9293,6 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:     []error{encoder.ErrComment},
 			wraps:    yaml.ErrUnknownCommentPositionType,
 			msg:      `comment does not apply: "$.'a'": unknown comment position type`,
-		},
-		"comment path past a mapping key go-yaml cannot read": {
-			input:    map[string]any{"m": rawYAML("'\"x': 1\nb: 2\n")},
-			comments: yaml.CommentMap{"$.m.b": {yaml.LineComment(" x")}},
-			errs:     []error{encoder.ErrComment},
-			wraps:    strconv.ErrSyntax,
-			msg:      `comment does not apply: "$.m.b": invalid syntax`,
-		},
-		"comment path to a missing key of a mapping with a key go-yaml cannot read": {
-			input:    map[string]any{"m": rawYAML("b: 2\n'\"x': 1\n")},
-			comments: yaml.CommentMap{"$.m.missing": {yaml.LineComment(" x")}},
-			errs:     []error{encoder.ErrComment},
-			wraps:    strconv.ErrSyntax,
-			msg:      `comment does not apply: "$.m.missing": invalid syntax`,
-		},
-		"comment path past a multiline key go-yaml cannot read": {
-			input:    map[string]int{"\"a\nb": 1, "z": 2},
-			opts:     []encoder.Option{encoder.WithLiteralBlocks(true)},
-			comments: yaml.CommentMap{"$.z": {yaml.LineComment(" x")}},
-			errs:     []error{encoder.ErrComment},
-			wraps:    strconv.ErrSyntax,
-			msg:      `comment does not apply: "$.z": invalid syntax`,
-		},
-		"comment path to a missing key of a mapping with a multiline key go-yaml cannot read": {
-			input:    map[string]int{"\"a\nb": 1},
-			opts:     []encoder.Option{encoder.WithLiteralBlocks(true)},
-			comments: yaml.CommentMap{"$.missing": {yaml.LineComment(" x")}},
-			errs:     []error{encoder.ErrComment},
-			wraps:    strconv.ErrSyntax,
-			msg:      `comment does not apply: "$.missing": invalid syntax`,
 		},
 		"head comment under a recursive path that matches no key": {
 			input:    map[string]int{"a": 1},
@@ -12124,10 +12189,54 @@ func TestWithYAMLComments(t *testing.T) {
 			},
 			want: stringtest.LinesLF("a: !custom", "  name: x", "b: 1 # one"),
 		},
-		"path to a key before a mapping key go-yaml cannot read": {
-			input:    map[string]any{"m": rawYAML("b: 2\n'\"x': 1\n")},
+		"path to a key below a key that starts with a double quote": {
+			input:    map[string]any{"m": rawYAML("'\"x': 1\nb: 2\n")},
 			comments: yaml.CommentMap{"$.m.b": {yaml.LineComment(" two")}},
-			want:     stringtest.LinesLF("m:", "  b: 2 # two", `  '"x': 1`),
+			want:     stringtest.LinesLF("m:", `  '"x': 1`, "  b: 2 # two"),
+		},
+		"path to a missing key beside a key that starts with a double quote": {
+			input:    map[string]any{"m": rawYAML("b: 2\n'\"x': 1\n")},
+			comments: yaml.CommentMap{"$.m.missing": {yaml.LineComment(" x")}},
+			want:     stringtest.LinesLF("m:", "  b: 2", `  '"x': 1`),
+		},
+		"paths to a multiline key that starts with a double quote and the key below it": {
+			input: map[string]int{"\"a\nb": 1, "z": 2},
+			opts:  []encoder.Option{encoder.WithLiteralBlocks(true)},
+			comments: yaml.CommentMap{
+				"$.\"a\nb": {yaml.LineComment(" one")},
+				"$.z":      {yaml.LineComment(" two")},
+			},
+			want: stringtest.LinesLF(`"\"a\nb": 1 # one`, "z: 2 # two"),
+		},
+		"path to a string that reads as a number without quotes": {
+			input:    map[any]int{1: 1, "0x1": 2, "1": 3},
+			comments: yaml.CommentMap{"$.0x1": {yaml.LineComment(" x")}},
+			want:     stringtest.LinesLF(`"0x1": 2 # x`, "1: 1", `"1": 3`),
+		},
+		"path to the name of two keys selects the first": {
+			input:    yaml.MapSlice{{Key: 1, Value: 1}, {Key: "1", Value: 2}},
+			comments: yaml.CommentMap{"$.1": {yaml.LineComment(" x")}},
+			want:     stringtest.LinesLF("1: 1 # x", `"1": 2`),
+		},
+		"path to a float key": {
+			input:    map[float64]int{1.5: 1, 2: 2},
+			comments: yaml.CommentMap{"$.'1.5'": {yaml.LineComment(" x")}, "$.2": {yaml.LineComment(" y")}},
+			want:     stringtest.LinesLF("1.5: 1 # x", "2.0: 2 # y"),
+		},
+		"path that holds the text of a number key and not its value": {
+			input:    rawYAML("0x1: 1\n"),
+			comments: yaml.CommentMap{"$.0x1": {yaml.LineComment(" x")}},
+			want:     "0x1: 1\n",
+		},
+		"path to the number key of a lone map item": {
+			input:    yaml.MapItem{Key: 1.0, Value: 1},
+			comments: yaml.CommentMap{"$.1": {yaml.LineComment(" x")}},
+			want:     "1.0: 1 # x\n",
+		},
+		"path to the quoted key of a lone map item": {
+			input:    yaml.MapItem{Key: "1", Value: 1},
+			comments: yaml.CommentMap{"$.1": {yaml.LineComment(" x")}},
+			want:     `"1": 1 # x` + "\n",
 		},
 		"path with a quoted key that holds a dot": {
 			input:    map[string]int{"a.b": 1, "a": 2},

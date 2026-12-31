@@ -10674,11 +10674,60 @@ func TestNode_YAMLComments(t *testing.T) {
 			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
 			want:   yaml.CommentMap{"$.null": {yaml.LineComment(" c1")}},
 		},
-		"line comments of a tilde key and a quoted tilde key keep the path of their text": {
-			// The two keys share a path but decode to different names.
+		"line comments of a tilde key and a quoted tilde key each take the decoded name": {
+			// The parser gives the two keys one path.
 			input: stringtest.LinesLF("~: a # c1", `"~": b # c2`),
 			want: yaml.CommentMap{
-				"$.~": {{Texts: []string{" c1", " c2"}, Position: yaml.CommentLinePosition}},
+				"$.null": {yaml.LineComment(" c1")},
+				"$.~":    {yaml.LineComment(" c2")},
+			},
+		},
+		"line comments below a tilde key and a quoted tilde key each take the decoded name": {
+			input: stringtest.LinesLF("~:", "  0x1: a # c1", `"~":`, `  "0x1": b # c2`),
+			want: yaml.CommentMap{
+				"$.null.1": {yaml.LineComment(" c1")},
+				"$.~.0x1":  {yaml.LineComment(" c2")},
+			},
+		},
+		"rename below a tilde key does not apply below a quoted tilde key": {
+			// The path of `"a.z"` below `"~"` runs below that of `"'a"`
+			// below `~`.
+			input: stringtest.LinesLF("~:", `  !!null "'a": a # c1`, `"~":`, `  "a.z": b # c2`),
+			want: yaml.CommentMap{
+				"$.null.null": {yaml.LineComment(" c1")},
+				"$.~.'a.z'":   {yaml.LineComment(" c2")},
+			},
+		},
+		"rename below a renamed key does not apply to a later sibling with the same path": {
+			// The parser gives `"b'"` below `"'a"` the path of `"a.b"`. The
+			// parser's duplicate-key check reads that path too.
+			input:  stringtest.LinesLF(`!!null "'a":`, `  !!null "b'": v # c1`, `"a.b": w # c2`),
+			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
+			want: yaml.CommentMap{
+				"$.null.null": {yaml.LineComment(" c1")},
+				"$.'a.b'":     {yaml.LineComment(" c2")},
+			},
+		},
+		"rename below a renamed key does not apply to a later sibling whose path runs below it": {
+			// The path of `"a.0x1.z"` runs below that of 0x1 below `"'a"`.
+			input: stringtest.LinesLF(`!!null "'a":`, "  0x1: v # c1", `"a.0x1.z": w # c2`),
+			want: yaml.CommentMap{
+				"$.null.1":    {yaml.LineComment(" c1")},
+				"$.'a.0x1.z'": {yaml.LineComment(" c2")},
+			},
+		},
+		"head comments of a quoted tilde key and a tilde key each take the decoded name": {
+			input: stringtest.LinesLF("# h1", `"~": a`, "# h2", "~: b"),
+			want: yaml.CommentMap{
+				"$.~":    {yaml.HeadComment(" h1")},
+				"$.null": {yaml.HeadComment(" h2")},
+			},
+		},
+		"key of only a string tag beside a string with its text leaves out the comments below it": {
+			input: stringtest.LinesLF("? !!str", ": # c1", "  k: a # d1", `"!!str": b # c2`),
+			want: yaml.CommentMap{
+				`$.'\'\''`: {yaml.LineComment(" c1")},
+				"$.!!str":  {yaml.LineComment(" c2")},
 			},
 		},
 		"line comments of two tilde keys take the decoded name": {
@@ -10688,13 +10737,13 @@ func TestNode_YAMLComments(t *testing.T) {
 				"$.null": {{Texts: []string{" c1", " c2"}, Position: yaml.CommentLinePosition}},
 			},
 		},
-		"key whose path runs below the path of a sibling keeps its text": {
+		"key whose path runs below the path of a sibling takes the decoded name": {
 			// The parser gives the key `"b'"` below `"'a"` the path
 			// `$.'a.b'`, the path of the key `!!null a.b`. The parser's
 			// duplicate-key check reads that path too.
 			input:  stringtest.LinesLF("!!null a.b: v # c1", `"'a":`, `  "b'": w # c2`),
 			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
-			want:   yaml.CommentMap{"$.'a.b'": {yaml.LineComment(" c1")}},
+			want:   yaml.CommentMap{"$.null": {yaml.LineComment(" c1")}},
 		},
 		"key whose path runs below the path of a renamed sibling keeps its comment": {
 			input: stringtest.LinesLF(`!!null "'a": v`, `"a.z": w # c`),

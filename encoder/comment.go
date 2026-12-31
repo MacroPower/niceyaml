@@ -388,8 +388,8 @@ func checkPathIndex(rooted bool, buf []rune, cursor int) (int, error) {
 }
 
 // pathSteps returns the steps of key, a path that [checkPath] accepts. It
-// reads key the way checkPath does, so that the steps select the node that
-// [yaml.Path.FilterNode] selects. A "$" after an index starts the path
+// reads key the way checkPath does, so that the steps are those that
+// [yaml.Path.FilterNode] takes. A "$" after an index starts the path
 // again, so "$[0]$.a" has the steps of "$.a". A quoted key such as
 // "$.'a.b'" holds the text between its quotes, and a "\" in it stands for
 // the character after it. FilterNode strips one more pair of single quotes
@@ -524,7 +524,6 @@ func commentError(key string, err error) error {
 //
 //   - A comment that its node cannot hold, such as a line comment or a
 //     foot comment inside a flow collection.
-//   - A path that go-yaml cannot follow past a mapping key it cannot read.
 //   - A path that names a group of nodes, which has a recursive step or a
 //     step after "[*]".
 func setComments(
@@ -538,12 +537,8 @@ func setComments(
 
 	for _, entry := range entries {
 		target, err := tree.selectNode(root, entry.steps)
-		if errors.Is(err, errNoKey) || errors.Is(err, yaml.ErrInvalidQuery) {
-			continue
-		}
-
 		if err != nil {
-			return nil, commentError(entry.key, err)
+			continue
 		}
 
 		// A group of nodes is a sequence that the tree does not hold, so
@@ -773,85 +768,17 @@ type commentTree struct {
 	// encode, so that a later comment in that slot joins the group.
 	placed  map[*ast.CommentGroupNode]struct{}
 	parents map[ast.Node]ast.Node
-	keys    map[*ast.MappingNode]*mappingKeys
-	names   *keyNames
+	// Holds the first entry of each key of a mapping, by the name that names
+	// gives the key. A path step then finds its key without a comparison
+	// against each key of the mapping.
+	keys  map[*ast.MappingNode]map[string]*ast.MappingValueNode
+	names *keyNames
 }
 
-// mappingKeys holds the keys of a mapping as [yaml.Path.FilterNode] reads
-// them, except for the keys that [namedByDecode] reports. Those keys take
-// the names that a [keyNames] gives them. A path step then finds its key
-// without a comparison against each key of the mapping. FilterNode
-// compares the keys in order and returns the error of the first key that
-// it cannot read. The keys after that key thus never select a value.
-//
-// Create instances with [newMappingKeys].
-type mappingKeys struct {
-	// Holds the first entry of each key before the first key that
-	// FilterNode cannot read.
-	values map[string]*ast.MappingValueNode
-	// Holds the error of the first key that FilterNode cannot read.
-	err error
-}
-
-// newMappingKeys creates new [mappingKeys] for mapping. FilterNode reads
-// the text of the first token of each key. It unquotes a text that starts
-// with a double quote. It strips the single quotes from around a text that
-// starts and ends with one. The first token of a key that [namedByDecode]
-// reports is not the text of the key, so names gives the name of such a
-// key. NewMappingKeys leaves out a key that names does not name.
-func newMappingKeys(mapping *ast.MappingNode, names *keyNames) *mappingKeys {
-	keys := &mappingKeys{values: make(map[string]*ast.MappingValueNode, len(mapping.Values))}
-
-	for _, value := range mapping.Values {
-		key := value.Key.GetToken().Value
-
-		switch {
-		case namedByDecode(value.Key):
-			name, ok := names.name(value.Key)
-			if !ok {
-				continue
-			}
-
-			key = name
-
-		case strings.HasPrefix(key, `"`):
-			unquoted, err := strconv.Unquote(key)
-			if err != nil {
-				keys.err = err
-
-				return keys
-			}
-
-			key = unquoted
-
-		default:
-			key = trimQuotes(key)
-		}
-
-		if _, ok := keys.values[key]; !ok {
-			keys.values[key] = value
-		}
-	}
-
-	return keys
-}
-
-// namedByDecode reports whether the first token of key is a tag, or the
-// "&", the "*", or the "?" before the text of the key. FilterNode compares
-// a step with that token, so a [keyNames] names such a key instead.
-func namedByDecode(key ast.MapKeyNode) bool {
-	switch key.(type) {
-	case *ast.TagNode, *ast.AnchorNode, *ast.AliasNode, *ast.MappingKeyNode:
-		return true
-	default:
-		return false
-	}
-}
-
-// keyNames names the keys that [namedByDecode] reports in the tree under
-// root. It gives each key the name that a decode into an any value gives
-// it, as [niceyaml.Node.YAMLComments] does. It walks the tree to bind the
-// aliases only when a caller asks for the first name.
+// keyNames names the keys in the tree under root. It gives each key the
+// name that a decode into an any value gives it, as
+// [niceyaml.Node.YAMLComments] does. It walks the tree to bind the aliases
+// only when a caller asks for the first name.
 //
 // Create instances with [newKeyNames].
 type keyNames struct {
@@ -872,6 +799,10 @@ func newKeyNames(root ast.Node, refs []*niceyaml.Source) *keyNames {
 
 // name returns the name of key. It reports false for a key that holds a
 // collection, also through an alias, and for a key that does not decode.
+//
+// Go-yaml's encoder gives a string that it quotes the text of its quoted
+// form, and a decode reads that text with its quotes. So name takes the
+// name of such a string from [stringText].
 func (k *keyNames) name(key ast.MapKeyNode) (string, bool) {
 	if k.finder == nil {
 		k.finder = newScalarTagFinder(k.root, k.refs)
@@ -894,6 +825,10 @@ func (k *keyNames) name(key ast.MapKeyNode) (string, bool) {
 	case *ast.MergeKeyNode:
 		// A decode merges the value and does not give the key a name.
 		return c.Token.Value, true
+	case *ast.StringNode:
+		if text := stringText(c); text != c.Value {
+			return text, true
+		}
 	}
 
 	return k.keys.Key(key)
@@ -909,21 +844,6 @@ func (k *keyNames) resolve(alias *ast.AliasNode) (ast.Node, bool) {
 	return k.finder.target(alias)
 }
 
-// value returns the entry of name. It returns the error of the first key
-// that FilterNode cannot read when no key before that one is name, and
-// [errNoKey] when the mapping does not have name.
-func (k *mappingKeys) value(name string) (*ast.MappingValueNode, error) {
-	if value, ok := k.values[name]; ok {
-		return value, nil
-	}
-
-	if k.err != nil {
-		return nil, k.err
-	}
-
-	return nil, errNoKey
-}
-
 // newCommentTree creates a new [commentTree] for the tree under root, the
 // tree of an encode with refs as its reference documents. It walks the
 // nodes that [ast.Parent] walks, in the same order. It keeps the first
@@ -935,7 +855,7 @@ func newCommentTree(root ast.Node, refs []*niceyaml.Source) *commentTree {
 		root:    root,
 		placed:  make(map[*ast.CommentGroupNode]struct{}),
 		parents: make(map[ast.Node]ast.Node),
-		keys:    make(map[*ast.MappingNode]*mappingKeys),
+		keys:    make(map[*ast.MappingNode]map[string]*ast.MappingValueNode),
 		names:   newKeyNames(root, refs),
 	}
 	tree.add(root, root)
@@ -1028,16 +948,19 @@ func (t *commentTree) parent(node ast.Node) ast.Node {
 	return t.parents[node]
 }
 
-// selectNode returns the node that steps select from node, the node that
-// [yaml.Path.FilterNode] returns for the same path. It returns [errNoKey]
-// for a key that a mapping does not have, where FilterNode returns a nil
-// node. It returns [yaml.ErrInvalidQuery], as FilterNode does, for an
-// index past the end of a sequence and for a step into a node of another
-// kind. An anchor, a tag, and an alias are nodes of another kind too,
-// because a go-yaml path does not step through them. No such path selects
-// a node. FilterNode takes the first token of a key with a tag or an
-// anchor, of an alias key, and of an explicit key for the name of the key.
-// SelectNode takes the name that a [keyNames] gives such a key instead.
+// selectNode returns the node that steps select from node. It selects a
+// key by the name that a [keyNames] gives it. [yaml.Path.FilterNode]
+// compares a step with the first token of a key instead. That token is the
+// text of a key such as 0x1 and the tag of a key such as "!!str a". When
+// it holds the name of each key, selectNode returns the node that
+// FilterNode returns.
+//
+// It returns [errNoKey] for a key that a mapping does not have, where
+// FilterNode returns a nil node. It returns [yaml.ErrInvalidQuery], as
+// FilterNode does, for an index past the end of a sequence and for a step
+// into a node of another kind. An anchor, a tag, and an alias are nodes of
+// another kind too, because a go-yaml path does not step through them. So
+// a path does not select a node when selectNode returns an error.
 //
 // A recursive step and a step after "[*]" select a group of nodes. So
 // selectNode returns a sequence that it builds and that the tree does not
@@ -1045,36 +968,21 @@ func (t *commentTree) parent(node ast.Node) ast.Node {
 // after "[*]" goes on into each item of the sequence. When an item returns
 // an error other than errNoKey, selectNode returns that error. It returns
 // the group otherwise, even when no item has the rest of the path.
-//
-// For a step past a mapping key that go-yaml cannot read, selectNode
-// returns the error of go-yaml, which [mappingKeys] holds. Two kinds of
-// key do not unquote. One is a key from a marshaler's YAML, such as '"x'.
-// The other is a string key that starts with a double quote and holds a
-// line break, under [WithLiteralBlocks]. With that option, go-yaml leaves
-// a string key with a line break unquoted, so the token value of the key
-// is its raw text. The quoter marks that key as double-quoted and does not
-// change its value.
 func (t *commentTree) selectNode(node ast.Node, steps []pathStep) (ast.Node, error) {
 	for i, step := range steps {
 		switch step.kind {
 		case stepKey:
 			switch n := node.(type) {
 			case *ast.MappingNode:
-				value, err := t.keysOf(n).value(step.name)
-				if err != nil {
-					return nil, err
+				value, ok := t.keysOf(n)[step.name]
+				if !ok {
+					return nil, errNoKey
 				}
 
 				node = value.Value
 
-			// Go-yaml compares the text of the key of a lone entry with
-			// the name as it is.
 			case *ast.MappingValueNode:
-				name, ok := n.Key.GetToken().Value, true
-				if namedByDecode(n.Key) {
-					name, ok = t.names.name(n.Key)
-				}
-
+				name, ok := t.names.name(n.Key)
 				if !ok || name != step.name {
 					return nil, errNoKey
 				}
@@ -1123,14 +1031,28 @@ func (t *commentTree) selectNode(node ast.Node, steps []pathStep) (ast.Node, err
 	return node, nil
 }
 
-// keysOf returns the [mappingKeys] of mapping. It builds them on the first
-// call for mapping.
-func (t *commentTree) keysOf(mapping *ast.MappingNode) *mappingKeys {
-	keys, ok := t.keys[mapping]
-	if !ok {
-		keys = newMappingKeys(mapping, t.names)
-		t.keys[mapping] = keys
+// keysOf returns the first entry of each key of mapping, by the name that
+// a [keyNames] gives the key. It leaves out a key without a name. It reads
+// the keys on the first call for mapping.
+func (t *commentTree) keysOf(mapping *ast.MappingNode) map[string]*ast.MappingValueNode {
+	if keys, ok := t.keys[mapping]; ok {
+		return keys
 	}
+
+	keys := make(map[string]*ast.MappingValueNode, len(mapping.Values))
+
+	for _, value := range mapping.Values {
+		name, ok := t.names.name(value.Key)
+		if !ok {
+			continue
+		}
+
+		if _, ok := keys[name]; !ok {
+			keys[name] = value
+		}
+	}
+
+	t.keys[mapping] = keys
 
 	return keys
 }
