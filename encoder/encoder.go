@@ -1621,10 +1621,10 @@ func Marshal(ctx context.Context, v any, opts ...Option) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// init sets the call that the encoder hands to the edit package, as the
+// init sets the calls that the encoder hands to the edit package, as the
 // package [hook] describes.
 //
-//nolint:gochecknoinits // The hook does not reach any API, so only init can set it.
+//nolint:gochecknoinits // The hooks do not reach an API, so only init can set them.
 func init() {
 	hook.Marshal = func(ctx context.Context, v, opts any) ([]byte, ast.Node, error) {
 		o, _ := opts.([]Option) //nolint:errcheck // The hook takes the options of Marshal.

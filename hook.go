@@ -13,8 +13,9 @@ import (
 	"go.jacobcolvin.com/niceyaml/position"
 )
 
-// init sets the calls that niceyaml hands to its manifest and schema
-// packages, as the package [hook] describes.
+// init sets the calls and the options that niceyaml hands to its manifest,
+// schema, edit, encoder, and matcher packages, as the package [hook]
+// describes.
 //
 //nolint:gochecknoinits // The hooks do not reach an API, so only init can set them.
 func init() {
