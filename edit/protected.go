@@ -29,10 +29,11 @@ func init() {
 	}
 }
 
-// setField sets the type field at path to text, as [edithook.SetField]
-// describes. The limits of the Source and the model of the write then
-// check the text, as the check of an Apply does after its last call. A
-// failed write leaves the Doc as it found it, as a failed Apply does.
+// setField sets the type field at path to text for [edithook.SetField].
+// [Doc.writeTypeField] writes the field. The limits of the Source and the
+// model of the write then check the text, as the check of an Apply does
+// after its last call. A failed write leaves the Doc as it found it, as a
+// failed Apply does.
 func (d *Doc) setField(ctx context.Context, path paths.Path, text string) error {
 	d.settle()
 
