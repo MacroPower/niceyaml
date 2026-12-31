@@ -5770,6 +5770,81 @@ func TestMarshal_blockSpaceLineTaggedKeyAST(t *testing.T) {
 	}
 }
 
+// TestMarshal_blockFlowKeyAST checks an encode of the first document of a
+// source, when it holds a block below a key that is a flow collection. The
+// header of the block holds a digit, which counts from the start of the key
+// and not from a "?" or a ":" in the collection. The niceyaml parser reads
+// the block right, so the output holds every leading space of the text.
+func TestMarshal_blockFlowKeyAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"mapping": {
+			input: "{? a}: |1\n    x\n---\nb\n",
+			want:  "? {? a: null}\n: \"   x\\n\"\n",
+		},
+		"mapping in the only document": {
+			input: "{? a}: |1\n    x\n",
+			want:  "? {? a: null}\n: \"   x\\n\"\n",
+		},
+		"mapping with a value": {
+			input: "{? a : b}: |1\n    x\n---\nb\n",
+			want:  "? {? a: b}\n: \"   x\\n\"\n",
+		},
+		"mapping with a value in the only document": {
+			input: "{? a: b}: |1\n    x\n",
+			want:  "? {? a: b}\n: \"   x\\n\"\n",
+		},
+		"sequence": {
+			input: "[? a]: |1\n    x\n---\nb\n",
+			want:  "? [{? a: null}]\n: \"   x\\n\"\n",
+		},
+		"nested mapping": {
+			input: "[b, {? a}, c]: |1\n        x\n---\nb\n",
+			want:  "? [b, {? a: null}, c]\n: \"       x\\n\"\n",
+		},
+		"mapping with an anchor": {
+			input: "&x {? a}: |1\n        x\n---\nb\n",
+			want:  "? &x {? a: null}\n: \"       x\\n\"\n",
+		},
+		"mapping in a sequence entry": {
+			input: "- {? a}: |1\n       x\n---\nb\n",
+			want:  "- ? {? a: null}\n  : \"    x\\n\"\n",
+		},
+		"sequence in a sequence entry": {
+			input: "- [? a]: |1\n       x\n---\nb\n",
+			want:  "- ? [{? a: null}]\n  : \"    x\\n\"\n",
+		},
+		"mapping in the value of an explicit key": {
+			input: "? b\n: {? a}: |1\n       x\n---\nb\n",
+			want:  "b:\n  ? {? a: null}\n  : \"    x\\n\"\n",
+		},
+		"mapping without an explicit key in the value of an explicit key": {
+			input: "? b\n: {a: c}: |1\n       x\n---\nb\n",
+			want:  "b:\n  ? {a: c}\n  : \"    x\\n\"\n",
+		},
+		"only spaces": {
+			input: "{? a}: |1+\n  \n---\nb\n",
+			want:  "? {? a: null}\n: \" \\n\"\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := niceyaml.NewSourceFromString(tc.input).File()
+			require.NoError(t, err)
+			require.NotEmpty(t, f.Docs)
+
+			assert.Equal(t, tc.want, mustEncode(t, f.Docs[0].Body))
+		})
+	}
+}
+
 // TestMarshal_blockSpaceLineEmptyKeyAST checks an encode of a block of only
 // spaces that niceyaml parsed below an empty key with a tag. The token of
 // that key does not link to the tokens before it. The encode keeps the value,

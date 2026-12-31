@@ -1622,13 +1622,24 @@ func blockParent(holder *token.Token) (*token.Token, *token.Token) {
 	}
 
 	// An indicator before the key on its line, such as the "-" of "- a:",
-	// does not belong to the key. A ":" is such an indicator only at the
-	// start of the line, because a flow collection in the key can hold one.
+	// does not belong to the key. Indicators inside a flow collection of the
+	// key belong to it, such as the "?" and the first ":" of "{? 1: 2}:".
 	parent, first := holder, holder
+	flows := 0
+
 	for tk := holder.Prev; onLine(tk); tk = tk.Prev {
 		first = tk
-		inKey = inKey && tk.Type != token.SequenceEntryType && tk.Type != token.MappingKeyType &&
-			(tk.Type != token.MappingValueType || onLine(tk.Prev))
+
+		switch tk.Type {
+		case token.MappingEndType, token.SequenceEndType:
+			flows++
+		case token.MappingStartType, token.SequenceStartType:
+			flows--
+		case token.SequenceEntryType, token.MappingKeyType, token.MappingValueType:
+			inKey = inKey && flows > 0
+		default:
+			// Every other token before the key on its line belongs to the key.
+		}
 
 		if inKey {
 			parent = tk
