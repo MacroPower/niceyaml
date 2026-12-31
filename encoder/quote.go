@@ -1241,8 +1241,9 @@ func blockIndent(origin, value string) (int, bool) {
 // origin shows the one space that go-yaml misreads, so blockValue does not
 // need parentIndent there.
 //
-// Below a key that is a flow collection, blockValue returns the value as it
-// is, because only niceyaml reads such a block, as [belowFlowKey] describes.
+// Only niceyaml reads a block after a key that is a flow collection, as
+// [belowFlowKey] describes. So blockValue returns the value of that block as
+// it is.
 func blockValue(lit *ast.LiteralNode) string {
 	value := lit.Value.Value
 
@@ -1515,17 +1516,27 @@ func miscounts(header *token.Token) bool {
 	}
 }
 
-// belowFlowKey reports whether the block with the given header is the value of
-// a key that is a flow collection, as in "[a]: |1" and "? [a]\n: |1". The
-// go-yaml parser refuses the ":" after the "]" or the "}" of such a key. So
-// niceyaml read the block, and its value is right.
+// belowFlowKey reports whether the block with the given header stands after a
+// key that is a flow collection. The ":" of that key is on the line of the
+// "-", the "?", or the ":" that holds the block, as in "[a]: |1",
+// "[a]: - b: |1", and "? [a]\n: - |1". The go-yaml parser refuses the ":"
+// after the "]" or the "}" of such a key. So niceyaml read the block, and its
+// value is right.
 func belowFlowKey(header *token.Token) bool {
 	holder := blockHolder(header)
-	if holder == nil || holder.Type != token.MappingValueType || holder.Prev == nil {
+	if holder == nil || holder.Position == nil {
 		return false
 	}
 
-	return holder.Prev.Type == token.MappingEndType || holder.Prev.Type == token.SequenceEndType
+	line := holder.Position.Line
+	for tk := holder; tk.Prev != nil && tk.Position != nil && tk.Position.Line == line; tk = tk.Prev {
+		if tk.Type == token.MappingValueType &&
+			(tk.Prev.Type == token.MappingEndType || tk.Prev.Type == token.SequenceEndType) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // atRoot reports whether a block is at the root of a document. Holder is the
@@ -1633,14 +1644,12 @@ func hidesLine(first *token.Token) bool {
 // last line in "? A:\n  B:\n  ? C\n  : 1\n: D: |2-". The null has the offset
 // and the indentation number of that ":", so blockParent returns the null as
 // the first token. A null right before a ":" is an empty key instead, as in
-// "!!int : |2". A null in a flow collection on the line, as in
-// "[a: , b]: - |-2", does not start the line, so blockParent does not return
-// it.
+// "!!int : |2".
 //
 // BlockParent follows the links between the tokens, because a program can
-// put the block below another parent. It does not look for the start of a key
-// that is a flow collection, because [blockValue] does not need the parent of
-// a block below such a key.
+// put the block below another parent. It does not track flow collections. A
+// block on the line of a key that is a flow collection does not need its
+// parent, as [belowFlowKey] describes.
 func blockParent(holder *token.Token) (*token.Token, *token.Token) {
 	inKey := holder.Type == token.MappingValueType
 	if holder.Position == nil ||
@@ -1656,11 +1665,9 @@ func blockParent(holder *token.Token) (*token.Token, *token.Token) {
 	// An indicator before the key on its line, such as the "-" of "- a:",
 	// does not belong to the key.
 	parent, first := holder, holder
-	afterFlow := false
 
 	for tk := holder.Prev; onLine(tk); tk = tk.Prev {
 		first = tk
-		afterFlow = afterFlow || tk.Type == token.SequenceEndType || tk.Type == token.MappingEndType
 		inKey = inKey && tk.Type != token.SequenceEntryType && tk.Type != token.MappingKeyType &&
 			tk.Type != token.MappingValueType
 
@@ -1670,7 +1677,7 @@ func blockParent(holder *token.Token) (*token.Token, *token.Token) {
 	}
 
 	null := first.Prev
-	if !afterFlow && null != nil && null.Type == token.ImplicitNullType && null.Position != nil &&
+	if null != nil && null.Type == token.ImplicitNullType && null.Position != nil &&
 		first.Type != token.MappingValueType &&
 		null.Position.Line == first.Position.Line && null.Position.Offset < first.Position.Offset {
 		first = null

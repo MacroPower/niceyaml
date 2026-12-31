@@ -5771,11 +5771,13 @@ func TestMarshal_blockSpaceLineTaggedKeyAST(t *testing.T) {
 }
 
 // TestMarshal_blockFlowKeyAST checks an encode of the first document of a
-// source, when it holds a block below a key that is a flow collection. The
-// header of the block holds a digit, which counts from the start of the key
-// and not from a "?" or a ":" in the collection. The niceyaml parser reads
-// the block right, also when the collection holds an empty node with a tag.
-// So the output holds every leading space of the text and does not add any.
+// source, when it holds a block after a key that is a flow collection. The
+// block is the value of that key, or it stands in a sequence that starts on
+// the line of the key. The header of the block holds a digit, which counts
+// from the start of the parent and not from a "?" or a ":" in the collection.
+// The niceyaml parser reads the block right, also when the collection holds an
+// empty node. So the output holds every leading space of the text and does not
+// add any.
 func TestMarshal_blockFlowKeyAST(t *testing.T) {
 	t.Parallel()
 
@@ -5870,6 +5872,26 @@ func TestMarshal_blockFlowKeyAST(t *testing.T) {
 		"only spaces of the indentation": {
 			input: "- [a]: |3-\n    \n",
 			want:  "- ? [a]\n  : \"\"\n",
+		},
+		"only spaces below an empty key in a sequence": {
+			input: "[: , b]: - : |1\n                        \n",
+			want:  "? [{null: null}, b]\n:\n         - null: \"            \\n\"\n",
+		},
+		"only spaces of the indentation below an empty key in a sequence": {
+			input: "[ : 1]: - : |3+\n             \n",
+			want:  "? [{null: 1}]\n:\n        - null: \"\\n\"\n",
+		},
+		"only spaces of the indentation below a key with an anchor in a sequence": {
+			input: "- [!!null ]: - &x a: |3+\n                 \n",
+			want:  "- ? [!!null null]\n  :\n             - &x a: \"\\n\"\n",
+		},
+		"empty key in a nested sequence": {
+			input: "- [ : 1]: - - : |1-\n               x\n",
+			want:  "- ? [{null: 1}]\n  :\n          - - null: x\n",
+		},
+		"empty tagged key in a sequence": {
+			input: "[ : 1]: - !!null : >3\n                    x\n",
+			want:  "? [{null: 1}]\n:\n        - !!null null: \"       x\\n\"\n",
 		},
 	}
 
@@ -7011,6 +7033,10 @@ func TestMarshal_blockMergedEmptyKeyAST(t *testing.T) {
 		"explicit key without a value and without a tag": {
 			input: "- ?  : |2-\n       \n- z\n",
 			want:  "x: 1\ny: 2\n? \n   null: \"\"\n:\n",
+		},
+		"flow collection key above a sequence": {
+			input: "[ : 1]: - : |3\n             \n",
+			want:  "x: 1\ny: 2\n? [{null: 1}]\n:\n        - null: \"\"\n",
 		},
 	}
 
