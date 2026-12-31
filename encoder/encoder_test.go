@@ -5081,6 +5081,10 @@ func TestMarshal_blockSpaceLineAST(t *testing.T) {
 			input: "a: >-\n  x\n   \n",
 			want:  "a: \"x\\n \"\n",
 		},
+		"folded lines": {
+			input: "a: >-\n  x\n  y\n   \n",
+			want:  "a: \"x y\\n \"\n",
+		},
 		"sequence entry": {
 			input: "- |-\n  x\n   \n- 1\n",
 			want:  "- \"x\\n \"\n- 1\n",
@@ -5210,6 +5214,18 @@ func TestMarshal_blockReplacedValueAST(t *testing.T) {
 			value:  " z",
 			origin: "  x ",
 			want:   "a: \" z\"\n",
+		},
+		"text that ends in a space and the text of the origin": {
+			input:  "a: |2-\n   x \n",
+			value:  " a x",
+			origin: "   x ",
+			want:   "a: \" a x\"\n",
+		},
+		"space below an empty line of the origin": {
+			input:  "a: >2-\n   x\n\n    \n",
+			value:  " y \n",
+			origin: "   x\n\n    ",
+			want:   "a: \" y \\n\"\n",
 		},
 	}
 
