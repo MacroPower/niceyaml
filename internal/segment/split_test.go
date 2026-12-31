@@ -1031,16 +1031,10 @@ func TestSplit_Allocations(t *testing.T) {
 
 	tcs := map[string]struct {
 		input string
-		// The number of allocations that the case allows besides one for
-		// every ten parts.
-		joined int
 	}{
-		"LF lines":   {input: strings.Repeat("key: value # c\n", repeats)},
-		"CRLF lines": {input: strings.Repeat("key: value\r\n", repeats)},
-		"CRLF lines with comments": {
-			input:  strings.Repeat("key: value # c\r\n", repeats),
-			joined: repeats,
-		},
+		"LF lines":                      {input: strings.Repeat("key: value # c\n", repeats)},
+		"CRLF lines":                    {input: strings.Repeat("key: value\r\n", repeats)},
+		"CRLF lines with comments":      {input: strings.Repeat("key: value # c\r\n", repeats)},
 		"bare CR lines":                 {input: strings.Repeat("key: value\r", repeats)},
 		"blank lines between keys":      {input: strings.Repeat("key: value\n\n\n", repeats)},
 		"tags before nested values":     {input: strings.Repeat("a: !!str\n  b\n", repeats)},
@@ -1063,7 +1057,7 @@ func TestSplit_Allocations(t *testing.T) {
 				segment.Split(tks)
 			})
 
-			assert.Less(t, allocs, float64(parts)/10+float64(tc.joined), "allocations for %d parts", parts)
+			assert.Less(t, allocs, float64(parts)/10, "allocations for %d parts", parts)
 		})
 	}
 }
