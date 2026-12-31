@@ -1,31 +1,43 @@
 // Package mapkey names the keys of the mappings of a YAML document as
-// niceyaml's decode names them in a decode into a map.
+// niceyaml's decode into an any value names them.
 //
-// The decoder names an entry by the value that it decodes for the key.
-// That name is the string of a string, "null" for a null, and the print of
-// any other value, such as "map[a:1]" for a mapping. A key without an
-// alias does not read an anchor, so its decode does not depend on its
-// place. The keys of one text share their decodes.
+// The decoder names an entry by the value that it decodes for the key. The
+// name is the string of a string, "null" for a null, and the print of any
+// other value, such as "map[a:1]" for a mapping. A decode into a Go map
+// type can name a key differently. For example, a decode of "~: 1" into
+// map[string]any gives the key "".
+//
+// A key without an alias does not read an anchor, so its decode does not
+// depend on its place. Scalar keys of one text therefore share one decode,
+// as [Plain] describes.
 //
 // An alias in a key reads the anchor that
-// [go.jacobcolvin.com/niceyaml/paths.Resolver] binds it to. The decode of
-// niceyaml reads each alias that way, through the decode tree of the
-// document. An alias inside the value of the anchor that it reads reads
-// null. The binding of an alias does not depend on where a decode reads
-// the key. So a key that a `<<` merge key brings in reads the anchors that
-// it reads at its own place. The decoder of go-yaml binds some reused
-// anchor names otherwise, as the documentation of the paths package
-// describes. In "b: &b {*b : 1}" and "m: {<<: *b}", niceyaml names the key
-// of m "null", and go-yaml names it "map[null:1]".
+// [go.jacobcolvin.com/niceyaml/paths.Resolver] binds it to. Niceyaml's
+// decode reads each alias that way, through the decode tree of the
+// document. An alias inside the value of the anchor that it reads gives
+// null.
 //
-// A [Keys] has the go-yaml decoder ask a [Resolver] for the node that each
-// alias of a key reads, as niceyaml's decode does. A `<<` merge key can
-// bring in a key of a reference document. Such a key reads the anchors of
-// the reference documents alone, as the decode reads the anchor that holds
-// it. [Keys.ValueOf] decodes a node from outside the document. The aliases
-// of that node read the anchors inside it and those of the reference
-// documents. A panic of the decoder on a key makes the key one that does
-// not decode.
+// The binding of an alias does not depend on where a decode reads the key.
+// A key that a `<<` merge key brings in therefore reads the same anchors as
+// at its own place. The decoder of go-yaml binds the aliases in such a key
+// again at the merge key. In this document, niceyaml names the key of m
+// "null", and go-yaml names it "map[null:1]":
+//
+//	b: &b {*b : 1}
+//	m: {<<: *b}
+//
+// The decoder of go-yaml also binds some reused anchor names differently,
+// as the documentation of the paths package describes.
+//
+// A [Keys] has the decoder ask a [Resolver] for the node that each alias of
+// a key reads, as niceyaml's decode does. A `<<` merge key can bring in a
+// key of a reference document. The aliases of such a key read only the
+// anchors of the reference documents. A key does not decode when the
+// decoder panics on it.
+//
+// [Keys.ValueOf] decodes a node from outside the document. The aliases of
+// that node read the anchors inside it and those of the reference
+// documents.
 package mapkey
 
 import (
@@ -51,29 +63,38 @@ type Resolver func(alias *ast.AliasNode) (ast.Node, bool)
 //
 // Create instances with [NewKeys].
 type Keys struct {
-	// The resolver of the aliases of the document, and the resolver of the
-	// aliases to the reference documents of its Source.
+	// The resolver of the aliases in the keys that a decode of the document
+	// reads, or nil.
 	resolve Resolver
-	refs    Resolver
-	// The decodes of the scalar keys without an alias, which [Keys.Share]
-	// can give other Keys too.
+	// The resolver that [Keys.ValueOf] asks for the anchors of the reference
+	// documents, or nil.
+	refs Resolver
+	// The decodes of the scalar keys without an alias. Other Keys can share
+	// them through [Keys.Share].
 	plain *Plain
-	// The decode of each key without an alias that is not a scalar, and of
-	// each key that holds an alias, by its node.
+	// The decode of each key that plain does not keep, by its node. Such a
+	// key holds an alias, is not a scalar, or has a tag that names a
+	// directive.
 	nodes map[ast.Node]result
 }
 
-// Plain holds the decodes of the scalar keys without an alias, by their
-// text. Such a key does not read an anchor. So its decode does not depend
-// on the parse that holds it, and the [Keys] of several parses of a
-// document can share one Plain. A key whose tag names a directive of its
-// document decodes by that directive, so each parse keeps its own decode
-// of such a key. A Plain is not safe for concurrent use.
+// Plain holds the decodes of scalar keys and scalar values that do not hold
+// an alias. Two keys share a decode when they have the same tags, the same
+// kind of scalar, and the same text. Two values share one in the same way.
+//
+// A scalar without an alias does not read an anchor. Its decode therefore
+// does not depend on the parse that holds it, and the [Keys] of several
+// parses of a document can share one Plain. A scalar whose tag names a
+// directive of its document decodes by that directive, so a Plain does not
+// keep its decode. A Plain is not safe for concurrent use.
 //
 // Create instances with [NewPlain].
 type Plain struct {
-	// The decoder of the keys, which does not read an anchor.
-	dec   *yamldecode.Decoder
+	// The decoder of the keys without an alias, or nil before the first
+	// decode. It does not have a resolver, because such keys do not need
+	// one.
+	dec *yamldecode.Decoder
+	// The decode of each scalar key, by its text.
 	texts map[scalarKey]result
 	// The value that a decode into any reads from each scalar value that
 	// decodes, by its text.
@@ -86,12 +107,13 @@ func NewPlain() *Plain {
 }
 
 // Value returns the value that a decode into any reads from node, a value
-// without an alias, or the error of that decode, as [astnode.NodeToValue]
-// gives it. A scalar without an alias does not read an anchor. So its
-// decode does not depend on the parse that holds it, as for a key, and p
-// keeps the value of each scalar that decodes. A scalar whose tag names a
-// directive of its document decodes on each call, and so does a node that
-// does not hold a scalar. A nil Plain does not keep any value.
+// without an alias. When that decode fails, Value returns its error, as
+// [astnode.NodeToValue] gives it.
+//
+// The Plain keeps the value of each scalar that decodes. Value decodes a
+// scalar whose tag names a directive of its document on each call. It does
+// the same for a node that does not hold a scalar. A nil Plain does not
+// keep any value.
 func (p *Plain) Value(node ast.Node) (any, error) {
 	text, scalar := textOf(node)
 	kept := p != nil && scalar && !text.directive()
@@ -129,22 +151,28 @@ func (p *Plain) key(key ast.Node, text scalarKey) result {
 	return got
 }
 
-// result is the key that a decode names and whether the key decodes.
+// result holds the name that a decode gives a key, and whether the key
+// decodes.
 type result struct {
 	key string
 	ok  bool
 }
 
-// decoded returns the result of a decode of a key that gave k and err.
+// decoded returns the result of a decode that returned the name k and err.
 func decoded(k string, err error) result {
 	return result{key: k, ok: err == nil}
 }
 
-// NewKeys creates a new [*Keys] of a document. The argument resolve binds
-// the aliases that a decode of the document reads, as niceyaml's decode
-// binds them. The argument refs binds an alias by its name to an anchor of
-// the reference documents. With a nil resolve, a key that holds an alias
-// does not decode. A nil refs does not read any reference document.
+// NewKeys creates a new [*Keys] of a document.
+//
+// [Keys.Key] asks resolve for the node of each alias. The resolver must
+// bind every alias that a decode of the document reads, as niceyaml's
+// decode binds it. Those aliases include the ones that read a reference
+// document. With a nil resolve, a key that holds an alias does not decode.
+//
+// Only [Keys.ValueOf] asks refs, which binds an alias by its name to an
+// anchor of the reference documents. With a nil refs, the aliases of a node
+// that ValueOf decodes read only the anchors inside the node.
 func NewKeys(resolve, refs Resolver) *Keys {
 	return &Keys{
 		resolve: resolve,
@@ -154,21 +182,22 @@ func NewKeys(resolve, refs Resolver) *Keys {
 	}
 }
 
-// Share makes r read and keep the decodes of its scalar keys without an
-// alias in p, as [Plain] describes, in place of a Plain of its own.
+// Share has r use p in place of its own [Plain]. From then on, r reads and
+// keeps the decodes of its scalar keys without an alias in p.
 func (r *Keys) Share(p *Plain) {
 	r.plain = p
 }
 
-// Plain returns the [*Plain] that r reads and keeps its decodes in.
+// Plain returns the [*Plain] that holds the decodes of the scalar keys of
+// r.
 func (r *Keys) Plain() *Plain {
 	return r.plain
 }
 
-// Key returns the key that a decode into a map gives an entry whose key
-// node is key, a node that a decode of the document reads. That node can
-// lie in a reference document, whose aliases read the anchors of the
-// reference documents alone. Key reports false for a key that does not
+// Key returns the name that a decode into any gives the entry whose key
+// node is key. A decode of the document must read that node. The node can
+// lie in a reference document, and its aliases then read only the anchors
+// of the reference documents. Key reports false for a key that does not
 // decode, such as an alias that does not find an anchor.
 func (r *Keys) Key(key ast.Node) (string, bool) {
 	got := r.key(key)
@@ -196,12 +225,16 @@ func (r *Keys) key(key ast.Node) result {
 	return got
 }
 
-// ValueOf returns what a decode into any reads for node, a node outside
-// the document. An alias of node reads the last anchor of its name before
-// it inside node. An alias whose name does not name any anchor inside node
-// reads the anchor of that name in the reference documents. ValueOf
-// returns the error of a decode that fails, and a panic of the decoder
-// comes back as an [*astnode.PanicError].
+// ValueOf returns the value that a decode into any reads from node, a node
+// outside the document.
+//
+// An alias of node reads the last anchor of its name before it inside node.
+// The decode fails when node holds such an anchor only after the alias.
+// When node does not hold an anchor of the name, the alias reads the anchor
+// of that name in the reference documents.
+//
+// ValueOf returns the error of a decode that fails. When the decoder
+// panics, it returns an [*astnode.PanicError].
 func (r *Keys) ValueOf(node ast.Node) (any, error) {
 	var v any
 
@@ -210,12 +243,10 @@ func (r *Keys) ValueOf(node ast.Node) (any, error) {
 	return v, err //nolint:wrapcheck // The caller names the node.
 }
 
-// outside returns a decoder for node, a node outside the document. An
-// alias of the name of an anchor inside node reads the last such anchor
-// before the alias in the text. Any other alias reads the anchor of its
-// name in the reference documents. Where a tag comes before the anchor, as
-// in "!!str &k 5", the alias reads the tag right above the anchor, as
-// [yamldecode.ResolveAlias] binds it.
+// outside returns a decoder for node, a node outside the document. The
+// decoder binds each alias of node as [Keys.ValueOf] describes. Where a tag
+// comes before the anchor, as in "!!str &k 5", the alias reads the tag
+// right above the anchor, as [yamldecode.ResolveAlias] requires.
 func (r *Keys) outside(node ast.Node) *yamldecode.Decoder {
 	own := map[string]bool{}
 
@@ -267,8 +298,7 @@ func (r *Keys) outside(node ast.Node) *yamldecode.Decoder {
 	return newDecoder(yamldecode.ResolveAlias(resolve))
 }
 
-// plainKey returns the key of key, a key without an alias, which does not
-// read an anchor.
+// plainKey returns the decode of key, a key without an alias.
 func (r *Keys) plainKey(key ast.Node) result {
 	text, scalar := textOf(key)
 	if scalar && !text.directive() {
@@ -289,8 +319,9 @@ func (r *Keys) plainKey(key ast.Node) result {
 	return got
 }
 
-// resolvedKey decodes key, a key that holds an alias, as niceyaml's decode
-// reads it, with each alias bound by the resolver of r.
+// resolvedKey returns the decode of key, a key that holds an alias. The
+// resolver of r binds each alias. Without a resolver, the key does not
+// decode.
 func (r *Keys) resolvedKey(key ast.Node) result {
 	if r.resolve == nil {
 		return result{}
@@ -301,11 +332,11 @@ func (r *Keys) resolvedKey(key ast.Node) result {
 	return decoded(decodeKey(dec, key))
 }
 
-// StringOf returns the string that go-yaml's decoder reads from node into
-// a string, under the tags of node. It reports false when the decoder
-// reads node as null. So "!!null x" reads as null, and the number 2 reads
-// "2". It returns the error of a decode that does not read a string, such
-// as the decode of a mapping or of a timestamp.
+// StringOf returns the string that niceyaml's decoder reads from node into
+// a string, under the tags of node. For example, the number 2 reads as "2".
+// StringOf reports false when the decoder reads node as null, as it reads
+// "!!null x". It returns the error of a decode that fails. A mapping and a
+// !!timestamp do not decode into a string, for example.
 func StringOf(node ast.Node) (string, bool, error) {
 	var v any
 
@@ -324,16 +355,18 @@ func StringOf(node ast.Node) (string, bool, error) {
 	return s, true, nil
 }
 
-// newDecoder creates a decoder of keys with opts. The decoder allows
-// duplicate keys. The decode of the document has already refused a key
-// that holds two keys of one name when its Source does not allow them. So
-// a Keys only names keys and never refuses one.
+// newDecoder creates a new [*yamldecode.Decoder] with opts that allows
+// duplicate keys. A key can be a mapping that holds two keys of one name.
+// When the Source of the document does not allow such a key, the decode of
+// the document refuses it. So a [Keys] names the key and does not refuse
+// it.
 func newDecoder(opts ...yamldecode.DecodeOption) *yamldecode.Decoder {
 	return yamldecode.NewDecoder(&bytes.Buffer{}, append(opts, yamldecode.AllowDuplicateMapKey())...)
 }
 
-// decodeKey decodes a mapping of key to null with dec, and returns the key
-// of the entry of the decode.
+// decodeKey returns the name that dec gives key. It decodes a mapping of
+// key to null, and the name is the key of the one entry that the decode
+// gives.
 func decodeKey(dec *yamldecode.Decoder, key ast.Node) (string, error) {
 	mk, ok := key.(ast.MapKeyNode)
 	if !ok {
@@ -365,14 +398,15 @@ var (
 	// The error of a node that does not decode as a key.
 	errNotKey = errors.New("not a key")
 
-	// The ":" and the null value of the mapping of each decode of a key.
-	// The decoder does not write to the nodes that it reads, so the
-	// decodes share them.
+	// The ":" and the null value of the mapping that [decodeKey] decodes.
+	// The decoder does not write to the nodes that it reads, so all decodes
+	// share them.
 	colon = token.New(":", ":", &token.Position{})
 	null  = ast.Null(token.New("null", "null", &token.Position{}))
 )
 
-// NewAlias returns an alias of the anchor name.
+// NewAlias creates a new [*ast.AliasNode] that refers to the anchor of the
+// given name.
 func NewAlias(name string) *ast.AliasNode {
 	pos := &token.Position{}
 	alias := ast.Alias(token.New("*", "*", pos))
@@ -381,7 +415,7 @@ func NewAlias(name string) *ast.AliasNode {
 	return alias
 }
 
-// HoldsAlias reports whether an alias lies under node.
+// HoldsAlias reports whether node is an alias or holds one at any depth.
 func HoldsAlias(node ast.Node) bool {
 	for {
 		switch x := node.(type) {
@@ -411,7 +445,7 @@ func HoldsAlias(node ast.Node) bool {
 	}
 }
 
-// anchorNames returns the names of the anchors under node.
+// anchorNames returns the name of each anchor in the tree of node.
 func anchorNames(node ast.Node) []string {
 	var names []string
 
@@ -428,9 +462,9 @@ func anchorNames(node ast.Node) []string {
 	return names
 }
 
-// scalarKey is what the decode of a scalar key reads. It holds the text of
-// each tag on the key, then the kind and the text of the scalar under its
-// tags and its anchors.
+// scalarKey identifies a scalar key or a scalar value by what its decode
+// reads. It holds the text of the tags, then the kind of the scalar, and
+// then the text of the scalar. It leaves out the anchors.
 type scalarKey [3]string
 
 // directive reports whether a tag of k names a directive of its document.
@@ -438,12 +472,12 @@ func (k scalarKey) directive() bool {
 	return strings.Contains(k[0], directiveMark)
 }
 
-// directiveMark follows the text of a tag of a [scalarKey] that names a
-// directive.
+// directiveMark follows the text of each tag in a [scalarKey] that names a
+// directive of its document.
 const directiveMark = " %"
 
 // textOf returns the [scalarKey] of key. It reports false for a key that
-// does not hold a scalar.
+// does not hold a scalar, such as an alias or a mapping.
 func textOf(key ast.Node) (scalarKey, bool) {
 	var (
 		k    scalarKey

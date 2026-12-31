@@ -27,8 +27,8 @@ func newDocument(t *testing.T, input, ref string, opts ...niceyaml.SourceOption)
 	return yamltest.FirstDocument(t, input, opts...)
 }
 
-// keyEntries returns the entries of body other than its merge keys, in the
-// order of the text.
+// keyEntries returns the entries at every depth of body, in the order of
+// the text. It leaves out each entry whose key is a merge key.
 func keyEntries(body ast.Node) []*ast.MappingValueNode {
 	var own []*ast.MappingValueNode
 
@@ -43,10 +43,10 @@ func keyEntries(body ast.Node) []*ast.MappingValueNode {
 	return own
 }
 
-// requireDecodedKeys checks that niceyaml's decode of doc holds each key
-// that r names, in the mapping that holds the key. It walks the mappings
-// and the sequences that the text writes, and not those that an alias
-// reads.
+// requireDecodedKeys checks that niceyaml's decode of doc into any holds
+// each key that r names, in the mapping that holds the key. It walks the
+// mappings and the sequences that the text writes. It does not follow an
+// alias.
 func requireDecodedKeys(t *testing.T, doc *niceyaml.Node, r *mapkey.Keys) {
 	t.Helper()
 
@@ -205,8 +205,8 @@ func TestKeys_Share(t *testing.T) {
 	t.Parallel()
 
 	tcs := map[string]struct {
-		// The documents whose Keys share one Plain, which name their keys
-		// in order.
+		// The documents whose Keys share one Plain, in the order that the
+		// test reads them.
 		inputs []string
 		// The keys of the entries of each document, in the order of the
 		// text.
@@ -264,7 +264,8 @@ func TestPlain_Value(t *testing.T) {
 	t.Parallel()
 
 	tcs := map[string]struct {
-		// The documents whose values one Plain decodes, in order.
+		// The documents whose values one Plain decodes, in the order that
+		// the test reads them.
 		inputs []string
 		// The values of the entries of each document, in the order of the
 		// text.
@@ -337,7 +338,8 @@ func TestKeys_KeyMerged(t *testing.T) {
 		input string
 		// The text of a reference document of the document, or "".
 		ref string
-		// The root key of the mapping of the last merge key of the text.
+		// The root key whose mapping holds the last merge key of the text,
+		// or "" when the root mapping holds it.
 		in string
 		// The keys of the entries that the last merge key of the text
 		// brings in, in the order of the text.
@@ -358,8 +360,8 @@ func TestKeys_KeyMerged(t *testing.T) {
 		"anchor inside the inline mapping of the merge key": {
 			input: "<<: {k: &a p, *a : x}\np: y\n", in: "", want: []string{"k", "p"},
 		},
-		// An alias of a reference document reads the anchors of the
-		// reference documents alone, even one after it.
+		// An alias inside a reference document reads only the anchors of
+		// the reference documents, including an anchor after the alias.
 		"alias key of a reference document that reads an anchor before it": {
 			input: "x: &x d\nm: {<<: *r}\n", ref: "x: &x k\nr: &r {*x : 1}\n", in: "m", want: []string{"k"},
 		},
@@ -523,7 +525,8 @@ func TestStringOf(t *testing.T) {
 	tcs := map[string]struct {
 		node string
 		want string
-		// Whether the decoder reads a string, and whether it fails.
+		// Whether the decoder reads a string, and whether the decode
+		// fails.
 		ok, err bool
 	}{
 		"plain text":        {node: "cafe", want: "cafe", ok: true},
