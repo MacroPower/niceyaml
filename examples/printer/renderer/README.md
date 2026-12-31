@@ -1,6 +1,6 @@
 # Renderer
 
-This example writes an HTML renderer from the segments, flags, and annotations of a [`line.View`](https://pkg.go.dev/go.jacobcolvin.com/niceyaml/line#View), because views do not depend on the printer. It prints a view as plain text, renders the same view as HTML, and renders a diff with the same function.
+This example renders a [`line.View`](https://pkg.go.dev/go.jacobcolvin.com/niceyaml/line#View) as HTML. Views do not depend on the printer, so a program can render one in any format. The renderer of this example reads the segments, flags, and annotations of a view. The example prints a view as plain text, renders the same view as HTML, and then renders a diff with the same function.
 
 ![The output of the renderer example](demo.png)
 

@@ -32,8 +32,8 @@ func main() {
 	view.BlendOverlay(kind.GenericHighlight, finder.New().Load(source.Lines()).Find("kaffe")...)
 
 	// Lines and columns count from 0, so this range covers "45 kr" on the
-	// line the gutter numbers 9. The overlay and the annotation take the
-	// same range.
+	// line that the gutter numbers 9. The overlay and the annotation take
+	// the same range.
 	price := position.NewRange(position.New(8, 11), position.New(8, 16))
 	view.AddOverlay(kind.GenericError, price)
 	view.Annotate(line.Annotation{
@@ -44,9 +44,9 @@ func main() {
 
 	fmt.Println("\nPrint the view as plain text:")
 
-	// String renders the decoration without styles, as a log or a golden
-	// file wants it. An overlay does not draw a caret, so the highlight
-	// does not show.
+	// String renders the view as text without styles, so the text suits a
+	// log or a golden file. The carets come from the annotation. Overlays
+	// do not draw carets, so the search highlight does not show.
 	fmt.Println(view.String())
 
 	fmt.Println("\nRender the same view as HTML:")
@@ -54,9 +54,10 @@ func main() {
 
 	fmt.Println("\nRender a diff with the same function:")
 
-	// A diff returns a view too. Its lines carry flags, and each hunk
-	// opens with a header annotation above its first line. This diff fixes
-	// the price.
+	// This diff corrects the price. Hunks returns the result as a view, so
+	// renderHTML takes it too. The changed lines of that view carry flags,
+	// and an annotation above the first line of each hunk holds the hunk
+	// header.
 	after := niceyaml.NewSourceFromString(strings.Replace(example, "45 kr", "40 kr", 1))
 	result, err := diff.Diff(context.Background(), source.Lines(), after.Lines())
 	if err != nil {
@@ -68,25 +69,25 @@ func main() {
 	fmt.Println(renderHTML(result.Hunks(1)))
 }
 
-// renderHTML renders a view as HTML from the decoration it carries. It
-// reads the flag of each line it holds and the row that View.Row lays out
-// for it. The row holds the segments, overlays, and annotations of the
-// line in its own columns.
+// renderHTML renders a view as HTML. For each line that the view holds, it
+// reads the flag and the row that View.Row returns. The row holds the
+// segments, overlays, and annotations of the line, in the columns of the
+// text that the row shows.
 func renderHTML(view *line.View) string {
 	var sb strings.Builder
 
-	// A pre element keeps every newline it holds, and it accepts only
-	// inline elements such as span. Each row is thus a span followed by a
-	// newline, so a browser shows one row per line.
+	// A browser starts a new row at each newline in a pre element, except
+	// at one directly after the start tag. The element accepts only inline
+	// elements such as span, so each row is a span with a newline after it.
 	sb.WriteString("<pre>\n")
 
-	// All yields the lines the view holds with their indices in its
-	// content, and every decoration method takes that index.
+	// All yields each line that the view holds with its index in the
+	// content of the view. Flag and Row take that index.
 	for i, ln := range view.All() {
-		// A diff flags the lines it inserts and deletes, and every other
-		// line has the default flag. The class of a changed line names its
-		// flag. Marker returns the diff marker of the flag, which follows
-		// the number, as in the printer.
+		// A diff flags the lines that it inserts or deletes, and every
+		// other line has the default flag. The class of a changed line
+		// names its flag. Marker returns the diff marker of the flag, which
+		// follows the line number, as in the gutter of the printer.
 		flag := view.Flag(i)
 
 		class := "line"
@@ -96,11 +97,12 @@ func renderHTML(view *line.View) string {
 
 		gutter := fmt.Sprintf("%4d %s", ln.Number(), flag.Marker())
 
-		// Row is the line as the printer shows it. A view that clips a
+		// Row returns the line as the printer shows it. A view that clips a
 		// long line, as an error excerpt does, shows a window of columns
 		// around each mark with "..." in place of the rest. The row then
 		// holds that text, with the annotations in the columns of that
-		// text. The rows of this view show every line whole.
+		// text. The views of this example do not clip, so their rows show
+		// every line whole.
 		row := view.Row(i)
 
 		writeNotes(&sb, len(gutter), row.Content, row.Annotations, line.Above)
@@ -110,16 +112,16 @@ func renderHTML(view *line.View) string {
 		// The row cuts the line into segments, each with one kind and one
 		// set of overlays, so the renderer never reads a token. A segment
 		// ends where an overlay starts or ends, so the search match cuts
-		// the quoted item into three segments. Each "..." of a clipped
+		// the quoted string into three segments. Each "..." of a clipped
 		// line is a segment of its own in kind.UISeparator.
 		//
 		// By default, the printer draws every segment of a changed line in
-		// the diff kind of its flag, with the overlays over that. The
-		// class of the line carries that color, so the segments of a
-		// changed line leave out the spans of their kinds. A printer with
-		// printer.WithFlagBlend keeps the kind of each segment and tints
-		// it with the diff kind. A renderer that matches that printer
-		// keeps the spans of the kinds inside the class of the line.
+		// the diff kind of its flag and applies the overlays over that
+		// style. Here the class of the line stands for the diff kind, so
+		// the segments of a changed line do not get spans for their kinds.
+		// A printer with printer.WithFlagBlend keeps the kind of each
+		// segment and tints it with the diff kind. A renderer that matches
+		// that printer writes the spans of the kinds on changed lines too.
 		tokens := flag == line.FlagDefault
 
 		for _, seg := range row.Segments {
@@ -137,20 +139,22 @@ func renderHTML(view *line.View) string {
 }
 
 // writeNotes writes the rows of the annotations on one side of a line. The
-// class of each row is the kind its annotations render in, and the row
-// starts past the gutter.
+// class of each row is the kind that its annotations render in. The padding
+// of a row covers the gutter and the cells before the column of the row.
 func writeNotes(sb *strings.Builder, gutter int, content string, notes line.Annotations, placement line.Placement) {
-	// DefaultAnnotation lays out the rows that the printer writes for the
-	// annotations of one kind, and it returns them as text without styles.
-	// A renderer of its own can call it too, so its carets and padding
-	// match those of the printer. Groups returns the groups in the order
-	// the printer draws them, so the errors below a line come first.
+	// Groups returns one group of annotations for each kind, in the order
+	// that the printer draws them, so the errors below a line come first.
+	// DefaultAnnotation lays out the rows of one group as the printer does
+	// by default, and it returns them as text without styles. Any renderer
+	// can call it, so the carets and the padding here match those of the
+	// printer.
 	for _, group := range notes.Groups(placement) {
 		ctx := printer.AnnotationContext{Content: content, Annotations: group, Placement: placement}
 
 		for _, row := range printer.DefaultAnnotation(ctx) {
-			// A column counts runes, and ColWidth counts the cells before
-			// it. A wide rune before the column thus adds two spaces.
+			// A column counts runes, and ColWidth returns the width in
+			// cells of the text before the column. A rune two cells wide
+			// thus adds two spaces.
 			pad := strings.Repeat(" ", gutter+ctx.ColWidth(row.Col))
 			text := html.EscapeString(row.Marker + row.Text)
 			fmt.Fprintf(sb, "<span class=%q>%s%s</span>\n", group[0].RenderKind(), pad, text)
@@ -158,19 +162,19 @@ func writeNotes(sb *strings.Builder, gutter int, content string, notes line.Anno
 	}
 }
 
-// renderSegment renders one segment as a span inside a span for each
-// overlay that covers it. With tokens set, a span with the class of its
-// kind wraps them all.
+// renderSegment renders the text of one segment inside a span for each
+// overlay that covers it. With tokens set, a span with the class of the
+// segment kind wraps the result, except for kind.Text.
 func renderSegment(seg line.Segment, tokens bool) string {
 	// The text holds the source as written, control characters included.
-	// Control draws each one as one visible rune, as the printer does, so
-	// the carets of DefaultAnnotation stay under their runes. Then escape
-	// it for HTML.
+	// Control replaces each control character with one visible rune, as the
+	// printer does, so the carets of DefaultAnnotation align with the runes
+	// that they mark. EscapeString then escapes the text for HTML.
 	out := html.EscapeString(escape.Control(seg.Text))
 
 	// The overlays nest as the doc of View.Segments shows, with the last
-	// one innermost, so the overlay that the printer applies last wins in
-	// CSS too. The renderer writes each overlay as a span, because
+	// one innermost. The overlay that the printer applies last thus wins in
+	// CSS too. Each overlay is a span and not a mark element, because
 	// browsers give every mark element a color and a background of their
 	// own. A renderer that writes inline colors instead, blends included,
 	// reads the style of each segment from Printer.Segments.
@@ -183,8 +187,8 @@ func renderSegment(seg line.Segment, tokens bool) string {
 		out = fmt.Sprintf("<span class=%q>%s</span>", class, out)
 	}
 
-	// The spaces around a token are kind.Text, the root that every other
-	// kind inherits from, so they do not need a span.
+	// The spaces around a token have the kind kind.Text. Every other kind
+	// inherits from it, so the style of the page covers them without a span.
 	if tokens && seg.Kind != kind.Text {
 		out = fmt.Sprintf("<span class=%q>%s</span>", seg.Kind, out)
 	}
