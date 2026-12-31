@@ -38,7 +38,12 @@ type docState struct {
 	name string
 	// The text of the document at the written version, for a document that
 	// declares an older version and passed the edits up to it.
-	after    string
+	after string
+	// The editor of the migration, or nil before the first edit.
+	ed *edit.Doc
+	// The last version that the migration reached. It starts as the version
+	// that the document declares.
+	reached  *versionEntry
 	route    route
 	nameRead fieldRead
 	// The values that the edits up to the written version removed, which a
@@ -51,6 +56,10 @@ type docState struct {
 	lenient []error
 	// The warnings of the checks, in check order.
 	warned []error
+	// The warnings of the [WithIgnore] matchers about the document at the
+	// written version, which a plan collects. Only the report of a
+	// rewritten document holds them.
+	rematched []error
 	// The problems of the checks, bound, in check order.
 	problems []error
 	// The index of the document within its file, and of the file.
@@ -67,11 +76,18 @@ type docState struct {
 	// Whether the load skips the document, because the document is empty
 	// or [WithIgnore] accepts it.
 	skipped bool
+	// Whether a [WithIgnore] matcher accepts the document at the written
+	// version, so a load of the rewritten text skips it. Only a plan sets
+	// it.
+	skippedAfter bool
 	// Whether the document routed to a kind and a version.
 	routed bool
 	// Whether the document reached the layout of the current version with
 	// a name that is a non-empty string.
 	hasName bool
+	// Whether the document passed its checks up to the written version, so
+	// [docState.finish] runs the rest.
+	atWritten bool
 	// Whether the document passed every check of its own.
 	passed bool
 	// Whether an error of the finished report binds in the document, so
@@ -82,8 +98,9 @@ type docState struct {
 	rewritten bool
 }
 
-// check runs the checks of the document in order, and stops at the first
-// that fails.
+// check runs the checks of the document up to the written version in
+// order, and stops at the first that fails. [docState.finish] runs the
+// rest.
 func (d *docState) check(ctx context.Context) {
 	doc := d.doc
 
@@ -100,26 +117,19 @@ func (d *docState) check(ctx context.Context) {
 		return
 	}
 
-	reg := d.l.reg
+	ignored, warned, err := d.ignored(ctx, doc)
+	d.warned = append(d.warned, warned...)
 
-	for _, m := range reg.cfg.ignores {
-		warnings := niceyaml.NewWarnings()
+	if err != nil {
+		d.fail(err)
 
-		ok, err := match(isolate(ctx, warnings), m, doc)
+		return
+	}
 
-		d.warn(warnings.Err())
+	if ignored {
+		d.skipped = true
 
-		if err != nil {
-			d.fail(doc.Bind(err))
-
-			return
-		}
-
-		if ok {
-			d.skipped = true
-
-			return
-		}
+		return
 	}
 
 	if !d.routeDoc(ctx) {
@@ -130,8 +140,21 @@ func (d *docState) check(ctx context.Context) {
 
 	d.deprecations()
 
-	if !d.startWork() || !d.checkSchema(ctx, d.route.version, nil) ||
-		!d.migrate(ctx) {
+	d.reached = d.route.version
+	d.atWritten = d.startWork() && d.checkSchema(ctx, d.route.version, nil) &&
+		d.migrate(ctx, d.route.kind.written)
+}
+
+// finish runs the checks of the document after the written version, and
+// stops at the first that fails. It does nothing for a document that did
+// not pass the checks before them.
+func (d *docState) finish(ctx context.Context) {
+	if !d.atWritten {
+		return
+	}
+
+	versions := d.route.kind.versions
+	if !d.migrate(ctx, versions[len(versions)-1]) {
 		return
 	}
 
@@ -142,6 +165,52 @@ func (d *docState) check(ctx context.Context) {
 	}
 
 	d.passed = true
+}
+
+// ignored reports whether a matcher of [WithIgnore] accepts doc, the
+// document or its copy from [loader.rematchFile]. It asks the matchers in
+// order, and stops at the first that accepts doc or returns an error. It
+// also returns the warnings of each match, and binds the error in doc.
+func (d *docState) ignored(ctx context.Context, doc *niceyaml.Node) (bool, []error, error) {
+	var warned []error
+
+	for _, m := range d.l.reg.cfg.ignores {
+		warnings := niceyaml.NewWarnings()
+
+		ok, err := match(isolate(ctx, warnings), m, doc)
+
+		w := warnings.Err()
+		if w != nil {
+			warned = append(warned, w)
+		}
+
+		if err != nil {
+			return false, warned, doc.Bind(err) //nolint:wrapcheck // The binding is the problem of the document.
+		}
+
+		if ok {
+			return true, warned, nil
+		}
+	}
+
+	return false, warned, nil
+}
+
+// rematch asks the matchers of [WithIgnore] about doc, the document at the
+// written version in the new text of its file. An error of a matcher fails
+// the document.
+func (d *docState) rematch(ctx context.Context, doc *niceyaml.Node) {
+	ignored, warned, err := d.ignored(ctx, doc)
+	if err != nil {
+		d.fail(err)
+
+		d.atWritten = false
+
+		return
+	}
+
+	d.skippedAfter = ignored
+	d.rematched = warned
 }
 
 // fail adds err, a problem of a check, bound in the document.
@@ -167,8 +236,15 @@ func (d *docState) warn(w error) {
 // deprecation of the version, the warnings of the edits up to the written
 // version, and the removals. The plan lists the removals with the file. A
 // load of the new text still runs the edits after the written version, so
-// the report keeps their warnings.
+// the report keeps their warnings. That load also asks the matchers of
+// [WithIgnore] about the new text. The report thus holds the warnings of
+// that match in place of those about the old text. When a matcher accepts
+// the new text, the load skips the document. The report is then empty.
 func (d *docState) report(migrated bool) {
+	if migrated && d.skippedAfter {
+		return
+	}
+
 	adoption := d.route.adoption
 	problems := slices.Concat(d.problems, d.removed, d.warned)
 
@@ -177,6 +253,7 @@ func (d *docState) report(migrated bool) {
 			slices.DeleteFunc(slices.Clone(d.problems), func(e error) bool {
 				return e == d.versionWarning //nolint:errorlint // The binding itself, not a chain search.
 			}),
+			d.rematched,
 			d.warned[d.earlyWarned:],
 		)
 	}

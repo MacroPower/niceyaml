@@ -404,11 +404,18 @@ func (l *loader) checkFile(ctx context.Context, i int, f *file) {
 		f.docs = append(f.docs, d)
 
 		if !l.cfg.plan {
+			d.finish(ctx)
 			d.report(false)
 		}
 	}
 
 	if l.cfg.plan {
+		l.rematchFile(ctx, f)
+
+		for _, d := range f.docs {
+			d.finish(ctx)
+		}
+
 		l.planFile(i, f)
 	}
 }

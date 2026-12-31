@@ -31,28 +31,35 @@ func (id EditID) String() string {
 }
 
 // migrate runs the edits of each version after the one that the document
-// declares, and checks the result against the schema of each. The working
-// copy then holds the document in the layout of the current version. It
-// reports whether the document reached the current version.
-func (d *docState) migrate(ctx context.Context) bool {
+// reached, through the version last. It checks the result against the
+// schema of each. The working copy then holds the document in the layout
+// of last. The function does not change a document that reached last or a
+// later version before the call. It reports whether the document reached
+// last.
+func (d *docState) migrate(ctx context.Context, last *versionEntry) bool {
 	entry := d.route.kind
-	from := d.route.version
 	current := entry.versions[len(entry.versions)-1]
 
-	if from == current {
+	if d.reached.index >= last.index {
 		return true
 	}
 
 	reg := d.l.reg
 
-	ed, err := d.editor(d.doc)
-	if err != nil {
-		d.fail(err)
+	if d.ed == nil {
+		ed, err := d.editor(d.doc)
+		if err != nil {
+			d.fail(err)
 
-		return false
+			return false
+		}
+
+		d.ed = ed
 	}
 
-	for _, v := range entry.versions[from.index+1:] {
+	ed := d.ed
+
+	for _, v := range entry.versions[d.reached.index+1 : last.index+1] {
 		seen := len(ed.Removals())
 		ok := d.runEdits(ctx, ed, v) && d.setTypeFields(ctx, ed, v)
 
@@ -83,6 +90,8 @@ func (d *docState) migrate(ctx context.Context) bool {
 		if !d.checkSchema(ctx, v, detail) {
 			return false
 		}
+
+		d.reached = v
 	}
 
 	return true

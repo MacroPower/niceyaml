@@ -1172,6 +1172,22 @@ func TestRegistry_Load(t *testing.T) {
 			},
 			want: []string{`Cafe "yamull" cafe.jacobcolvin.com/v1 up-to-date=true`},
 		},
+		"older document whose new layout a matcher rejects": {
+			// A load asks the matchers about the text of the file alone.
+			files: map[string]string{"hours.yaml": hoursDoc},
+			opts:  []manifest.RegistryOption{rejects(spec.Child("open"))},
+			load:  []manifest.LoadOption{manifest.WithSetChecks(false)},
+			want:  []string{`Hours "weekday" cafe.jacobcolvin.com/v1alpha1 up-to-date=false`},
+			warns: stringtest.JoinLF(
+				`config/hours.yaml:1:13: warning: $.apiVersion: deprecated version "cafe.jacobcolvin.com/v1alpha1"`,
+				"`-- cafe 4.0 removes cafe.jacobcolvin.com/v1alpha1",
+				"",
+				"   1 | apiVersion: cafe.jacobcolvin.com/v1alpha1",
+				"     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+				"   2 | kind: Hours",
+				"   3 | metadata:",
+			),
+		},
 		"empty and comment files": {
 			files: map[string]string{"cafe.yaml": cafeDoc, "empty.yaml": "", "notes.yaml": "# nothing\n"},
 			want:  []string{`Cafe "yamull" cafe.jacobcolvin.com/v1 up-to-date=true`},

@@ -274,6 +274,13 @@ func WithVersionOnly(p paths.Path) RegistryOption {
 // load adds the warnings of each match to the warnings of a document that
 // it keeps. It drops them for a document that it skips. [NewRegistry]
 // rejects a nil matcher.
+//
+// For each document that [Registry.PlanMigration] migrates, the plan asks
+// the matchers twice. The second match reads the document in the layout of
+// the written version, inside the new text of its file, as a load of the
+// rewritten file does. When a matcher returns an error for the document in
+// the new layout, the document blocks its file. The plan leaves out the
+// second match for a file that another problem already blocks.
 func WithIgnore(m matcher.Matcher) RegistryOption {
 	return func(c *registryConfig) {
 		c.ignores = append(c.ignores, m)

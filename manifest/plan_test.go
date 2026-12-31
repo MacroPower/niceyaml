@@ -1,9 +1,12 @@
 package manifest_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -116,6 +119,48 @@ func requireReloads(t *testing.T, reg *manifest.Registry, plan *manifest.Plan, i
 	for o := range set.Objects() {
 		assert.True(t, o.UpToDate, "%s %q is up to date", o.Kind, o.Name)
 	}
+}
+
+// rejects returns a [manifest.WithIgnore] whose matcher returns an error
+// for each document that holds a value at p.
+func rejects(p paths.Path) manifest.RegistryOption {
+	exists := matcher.Exists(p)
+
+	return manifest.WithIgnore(matcher.Func(func(ctx context.Context, doc *niceyaml.Node) (bool, error) {
+		ok, err := exists.Match(ctx, doc)
+		if err != nil || !ok {
+			return false, err //nolint:wrapcheck // The load binds the error of a matcher.
+		}
+
+		return false, niceyaml.NewError("matcher fails", niceyaml.AtPath(p))
+	}))
+}
+
+// oneVersion returns a [manifest.WithIgnore] whose matcher returns an
+// error for each document of a file whose documents declare different
+// versions.
+func oneVersion() manifest.RegistryOption {
+	version := paths.Doc().Child("apiVersion")
+
+	return manifest.WithIgnore(matcher.Func(func(ctx context.Context, doc *niceyaml.Node) (bool, error) {
+		own, err := doc.DecodeAt[string](ctx, version)
+		if err != nil {
+			return false, err //nolint:wrapcheck // The load binds the error of a matcher.
+		}
+
+		for _, other := range doc.Source().Documents() {
+			got, err := other.DecodeAt[string](ctx, version)
+			if err != nil {
+				return false, err //nolint:wrapcheck // The load binds the error of a matcher.
+			}
+
+			if got != own {
+				return false, errors.New("documents declare different versions")
+			}
+		}
+
+		return false, nil
+	}))
 }
 
 // headers returns the header of each file of plan.
@@ -720,6 +765,390 @@ func TestRegistry_PlanMigration_WarningFilter(t *testing.T) {
 	want := "MenuItem cafe.jacobcolvin.com/v1"
 	assert.Equal(t, []string{want, want}, versions)
 	requireReloads(t, reg, plan, nil, keep)
+}
+
+func TestPlan_Warnings_Ignore(t *testing.T) {
+	t.Parallel()
+
+	opens, open := spec.Child("opens"), spec.Child("open")
+
+	// WarnAt returns a matcher that warns about the value at p of each
+	// document that holds one, and returns accept and err for it.
+	warnAt := func(p paths.Path, accept bool, err error) matcher.Matcher {
+		exists := matcher.Exists(p)
+
+		return matcher.Func(func(ctx context.Context, doc *niceyaml.Node) (bool, error) {
+			ok, matchErr := exists.Match(ctx, doc)
+			if matchErr != nil || !ok {
+				return false, matchErr //nolint:wrapcheck // The plan binds the error of a matcher.
+			}
+
+			doc.Warn(ctx, niceyaml.NewWarning("matcher warns", niceyaml.AtPath(p)))
+
+			return accept, err
+		})
+	}
+
+	// The edits of each plan rename opens to open. Each want names a
+	// problem by its place in hours.yaml.
+	tcs := map[string]struct {
+		ignore matcher.Matcher
+		file   string
+		// Err is the error of the plan, and warns holds its warnings.
+		err   string
+		warns string
+		// After holds the warnings that Apply finds in the new text.
+		after string
+	}{
+		"warning about both layouts": {
+			ignore: warnAt(meta.Child("name"), false, nil),
+			warns:  "hours.yaml:4:9: warning: $.metadata.name: matcher warns",
+			after:  "hours.yaml:4:9: warning: $.metadata.name: matcher warns",
+		},
+		"warning about the old layout": {
+			ignore: warnAt(opens, false, nil),
+		},
+		"warning about the new layout": {
+			ignore: warnAt(open, false, nil),
+			warns:  "hours.yaml:6:10: warning: $.spec.open: matcher warns",
+			after:  "hours.yaml:6:9: warning: $.spec.open: matcher warns",
+		},
+		"matcher that accepts the new layout": {
+			ignore: warnAt(open, true, nil),
+		},
+		"matcher that rejects the new layout": {
+			ignore: warnAt(open, false, niceyaml.NewError("matcher fails", niceyaml.AtPath(open))),
+			err: stringtest.JoinLF(
+				"config: 1 error, 1 warning",
+				"config/hours.yaml:1:13: warning: $.apiVersion: deprecated version \"cafe.jacobcolvin.com/v1alpha1\"",
+				"config/hours.yaml:6:10: $.spec.open: matcher fails",
+			),
+		},
+		"blocked file": {
+			ignore: warnAt(opens, false, nil),
+			file:   hoursDoc + "  color: red\n",
+			err: stringtest.JoinLF(
+				"config: 1 error, 2 warnings",
+				"config/hours.yaml:1:13: warning: $.apiVersion: deprecated version \"cafe.jacobcolvin.com/v1alpha1\"",
+				"config/hours.yaml:6:10: warning: $.spec.opens: matcher warns",
+				"config/hours.yaml:8:3: $.spec.color~: unknown field \"color\"",
+			),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			reg := newCafeRegistry(t, manifest.WithIgnore(tc.ignore))
+
+			if tc.err != "" {
+				file := cmp.Or(tc.file, hoursDoc)
+
+				plan, err := reg.PlanMigration(t.Context(), configFS(map[string]string{"hours.yaml": file}))
+				require.EqualError(t, err, tc.err)
+				require.NoError(t, plan.Warnings())
+				assert.Equal(t, []string{"config/hours.yaml"}, plan.Blocked())
+
+				return
+			}
+
+			requireWarns := func(want, config string, got error) {
+				t.Helper()
+
+				if want == "" {
+					require.NoError(t, got)
+
+					return
+				}
+
+				require.EqualError(t, got, filepath.Join(config, want))
+			}
+
+			plan, config := planDir(t, reg, map[string]string{"hours.yaml": hoursDoc})
+			require.NoError(t, plan.Err())
+			requireWarns(tc.warns, config, plan.Warnings())
+
+			res, err := plan.Apply(t.Context())
+			require.NoError(t, err)
+			require.Len(t, res.Files(), 1)
+			requireWarns(tc.after, config, res.Warnings())
+		})
+	}
+}
+
+func TestPlan_Warnings_IgnoreDocuments(t *testing.T) {
+	t.Parallel()
+
+	open := spec.Child("open")
+
+	// At returns the matcher fn for the document at index, which passes
+	// every other document.
+	at := func(index int, fn matcher.Func) matcher.Matcher {
+		return matcher.Func(func(ctx context.Context, doc *niceyaml.Node) (bool, error) {
+			if doc.DocumentIndex() != index {
+				return false, nil
+			}
+
+			return fn(ctx, doc)
+		})
+	}
+
+	header, _, ok := strings.Cut(deprecatedMenu, "---\n")
+	require.True(t, ok)
+
+	twoHours := "# head\n" + hoursDoc + "# between\n---\n# lead\n" + hoursDoc + "# tail\n"
+
+	tcs := map[string]struct {
+		opts []manifest.RegistryOption
+		file string
+		// Warns holds the warnings of the plan, and after holds those that
+		// Apply finds in the new text.
+		warns string
+		after string
+	}{
+		"matcher that skips the header document": {
+			opts: append(deprecationOptions(), manifest.WithIgnore(at(0,
+				func(context.Context, *niceyaml.Node) (bool, error) { return true, nil },
+			))),
+			file:  "title: header\n---\n" + header,
+			warns: `menu.yaml:9:3: warning: $.spec.legacyPricing~: deprecated field "legacyPricing"`,
+			after: `menu.yaml:9:3: warning: $.spec.legacyPricing~: deprecated field "legacyPricing"`,
+		},
+		"matcher that counts the documents": {
+			opts: append(deprecationOptions(), manifest.WithIgnore(matcher.Func(
+				func(_ context.Context, doc *niceyaml.Node) (bool, error) {
+					if n := len(doc.Source().Documents()); n != 2 {
+						return false, fmt.Errorf("file holds %d documents", n)
+					}
+
+					return false, nil
+				},
+			))),
+			file: deprecatedMenu,
+			warns: stringtest.JoinLF(
+				"config: 2 warnings",
+				`menu.yaml:7:3: warning: $.spec.legacyPricing~: deprecated field "legacyPricing"`,
+				`menu.yaml:15:3: warning: $.spec.legacyPricing~: deprecated field "legacyPricing"`,
+			),
+			after: stringtest.JoinLF(
+				"config: 2 warnings",
+				`menu.yaml:7:3: warning: $.spec.legacyPricing~: deprecated field "legacyPricing"`,
+				`menu.yaml:15:3: warning: $.spec.legacyPricing~: deprecated field "legacyPricing"`,
+			),
+		},
+		"warning that names the index": {
+			opts: cafeOptions(manifest.WithIgnore(matcher.Func(
+				func(ctx context.Context, doc *niceyaml.Node) (bool, error) {
+					doc.Warn(ctx, niceyaml.NewWarning(fmt.Sprintf("document %d", doc.DocumentIndex()),
+						niceyaml.AtPath(open)))
+
+					return false, nil
+				},
+			))),
+			file: twoHours,
+			warns: stringtest.JoinLF(
+				"config: 2 warnings",
+				"menu.yaml:7:10: warning: $.spec.open: document 0",
+				"menu.yaml:17:10: warning: $.spec.open: document 1",
+			),
+			after: stringtest.JoinLF(
+				"config: 2 warnings",
+				"menu.yaml:7:9: warning: $.spec.open: document 0",
+				"menu.yaml:17:9: warning: $.spec.open: document 1",
+			),
+		},
+		"matcher that reads an earlier document": {
+			opts: cafeOptions(manifest.WithIgnore(at(1,
+				func(ctx context.Context, doc *niceyaml.Node) (bool, error) {
+					hours, err := doc.Source().Documents()[0].DecodeAt[string](ctx, open)
+					if err != nil {
+						return false, nil //nolint:nilerr // The first document has the old layout.
+					}
+
+					doc.Warn(ctx, niceyaml.NewWarning("opens after "+hours, niceyaml.AtPath(open)))
+
+					return false, nil
+				},
+			))),
+			file:  twoHours,
+			warns: "menu.yaml:17:10: warning: $.spec.open: opens after 07:00",
+			after: "menu.yaml:17:9: warning: $.spec.open: opens after 07:00",
+		},
+		"matcher that reads a later document": {
+			opts: cafeOptions(manifest.WithIgnore(at(0,
+				func(ctx context.Context, doc *niceyaml.Node) (bool, error) {
+					hours, err := doc.Source().Documents()[1].DecodeAt[string](ctx, open)
+					if err != nil {
+						return false, nil //nolint:nilerr // The second document has the old layout.
+					}
+
+					doc.Warn(ctx, niceyaml.NewWarning("next opens at "+hours, niceyaml.AtPath(open)))
+
+					return false, nil
+				},
+			))),
+			file:  twoHours,
+			warns: "menu.yaml:7:10: warning: $.spec.open: next opens at 07:00",
+			after: "menu.yaml:7:9: warning: $.spec.open: next opens at 07:00",
+		},
+		"matcher that rejects mixed versions": {
+			opts: cafeOptions(oneVersion()),
+			file: twoHours,
+		},
+		"warning at an earlier document": {
+			// The plan binds the warning in the document that it matches,
+			// which does not hold the position.
+			opts: cafeOptions(manifest.WithIgnore(at(1,
+				func(ctx context.Context, doc *niceyaml.Node) (bool, error) {
+					doc.Source().Documents()[0].Warn(ctx, niceyaml.NewWarning("matcher warns", niceyaml.AtPath(open)))
+
+					return false, nil
+				},
+			))),
+			file:  twoHours,
+			warns: "menu.yaml:9: document 2: warning: $.spec.open: matcher warns",
+			after: "menu.yaml:7:9: warning: $.spec.open: matcher warns",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			reg := manifest.MustNewRegistry(tc.opts...)
+			plan, config := planDir(t, reg, map[string]string{"menu.yaml": tc.file})
+			require.NoError(t, plan.Err())
+			require.Len(t, plan.Files(), 1)
+
+			text := func(err error) string {
+				if err == nil {
+					return ""
+				}
+
+				return strings.NewReplacer(config+string(filepath.Separator), "", config, "config").Replace(err.Error())
+			}
+
+			assert.Equal(t, tc.warns, text(plan.Warnings()))
+
+			res, err := plan.Apply(t.Context())
+			require.NoError(t, err)
+			require.NoError(t, res.Err())
+			assert.Equal(t, tc.after, text(res.Warnings()))
+		})
+	}
+}
+
+func TestRegistry_PlanMigration_IgnoreSource(t *testing.T) {
+	t.Parallel()
+
+	var seen []*niceyaml.Source
+
+	reg := newCafeRegistry(t, manifest.WithIgnore(matcher.Func(
+		func(_ context.Context, doc *niceyaml.Node) (bool, error) {
+			seen = append(seen, doc.Source())
+
+			return false, nil
+		},
+	)))
+
+	_, err := reg.PlanMigration(t.Context(), configFS(map[string]string{
+		"hours.yaml": hoursDoc + "---\n" + hoursDoc,
+	}))
+	require.NoError(t, err)
+
+	// The documents of the new text share one Source, as those of the file
+	// do.
+	require.Len(t, seen, 4)
+	assert.Same(t, seen[0], seen[1])
+	assert.Same(t, seen[2], seen[3])
+	assert.NotSame(t, seen[0], seen[2])
+}
+
+func TestRegistry_PlanMigration_IgnoreBlocked(t *testing.T) {
+	t.Parallel()
+
+	// The rename of opens fails in the second document. The first document
+	// has another version than the second only in a mixed text, which no
+	// load reads.
+	plan, err := newCafeRegistry(t, oneVersion()).PlanMigration(t.Context(), configFS(map[string]string{
+		"hours.yaml": hoursDoc + "---\n" + hoursDoc + "  open: \"08:00\"\n",
+	}))
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "different versions")
+	assert.Equal(t, []string{"config/hours.yaml"}, plan.Blocked())
+}
+
+func TestRegistry_PlanMigration_IgnoreWritten(t *testing.T) {
+	t.Parallel()
+
+	move := func(from, to string) manifest.VersionOption {
+		return manifest.Migrate(spec.Child(from), func(_ context.Context, n *edit.Node) error {
+			return n.Move(spec.Child(to))
+		})
+	}
+
+	// The edits move the field from a to b, c, and d. The matcher rejects
+	// a document that holds the field at the key reject.
+	tcs := map[string]struct {
+		reject string
+		err    string
+	}{
+		"layout before the written version": {reject: "b"},
+		"layout of the written version": {
+			reject: "c",
+			err:    "config/cafe.yaml:4:6: $.spec.c: matcher fails",
+		},
+		"layout after the written version": {reject: "d"},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// The keys of the spec in each match, in the order of the
+			// matches.
+			var seen []string
+
+			reg := manifest.MustNewRegistry(
+				manifest.WithAppName("cafe"),
+				manifest.WithIgnore(matcher.Func(func(ctx context.Context, doc *niceyaml.Node) (bool, error) {
+					fields, err := doc.DecodeAt[map[string]any](ctx, spec)
+					if err != nil {
+						return false, err //nolint:wrapcheck // The plan binds the error of a matcher.
+					}
+
+					seen = slices.AppendSeq(seen, maps.Keys(fields))
+
+					return false, nil
+				})),
+				rejects(spec.Child(tc.reject)),
+				manifest.WithKinds(manifest.NewKind[map[string]any]("Cafe",
+					manifest.Version("v1"),
+					manifest.Version("v2", move("a", "b")),
+					manifest.Version("v3", manifest.Written(), move("b", "c")),
+					manifest.Version("v4", move("c", "d")),
+				)),
+			)
+
+			plan, err := reg.PlanMigration(t.Context(), configFS(map[string]string{
+				"cafe.yaml": stringtest.LinesLF("apiVersion: v1", "kind: Cafe", "spec:", "  a: 1"),
+			}))
+			assert.Equal(t, []string{"a", "c"}, seen)
+
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+				assert.Equal(t, []string{"config/cafe.yaml"}, plan.Blocked())
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{
+				stringtest.LinesLF("apiVersion: v3", "kind: Cafe", "spec:", "  c: 1"),
+			}, afters(plan))
+		})
+	}
 }
 
 func TestRegistry_PlanMigration_WarningFilterSkipsErrors(t *testing.T) {

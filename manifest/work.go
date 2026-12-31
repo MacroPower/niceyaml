@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"context"
 	"fmt"
 	"slices"
 
@@ -8,8 +9,10 @@ import (
 
 	"go.jacobcolvin.com/niceyaml"
 	"go.jacobcolvin.com/niceyaml/internal/inputhook"
+	"go.jacobcolvin.com/niceyaml/internal/lineend"
 	"go.jacobcolvin.com/niceyaml/internal/schemalint"
 	"go.jacobcolvin.com/niceyaml/paths"
+	"go.jacobcolvin.com/niceyaml/position"
 )
 
 // startWork sets the working copy of a document that routed, and reports
@@ -71,6 +74,97 @@ func (d *docState) prepareWork(doc *niceyaml.Node) bool {
 	d.fail(niceyaml.NewError("document holds nothing"))
 
 	return false
+}
+
+// rematchFile asks the matchers of [WithIgnore] about each migrating
+// document of f a second time, in the new text of the file. A load of the
+// rewritten file does so too. The caller runs [docState.check] on every
+// document of f before the call, and [docState.finish] after it. The new
+// text thus holds each migrating document at its written version. Its
+// edit.Doc.Node still binds an error of that text, because no later edit
+// ran.
+//
+// A file that a document already blocks does not get a new text, so
+// rematchFile leaves it out. The matches of a file share one Source, so
+// the plan parses the new text once.
+func (l *loader) rematchFile(ctx context.Context, f *file) {
+	var docs []*docState
+
+	for _, d := range f.docs {
+		if d.blocks() {
+			return
+		}
+
+		if d.after != "" {
+			docs = append(docs, d)
+		}
+	}
+
+	// Without a matcher, the parse of the file has no reader.
+	if len(docs) == 0 || len(l.reg.cfg.ignores) == 0 {
+		return
+	}
+
+	// Each error binds in home, at the line that holds its text. The
+	// matches run in order, and home holds the edit.Doc.Node of the
+	// document of the current match. That document starts at the line first
+	// of the new text and ends before last, a position in its own text. An
+	// error outside it binds in home without a position.
+	var (
+		home  = *docs[0].ed.Node()
+		first int
+		last  position.Position
+	)
+
+	text := newText(f.src.Text(), docs)
+	src := niceyaml.NewSourceFromDerived(text, &home, func(at niceyaml.Located) niceyaml.Place {
+		place := niceyaml.Place{Path: at.Path, HasPath: at.HasPath}
+
+		at.Range.Start.Line -= first
+		at.Range.End.Line -= first
+
+		if at.HasRange && at.Range.Start.Line >= 0 &&
+			at.Range.Start.Compare(last) < 0 && at.Range.End.Compare(last) <= 0 {
+			place.Range, place.HasRange = at.Range, true
+		}
+
+		return place
+	}, niceyaml.WithoutLimits())
+	nodes := src.AllDocuments()
+
+	// The end of the document before in text, the line breaks up to there,
+	// and the bytes that the new text gained up to there.
+	end, breaks, grown := 0, 0, 0
+
+	for _, d := range docs {
+		start := d.afterStart + grown
+		lines := lineend.CountBreaks(d.after)
+
+		first = breaks + lineend.CountBreaks(text[end:start])
+		last = position.New(lines, 0)
+
+		if lineend.Trim(d.after) == d.after {
+			last.Line++
+		}
+
+		end = start + len(d.after)
+		breaks = first + lines
+		grown = end - d.afterEnd
+
+		if !d.atWritten {
+			continue
+		}
+
+		// A document that does not parse in the new text matches as its
+		// working copy.
+		doc := d.work
+		if d.index < len(nodes) && nodes[d.index].Err() == nil {
+			doc = nodes[d.index]
+		}
+
+		home = *d.ed.Node()
+		d.rematch(ctx, doc)
+	}
 }
 
 // schemaFields is what the schema of a version says about the type fields,
