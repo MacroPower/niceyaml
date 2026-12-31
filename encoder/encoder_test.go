@@ -6314,6 +6314,11 @@ func TestMarshal_valueLeftOfKeyAST(t *testing.T) {
 
 	anchor.Value = ast.String(token.New("x\ny", "x\ny", anchor.Value.GetToken().Position))
 
+	nilEntry, ok := goYAMLBody(t, "- 1\n- 2\n").(*ast.SequenceNode)
+	require.True(t, ok)
+
+	nilEntry.Values[0] = nil
+
 	tcs := map[string]struct {
 		input string
 		// Replaces the value of the key a in input.
@@ -6453,6 +6458,36 @@ func TestMarshal_valueLeftOfKeyAST(t *testing.T) {
 			value: goYAMLDocument(t, "|-\n  p\n  q\n"),
 			want:  "{a: \"p\\nq\"}\n",
 		},
+		"document of a mapping in a flow mapping": {
+			input: "{a: 1}\n",
+			value: goYAMLDocument(t, "---\nb: 1\n"),
+			want:  "{a: {b: 1}}\n",
+		},
+		"mapping entry without a mapping in a flow mapping": {
+			input: "{a: 1}\n",
+			value: bareEntry(t, goYAMLBody(t, "b: 1\n")),
+			want:  "{a: {b: 1}}\n",
+		},
+		"tagged mapping entry without a mapping in a flow mapping": {
+			input: "{a: 1}\n",
+			value: bareEntry(t, goYAMLBody(t, "!t\nb: 1\n")),
+			want:  "{a: !t {b: 1}}\n",
+		},
+		"tagged empty nodes in a flow mapping": {
+			input: "{a: 1}\n",
+			value: yamltest.FirstDocument(t, "- !!str\n- !!str &m\n- !t\n- !t &n\n- 1\n").AST(),
+			want:  "{a: [!!str \"\", !!str &m \"\", null, !t &n null, 1]}\n",
+		},
+		"sequence with a nil entry in a flow mapping": {
+			input: "{a: 1}\n",
+			value: nilEntry,
+			want:  "{a: [2]}\n",
+		},
+		"empty node under a reserved tag and an anchor in a flow mapping": {
+			input: "{a: 1}\n",
+			value: yamltest.FirstDocument(t, "- !!map &n\n- 1\n").AST(),
+			want:  "{a: [&n null, 1]}\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -6551,6 +6586,16 @@ func TestMarshal_documentInSequenceAST(t *testing.T) {
 			input: "- |+\n  x\n\n- 2\n",
 			value: goYAMLDocument(t, "---\n\nb: 1\n"),
 			want:  "- |+\n  x\n\n- b: 1\n",
+		},
+		"mapping in a flow sequence": {
+			input: "[1, 2]\n",
+			value: goYAMLDocument(t, "---\nb: 1\nc:\n  - 2\n"),
+			want:  "[1, {b: 1, c: [2]}]\n",
+		},
+		"sequence in a flow sequence": {
+			input: "[1, 2]\n",
+			value: goYAMLDocument(t, "---\n- 3\n- 4\n"),
+			want:  "[1, [3, 4]]\n",
 		},
 		"empty document": {
 			input: "- 1\n- 2\n",
@@ -6969,9 +7014,10 @@ func TestMarshal_explicitBlockKeyWithFlowAST(t *testing.T) {
 	}
 }
 
-// TestMarshal_blockInFlowAST checks an encode of a literal or folded block
-// that a program put in a flow collection. The encode writes the block as a
-// string in double quotes and does not change the node.
+// TestMarshal_blockInFlowAST checks an encode of a node of a block
+// collection that a program put in a flow collection. The encode writes a
+// block scalar as a string in double quotes and a block collection in flow
+// style. It does not change the node.
 func TestMarshal_blockInFlowAST(t *testing.T) {
 	t.Parallel()
 
@@ -7046,6 +7092,101 @@ func TestMarshal_blockInFlowAST(t *testing.T) {
 			input: "? [X]\n: 1\n",
 			block: "x: |-\n  p\n  q\n",
 			want:  "? [\"p\\nq\"]\n: 1\n",
+		},
+		"block mapping": {
+			input: "{a: X}\n",
+			block: "x:\n  b: 1\n",
+			want:  "{a: {b: 1}}\n",
+		},
+		"block sequence": {
+			input: "{a: X}\n",
+			block: "x:\n  - 1\n  - 2\n",
+			want:  "{a: [1, 2]}\n",
+		},
+		"tagged block sequence": {
+			input: "{a: X}\n",
+			block: "x: !t\n  - 1\n  - 2\n",
+			want:  "{a: !t [1, 2]}\n",
+		},
+		"anchored block mapping": {
+			input: "{a: X, b: *n}\n",
+			block: "x: &n\n  b: 1\n",
+			want:  "{a: &n {b: 1}, b: *n}\n",
+		},
+		"block collections in a flow sequence": {
+			input: "[X, 1]\n",
+			block: "x:\n  b: 1\n  c:\n    - 2\n    - d: 3\n      e: 4\n",
+			want:  "[{b: 1, c: [2, {d: 3, e: 4}]}, 1]\n",
+		},
+		"block mapping in nested flow collections of a block mapping": {
+			input: "k:\n  - {a: [X]}\nz: 1\n",
+			block: "x:\n  b: 1\n  c: 2\n",
+			want:  "k:\n  - {a: [{b: 1, c: 2}]}\nz: 1\n",
+		},
+		"block sequence in an explicit key": {
+			input: "? [X]\n: 1\n",
+			block: "x:\n  - 1\n  - 2\n",
+			want:  "? [[1, 2]]\n: 1\n",
+		},
+		"empty collections in a block mapping": {
+			input: "{a: X}\n",
+			block: "x:\n  b: &n {}\n  c: []\n",
+			want:  "{a: {b: &n {}, c: []}}\n",
+		},
+		"flow collection on the line below its key": {
+			input: "{a: X}\n",
+			block: "x:\n  b:\n    [1, 2]\n",
+			want:  "{a: {b: [1, 2]}}\n",
+		},
+		"comments and blank lines in a block mapping": {
+			input: "k:\n  j: {a: X}\n",
+			block: "x:\n  # h\n  b: 1 # l\n\n  # h\n  c: 2\n\n  d: 3\n  # f\n",
+			want:  "k:\n  j: {a: {b: 1, c: 2, d: 3}}\n",
+		},
+		"blank line in a block mapping in an explicit key": {
+			input: "k:\n    ? [X]\n    : 1\n",
+			block: "x:\n  b: 1\n\n  c: 2\n",
+			want:  "k:\n    ? [{b: 1, c: 2}]\n    : 1\n",
+		},
+		"head comment in a block mapping in an explicit key": {
+			input: "k:\n    ? [X]\n    : 1\n",
+			block: "x:\n  b: 1\n  # h\n  c: 2\n",
+			want:  "k:\n    ? [{b: 1, c: 2}]\n    : 1\n",
+		},
+		"flow collection on the line below its key in an explicit key": {
+			input: "k:\n    ? [X]\n    : 1\n",
+			block: "x:\n  b:\n    [1, 2]\n",
+			want:  "k:\n    ? [{b: [1, 2]}]\n    : 1\n",
+		},
+		"explicit key in a block mapping": {
+			input: "{a: X}\n",
+			block: "x:\n  z: 0\n  ? b\n  : 1\n",
+			want:  "{a: {z: 0, ? b: 1}}\n",
+		},
+		"block scalar in a block mapping": {
+			input: "{a: X}\n",
+			block: "x:\n  b: |\n    p\n    q\n  c: 1\n",
+			want:  "{a: {b: \"p\\nq\\n\", c: 1}}\n",
+		},
+		"plain strings with flow indicators": {
+			input: "{a: X}\n",
+			block: "x:\n  b: p, q\n  c[0]: r]\n",
+			want:  "{a: {b: \"p, q\", \"c[0]\": \"r]\"}}\n",
+		},
+		"plain string outside a block collection": {
+			input: "{a: X}\n",
+			block: "x: p, q\n",
+			want:  "{a: \"p, q\"}\n",
+		},
+		"plain key with a colon": {
+			input: "{a: X}\n",
+			block: "x:\n  b:c: 1\n",
+			want:  "{a: {\"b:c\": 1}}\n",
+		},
+		"empty nodes": {
+			input: "{a: X}\n",
+			block: "x:\n  -\n  - b:\n    c: &n\n    d: 1\n  -\n",
+			want:  "{a: [null, {b: null, c: &n null, d: 1}, null]}\n",
 		},
 	}
 
@@ -8275,6 +8416,21 @@ func TestEncoder_Encode_errors(t *testing.T) {
 		},
 		"marshaled flow mapping with empty bool value": {
 			input: map[string]rawYAML{"k": "{x: !!bool }"},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!bool tag",
+		},
+		"flow mapping AST with empty int value": {
+			input: yamltest.FirstDocument(t, "{a: !!int }").AST(),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		"flow sequence AST with empty float entry and anchor": {
+			input: yamltest.FirstDocument(t, "[!!float &a , 1]").AST(),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!float tag",
+		},
+		"flow mapping AST with empty bool key and anchor": {
+			input: yamltest.FirstDocument(t, "{!!bool &a : 1, b: *a}").AST(),
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: empty node under the !!bool tag",
 		},

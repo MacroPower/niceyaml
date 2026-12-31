@@ -734,7 +734,8 @@ func invalidString(node ast.Node) (byte, bool) {
 //     "{a: 1, # h\n  b: 2}". With a comment from [WithYAMLComments] above
 //     the entry, the output holds the key at the column that the parse
 //     reads. Without the comment in the text, that column lies to the right
-//     of the entries before it.
+//     of the entries before it. A block mapping in a flow collection prints
+//     as a flow mapping on one line, so it does not keep these comments.
 //
 // The printer writes some of the other comments where they change what the
 // text holds. In a flow collection, it writes the comment of an item before
@@ -770,11 +771,10 @@ func uncommented[T ast.Node](node T, flow bool) T {
 	case *ast.DocumentNode:
 		n.Body = uncommented(n.Body, flow)
 	case *ast.MappingNode:
-		flow = flow || n.IsFlowStyle
 		entries := n.Values
-		n.Values = uncommentedAll(entries, flow)
+		n.Values = uncommentedAll(entries, flow || n.IsFlowStyle)
 
-		if flow {
+		if n.IsFlowStyle {
 			for i := 1; i < len(entries); i++ {
 				if e := entries[i]; e != nil && e.BaseNode != nil {
 					n.Values[i].Comment = e.Comment
@@ -1642,14 +1642,21 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // key, as in "? A: |". Each literal or folded block that is a key without
 // a "?" prints as a string, as [quoter.keySafe] returns it. Such a block
 // holds the ":" and the value as text. A flow collection cannot hold a
-// block, so each block in one prints as a string in double quotes. Every
-// other block prints in a [blockLines], so it reads back with the line
-// breaks at the end of its value. Each single-quoted string whose value
-// holds a line break prints in double quotes, as [foldsBreaks] describes.
-// The printer writes a plain string whose value holds a line break as a
-// literal block. So each such string in a flow collection prints in double
-// quotes too, and so does each one outside a flow collection that is a key
-// or that [literalSafe] refuses. Each written null under a
+// block, so each block in one prints as a string in double quotes. It
+// cannot hold a block collection either, so each block mapping or block
+// sequence in one prints in flow style. A mapping entry without a mapping
+// prints there as a flow mapping. A block collection can hold nodes that
+// only block style allows. So in a flow collection, each plain string that
+// [plainSafe] refuses prints in double quotes, and each empty node prints
+// as null. An empty node under a tag prints there as [flowEmptyTag]
+// describes. Every other block prints in a [blockLines], so it reads back
+// with the line breaks at the end of its value. Each single-quoted string
+// whose value holds a line break prints in double quotes, as [foldsBreaks]
+// describes. The printer writes a plain string whose value holds a line
+// break as a literal block. So each such string in a flow collection
+// prints in double quotes too, and so does each one outside a flow
+// collection that is a key or that [literalSafe] refuses. Each written
+// null under a
 // "!!str" or "!!binary" tag prints as the string of its text, as
 // [astnode.WrittenNullValue] returns it. A decode reads "!!str ~" as "~",
 // and the printer writes the null as "null". Each entry of a block
@@ -1706,8 +1713,9 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // key, such a comment, a block, such a string, such a null, such a
 // document, or such an entry. It also holds a copy of each entry above a
 // [movedValue] and of each entry that moves to the column of the first
-// entry. It shares every other node with node. The printable function does
-// not change node.
+// entry. The same applies to each node that leads to a block collection in
+// a flow collection. It shares every other node with node. The printable
+// function does not change node.
 func printable(node ast.Node) ast.Node {
 	keep := false
 	p, _ := printableNode(node, &keep, false, false)
@@ -1762,7 +1770,10 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 		// block. A flow collection cannot hold such a block, and not every
 		// string reads back from one. A key without a "?" cannot be a block
 		// either, because the block then holds the ":" and the value too.
-		if !foldsBreaks(n) && (!strings.ContainsAny(n.Value, "\n\r") ||
+		// A block collection can hold a plain string that ends early or reads
+		// as another node in a flow collection, such as "x, y".
+		unsafe := flow && n.Token.Type == token.StringType && !plainSafe(n.Value, key, true)
+		if !unsafe && !foldsBreaks(n) && (!strings.ContainsAny(n.Value, "\n\r") ||
 			!flow && (n.Token.Type == token.DoubleQuoteType || !key && literalSafe(n.Value))) {
 			*keep = n.Token.Type != token.SingleQuoteType && n.Token.Type != token.DoubleQuoteType &&
 				token.LiteralBlockHeader(n.Value) == "|+"
@@ -1777,6 +1788,16 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 		c.Token = &tk
 
 		return &c, true
+
+	case *ast.NullNode:
+		// The printer writes an empty node as nothing, which leaves an empty
+		// entry in a flow sequence. [printableKey] writes the empty node of a
+		// key.
+		if key || !flow || n.Token.Type != token.ImplicitNullType {
+			return node, false
+		}
+
+		return writtenNull(n), true
 
 	case *ast.AliasNode:
 		if _, spaced := n.Value.(*aliasName); !key || n.Value == nil || spaced {
@@ -1794,6 +1815,12 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 			c.Value = value
 
 			return &c, true
+		}
+
+		if flow {
+			if c, ok := flowEmptyTag(n, key); ok {
+				return c, true
+			}
 		}
 
 		value, ok := printableNode(n.Value, keep, key, flow)
@@ -1852,9 +1879,22 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 		return &c, true
 
 	case *ast.MappingValueNode:
-		return printableEntry(n, keep, flow)
+		entry, ok := printableEntry(n, keep, flow)
+		if !flow {
+			return entry, ok
+		}
+
+		// The printer writes an entry without a mapping without braces, and
+		// "{a: b: 1}" does not parse.
+		pos := *n.Key.GetToken().Position
+
+		return ast.Mapping(token.MappingStart("{", &pos), true, entry), true
 
 	case *ast.MappingNode:
+		// A flow collection cannot hold a block collection.
+		restyled := flow && !n.IsFlowStyle
+		flow = flow || n.IsFlowStyle
+
 		var (
 			values []*ast.MappingValueNode
 			// Holds the first entry as it prints, without the comment of n.
@@ -1867,14 +1907,14 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 		}
 
 		for i, mv := range n.Values {
-			entry, ok := printableEntry(mv, keep, flow || n.IsFlowStyle)
+			entry, ok := printableEntry(mv, keep, flow)
 
 			if i == 0 {
 				first = entry
 			}
 
 			// A program can add an entry from another column.
-			if !flow && !n.IsFlowStyle {
+			if !flow {
 				if spaces := blockColumn(first) - blockColumn(entry); spaces != 0 {
 					entry, ok = shiftedEntry(entry, spaces), true
 				}
@@ -1893,7 +1933,7 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 
 		moved := false
 
-		if comment != nil && blockCollection(n) {
+		if comment != nil && !flow && blockCollection(n) {
 			if entry, ok := commentedEntry(first, comment); ok {
 				if values == nil {
 					values = slices.Clone(n.Values)
@@ -1904,11 +1944,13 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 			}
 		}
 
-		if values == nil && !unlinked {
+		if values == nil && !unlinked && !restyled {
 			return node, false
 		}
 
 		c := *n
+		c.IsFlowStyle = flow
+
 		if values != nil {
 			c.Values = values
 		}
@@ -1978,7 +2020,12 @@ func blankLineAbove(mv *ast.MappingValueNode) bool {
 // Keep and flow have the meaning that [printableNode] gives them. It also
 // reports whether it made a copy.
 func printableSequence(n *ast.SequenceNode, keep *bool, flow bool) (*ast.SequenceNode, bool) {
+	// A flow collection cannot hold a block collection.
+	restyled := flow && !n.IsFlowStyle
+	flow = flow || n.IsFlowStyle
+
 	c, copied := *n, false
+	c.IsFlowStyle = flow
 
 	change := func() {
 		if !copied {
@@ -2006,10 +2053,10 @@ func printableSequence(n *ast.SequenceNode, keep *bool, flow bool) (*ast.Sequenc
 		}
 
 		content, unwrapped := documentValue(v)
-		value, ok := printableNode(content, keep, false, flow || n.IsFlowStyle)
+		value, ok := printableNode(content, keep, false, flow)
 		ok = ok || unwrapped
 
-		if !flow && !n.IsFlowStyle {
+		if !flow {
 			if entry, indented := indentEntry(value); indented {
 				value, ok = entry, true
 			}
@@ -2030,11 +2077,19 @@ func printableSequence(n *ast.SequenceNode, keep *bool, flow bool) (*ast.Sequenc
 		}
 	}
 
+	if restyled && slices.Contains(c.Values, nil) {
+		// The printer skips a nil entry of a block sequence, but it panics on
+		// one of a flow sequence.
+		change()
+
+		c.Values = slices.DeleteFunc(c.Values, func(v ast.Node) bool { return v == nil })
+	}
+
 	if unlinked {
 		return recommended(&c, comment)
 	}
 
-	if !copied {
+	if !copied && !restyled {
 		return n, false
 	}
 
@@ -2071,6 +2126,9 @@ func printableEntry(mv *ast.MappingValueNode, keep *bool, flow bool) (*ast.Mappi
 		return nil, false
 	}
 
+	// The printer can write a flow collection on the line below its key when
+	// the entry is not in flow style.
+	restyled := flow && !mv.IsFlowStyle
 	flow = flow || mv.IsFlowStyle
 	afterKeep := *keep
 	key, keyCopied := printableNode(mv.Key, keep, true, flow)
@@ -2158,7 +2216,12 @@ func printableEntry(mv *ast.MappingValueNode, keep *bool, flow bool) (*ast.Mappi
 	comment, commentUnlinked := mv.GetComment(), false
 	if afterKeep {
 		comment, commentUnlinked = unlinkComment(comment)
+	}
 
+	// A blank line above an entry of a block mapping puts the key on a line of
+	// its own. In a flow collection, that line can start at or left of the
+	// column of the block parent.
+	if afterKeep || restyled {
 		if c, ok := unlinkKey(k); ok {
 			k, keyCopied = c, true
 		}
@@ -2169,11 +2232,12 @@ func printableEntry(mv *ast.MappingValueNode, keep *bool, flow bool) (*ast.Mappi
 		foot, footUnlinked = unlinkComment(foot)
 	}
 
-	if !keyCopied && !valueCopied && !commentUnlinked && !footUnlinked {
+	if !keyCopied && !valueCopied && !commentUnlinked && !footUnlinked && !restyled {
 		return mv, false
 	}
 
 	c := *mv
+	c.IsFlowStyle = flow
 	c.Key = k
 	c.Value = value
 	c.FootComment = foot
@@ -2408,13 +2472,7 @@ func printableKey(key ast.MapKeyNode, scalar bool) (ast.MapKeyNode, bool) {
 			return key, false
 		}
 
-		tk := *n.Token
-		tk.Type = token.NullType
-
-		c := *n
-		c.Token = &tk
-
-		return &c, true
+		return writtenNull(n), true
 
 	case *ast.StringNode:
 		if n.Value != "" || n.Token.Type == token.SingleQuoteType || n.Token.Type == token.DoubleQuoteType {
@@ -2431,6 +2489,86 @@ func printableKey(key ast.MapKeyNode, scalar bool) (ast.MapKeyNode, bool) {
 	}
 
 	return key, false
+}
+
+// writtenNull returns a copy of n, an empty node, that prints as null.
+func writtenNull(n *ast.NullNode) *ast.NullNode {
+	tk := *n.Token
+	tk.Type = token.NullType
+
+	c := *n
+	c.Token = &tk
+
+	return &c
+}
+
+// flowEmptyTag returns the node that prints in place of tag in a flow
+// collection, and true, when tag stands on an empty node. The go-yaml parser
+// rejects a tag on an empty node before the end of a flow collection. Key
+// reports whether tag is a key or stands on one.
+//
+// The encode refuses an empty node under a tag in [emptyRefusedTags]. So
+// such a tag prints on the empty node itself, and [emptyScalarFinder] names
+// it in the error. FlowEmptyTag drops the anchors between the two, because
+// the printer writes an anchored key as "{!!int &a: 1}", and YAML 1.2 reads
+// the ":" there as a part of the anchor name. Under any other tag in
+// [scalarTags], the empty node becomes the empty quoted string, as
+// [quoter.Visit] writes it.
+//
+// Under any other tag, the empty node becomes null, and flowEmptyTag drops
+// the tag, as [quoter.emptyTag] and [quoter.anchoredEmptyTag] do. It keeps
+// a tag that go-yaml does not reserve above an anchor on a value, as in
+// "{a: !t &a null}". A decode refuses a reserved tag such as "!!map" there.
+//
+// FlowEmptyTag keeps the anchors on the quoted string and on the null. It
+// returns nil and false for a tag on any other node. It does not change tag.
+func flowEmptyTag(tag *ast.TagNode, key bool) (ast.Node, bool) {
+	null, ok := unanchor(tag.Value).(*ast.NullNode)
+	if !ok || null.Token.Type != token.ImplicitNullType {
+		return nil, false
+	}
+
+	name := yamlscan.CoreTag(tag.Start.Value)
+	c := *tag
+
+	if emptyRefusedTags[name] {
+		c.Value = null
+
+		return &c, true
+	}
+
+	if scalarTags[name] {
+		tk := *null.Token
+		tk.Type, tk.Value, tk.Origin = token.DoubleQuoteType, "", `""`
+
+		c.Value = withContent(tag.Value, ast.String(&tk))
+
+		return &c, true
+	}
+
+	c.Value = withContent(tag.Value, writtenNull(null))
+
+	_, anchored := tag.Value.(*ast.AnchorNode)
+	_, reserved := token.ReservedTagKeywordMap[name]
+
+	if !anchored || key || reserved {
+		return c.Value, true
+	}
+
+	return &c, true
+}
+
+// withContent returns content under copies of the anchors on node.
+func withContent(node, content ast.Node) ast.Node {
+	anchor, ok := node.(*ast.AnchorNode)
+	if !ok {
+		return content
+	}
+
+	c := *anchor
+	c.Value = withContent(anchor.Value, content)
+
+	return &c
 }
 
 // movedKey returns key, a copy that [printableKey] made of the node under
