@@ -16047,6 +16047,39 @@ func TestWithDepthLimit(t *testing.T) {
 			input: stringtest.LinesLF("a: 1", "!t &x : 2"),
 			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(1)},
 		},
+		"an empty key after a dash opens a level": {
+			input: "- : 1\n",
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(1)},
+			want:  "deep.yaml:1:3: document nests more than 1 levels",
+		},
+		"an empty key after a question mark opens a level": {
+			input: "? : 1\n",
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(1)},
+			want:  "deep.yaml:1:3: document nests more than 1 levels",
+		},
+		"an empty key after the colon of an explicit key opens a level": {
+			input: stringtest.LinesLF("? a", ": : 1"),
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(1)},
+			want:  "deep.yaml:2:3: document nests more than 1 levels",
+		},
+		"an empty key after two dashes opens a level": {
+			input: "- - : 1\n",
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(2)},
+			want:  "deep.yaml:1:5: document nests more than 2 levels",
+		},
+		"a sequence in the column of an empty key after a dash opens a level": {
+			input: stringtest.LinesLF("- :", "  - 1"),
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(2)},
+			want:  "deep.yaml:2:3: document nests more than 2 levels",
+		},
+		"keys after an empty key in a sequence entry join its mapping": {
+			input: stringtest.LinesLF("- : 1", "  a: 2", "- : 3"),
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(2)},
+		},
+		"the value of an explicit empty mapping key joins the outer mapping": {
+			input: stringtest.LinesLF("? : 1", ": 2"),
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(2)},
+		},
 		"a key after an anchor in a sequence entry starts the mapping": {
 			input: stringtest.LinesLF("- &x b: 1", "  c: 2"),
 			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(1)},

@@ -108,7 +108,8 @@ func TooDeep(run token.Tokens, limit int) (*token.Token, bool) {
 
 		case token.MappingValueType:
 			if flow == 0 && tk.Position != nil {
-				if prev >= 0 && sameLine(run[prev], tk) {
+				// An empty key without an anchor or a tag starts at its ":".
+				if prev >= 0 && sameLine(run[prev], tk) && !isBlockIndicator(run[prev]) {
 					key := prev
 					if isFlowEnd(run[prev]) && run[open].Position != nil {
 						key = open
@@ -236,6 +237,13 @@ func isFlowKey(run token.Tokens, open int) bool {
 	}
 
 	return false
+}
+
+// isBlockIndicator reports whether tk is the "-", "?", or ":" of a block
+// entry when tk stands outside every flow collection.
+func isBlockIndicator(tk *token.Token) bool {
+	return tk.Type == token.SequenceEntryType || tk.Type == token.MappingKeyType ||
+		tk.Type == token.MappingValueType
 }
 
 // isFlowStart reports whether tk is the "[" or "{" of a flow collection.
