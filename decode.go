@@ -4812,9 +4812,10 @@ func (n *Node) decodeErrors(err error, scope *decodeScope) error {
 //     value, as [Node.unmarshalerProblem] describes.
 //   - A rejection at a token of a reference document, an alias without an
 //     anchor, and a decode too deep bind as [Node.rejection] binds them.
-//   - Any other error binds at the path of its value. An error of the value
-//     that the decode reads, and an error without a path, come back as they
-//     are.
+//   - Any other error binds at its value, which [Node.valueLocation]
+//     locates, also where another entry takes the path of the value. An
+//     error of the value that the decode reads, and an error without a
+//     path, come back as they are.
 func (n *Node) decodeProblem(err error, scope *decodeScope) decodeProblem {
 	var (
 		read  = readPath{path: paths.Current()}
@@ -4855,7 +4856,7 @@ func (n *Node) decodeProblem(err error, scope *decodeScope) decodeProblem {
 	inside := read.cut || !read.path.Equal(paths.Current())
 	if !errors.Is(placed, errPlaced) && pathed && inside &&
 		!contextEnded(placed) && !holdsPanic(placed) {
-		placed = read.rebase(asDecodeError(placed), false)
+		placed = n.valueLocation(steps, scope).rebase(asDecodeError(placed), false)
 	}
 
 	problem := decodeProblem{

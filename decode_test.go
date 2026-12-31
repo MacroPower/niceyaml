@@ -41994,6 +41994,100 @@ func TestDocument_Decode_CollectionKeyWithoutToken(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_WithoutToken_TakenPath(t *testing.T) {
+	t.Parallel()
+
+	// The decoder rejects each value of these struct types without a token.
+	// A decode into a map reads each entry, also one that a later entry of
+	// the key or an entry beside a `<<` merge key replaces. The error binds
+	// at the entry that the decoder read, and not at the entry that takes
+	// the path. A map stops at a merge key with such an error, so the error
+	// of the other entry does not show beside it.
+	type inner struct { //nolint:unused // Only reflect reads the type.
+		X int `yaml:"x"`
+	}
+
+	type embedded struct {
+		*inner `yaml:",inline"` //nolint:unused // Only reflect reads the field.
+	}
+
+	type repeated struct {
+		A int `yaml:"a"`
+		B int `yaml:"a"`
+	}
+
+	const (
+		unexported = "cannot set embedded type as unexported field go.jacobcolvin.com/niceyaml_test.inner"
+		duplicated = "duplicated struct field name a"
+	)
+
+	tcs := map[string]struct {
+		decode     func(context.Context, *niceyaml.Node) error
+		input      string
+		references string
+		want       string
+		duplicates bool
+	}{
+		"repeated key": {
+			decode:     decodeAs[map[string]embedded](),
+			input:      stringtest.LinesLF("i: {x: 1}", "i: {x: 2}"),
+			duplicates: true,
+			want: stringtest.JoinLF(
+				"2 problems",
+				"1:1: $.i: "+unexported,
+				"2:1: $.i: "+unexported,
+			),
+		},
+		"merged mapping": {
+			decode: decodeAs[map[string]embedded](),
+			input:  stringtest.LinesLF("<<: {i: {x: 1}}", "i: {x: 2}"),
+			want:   "1:6: $.<<.i: " + unexported,
+		},
+		"merged mapping that a null overrides": {
+			decode: decodeAs[map[string]embedded](),
+			input:  stringtest.LinesLF("<<: {i: {x: 1}}", "i: null"),
+			want:   "1:6: $.<<.i: " + unexported,
+		},
+		"merged reference anchor that a reference alias overrides": {
+			decode:     decodeAs[map[string]embedded](),
+			references: stringtest.LinesLF("x: &x {i: {x: 1}}", "w: &w {}"),
+			input:      stringtest.LinesLF("<<: *x", "i: *w"),
+			want:       "1:5: $.<<.i: " + unexported,
+		},
+		"value of a collection key in a merged mapping": {
+			decode: decodeAs[map[string]map[[1]int]embedded](),
+			input:  stringtest.LinesLF("<<: {k: {? [1] : {x: 1}}}", "k: {}"),
+			want:   "1:6: $.<<.k: " + unexported,
+		},
+		"two fields of one key": {
+			decode: decodeAs[map[string]repeated](),
+			input:  stringtest.LinesLF("<<: {i: {a: 1}}", "i: {a: 2}"),
+			want:   "1:6: $.<<.i: " + duplicated,
+		},
+		"merged mapping that no entry overrides": {
+			decode: decodeAs[map[string]embedded](),
+			input:  "<<: {i: {x: 1}}\n",
+			want:   "1:6: $.i: " + unexported,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.Document(t, niceyaml.NewSourceFromString(
+				tc.input,
+				niceyaml.WithAllowDuplicateKeys(tc.duplicates),
+				niceyaml.WithReferences(niceyaml.NewSourceFromString(tc.references)),
+			))
+
+			err := tc.decode(t.Context(), doc)
+			require.EqualError(t, err, tc.want)
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+		})
+	}
+}
+
 // locatedReject decodes itself and reports a problem at an `@` path.
 type locatedReject struct{}
 
