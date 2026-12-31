@@ -93,11 +93,8 @@ type CatalogEntry struct {
 	// FileMatch contains the glob patterns for the files that this schema
 	// applies to. An entry that [Store.FindMatch] or [Store.Entries]
 	// returns holds only the patterns that the store kept when it loaded
-	// the catalog. The store drops the patterns for formats that are not
-	// YAML, such as *.toml and *.jsonc. It also drops the patterns that
-	// hold an extglob group, such as "!(config).yml", and the patterns
-	// whose braces expand to too many patterns or take too much work to
-	// expand.
+	// the catalog. The package documentation lists the patterns that the
+	// store drops.
 	FileMatch []string `json:"fileMatch"`
 
 	// The globs field holds FileMatch prepared for matching. The store
@@ -116,18 +113,16 @@ type CatalogEntry struct {
 // and load limit apply only to the catalog, which [WithCatalog] names.
 //
 // The store fetches the catalog on the first lookup and caches it for the
-// configured time to live (TTL). After the cache expires, the next lookup
-// refreshes it. A refresh that fails leaves the previous catalog in use.
-// When a fetch fails before any catalog has loaded, the lookup reports
-// [ErrFetchCatalog]. After a failed fetch, the store waits the retry
-// interval before it loads the catalog again. So an unreachable catalog
-// costs one timeout per interval rather than one per lookup.
+// time to live (TTL) of [WithCacheTTL]. After the cache expires, the next
+// lookup refreshes it. A refresh that fails leaves the previous catalog in
+// use. When a fetch fails before any catalog has loaded, the lookup
+// reports [ErrFetchCatalog]. Until the interval of [WithRetryAfter]
+// passes, later lookups use the same catalog or report the same error, and
+// they do not fetch the catalog again. So an unreachable catalog costs one
+// timeout per interval rather than one per lookup.
 //
-// [Store.Entries] loads the catalog as a lookup does, so a program can
-// call it at startup to fetch the catalog before the first document.
-// [Store.Refresh] fetches the catalog without waiting for the TTL or the
-// retry interval, and it reports the error of each failed fetch. Lookups
-// report that error only before any catalog has loaded.
+// A program can load the catalog at startup with [Store.Entries] and on a
+// schedule with [Store.Refresh].
 //
 // The TTL covers only the catalog. By default the registry keeps each
 // schema that it fetched for an entry, even after a refresh of the
@@ -283,9 +278,8 @@ func WithHTTPClient(client *http.Client) Option {
 // WithCacheTTL is an [Option] that sets the cache time to live (TTL) for
 // the catalog.
 //
-// The default is 1 hour. A TTL of zero or less disables the cache, so each
-// lookup refreshes the catalog. The interval of [WithRetryAfter] still
-// applies after a failed fetch.
+// The default is 1 hour. With a TTL of zero or less, the catalog expires
+// at once. [Store] describes how lookups refresh an expired catalog.
 func WithCacheTTL(ttl time.Duration) Option {
 	return func(c *config) {
 		c.cacheTTL = ttl
@@ -295,14 +289,11 @@ func WithCacheTTL(ttl time.Duration) Option {
 // WithRefreshTimeout is an [Option] that sets the timeout for each catalog
 // fetch, the first one included.
 //
-// A lookup that finds the cache expired fetches the catalog under this
-// timeout. If the fetch fails or times out, the lookup uses the previous
-// catalog when one exists. So when SchemaStore.org is unreachable for a
-// time, lookups return matches from the previous catalog rather than
-// errors. The fetch does not inherit the cancellation or deadline of the
-// call that started it, so this timeout bounds the fetch instead. The
-// registry fetches a matched schema itself, and its client and the context
-// of the lookup bound that fetch.
+// The fetch does not inherit the cancellation or deadline of the call that
+// started it, so this timeout bounds the fetch instead. A fetch that times
+// out counts as a failed fetch, as [Store] describes. The registry fetches
+// a matched schema itself, and its client and the context of the lookup
+// bound that fetch.
 //
 // The default is 10 seconds. A timeout of zero or less keeps the default,
 // because a fetch cannot succeed under an expired deadline.
@@ -315,11 +306,8 @@ func WithRefreshTimeout(timeout time.Duration) Option {
 }
 
 // WithRetryAfter is an [Option] that sets how long the store waits after a
-// failed catalog fetch before it tries again.
-//
-// Until the interval passes, lookups do not load the catalog. They use the
-// previous catalog when one exists, and otherwise report [ErrFetchCatalog]
-// with the last fetch error. The interval does not apply to
+// failed catalog fetch before a lookup fetches the catalog again. [Store]
+// describes what lookups return until then. The interval does not apply to
 // [Store.Refresh], which fetches at once.
 //
 // The default is 1 minute. An interval of zero or less keeps the default,
@@ -337,8 +325,7 @@ func WithRetryAfter(interval time.Duration) Option {
 // with a [schema.File], [schema.FileFS], or [schema.URL]. The read or
 // fetch of a larger catalog fails with a [*schema.FetchError] whose cause
 // matches [niceyaml.ErrLimit]. The store treats that failure like any
-// other failed fetch. It keeps the previous catalog when one has loaded,
-// and otherwise reports [ErrFetchCatalog]. The limit does not cover the
+// other failed fetch, as [Store] describes. The limit does not cover the
 // bytes of a [schema.Ref] from [schema.Embedded] or [schema.Loadable].
 //
 // The limit covers only the catalog. The registry reads each schema that
@@ -362,10 +349,7 @@ func WithLoadLimit(n int) Option {
 // The store matches only the entries for which the filter returns true. It
 // calls the filter each time it loads the catalog, so the filter should
 // avoid expensive or stateful operations. Each entry that the filter
-// receives holds every pattern that the catalog lists for it. A panic or a
-// call to [runtime.Goexit] in the filter repeats in each call that waits
-// for the load. Such a call can be a lookup, [Store.Entries], or
-// [Store.Refresh].
+// receives holds every pattern that the catalog lists for it.
 //
 // Example:
 //
@@ -495,14 +479,12 @@ func (s *Store) FindMatch(ctx context.Context, filePath string) (CatalogEntry, e
 // catalog order. The store keeps only the entries that have an HTTP or
 // HTTPS URL, pass the filter of [WithFilter], and keep at least one
 // pattern. Each entry holds only the patterns that the store matches, as
-// [CatalogEntry] describes for FileMatch.
+// the package documentation describes.
 //
-// Entries loads the catalog as a lookup does. Before any catalog has
-// loaded, it returns [ErrFetchCatalog] when the fetch fails or when ctx
-// ends before the fetch finishes. So a program can call Entries at startup
-// to fetch the catalog before the first lookup, and to report a failed
-// fetch there. After a failed refresh, Entries returns the previous
-// entries.
+// Entries loads the catalog as a lookup does, and it returns
+// [ErrFetchCatalog] in the cases that [Store.FindMatch] describes. So a
+// program can call Entries at startup to fetch the catalog before the
+// first lookup, and to report a failed fetch there.
 //
 // Each returned entry owns its FileMatch patterns, so a write to them does
 // not change the cached catalog. Entries copies the catalog on each call.
@@ -526,21 +508,18 @@ func (s *Store) Entries(ctx context.Context) ([]CatalogEntry, error) {
 // catalog and restarts the TTL.
 //
 // Refresh returns the error of the fetch wrapped in [ErrFetchCatalog],
-// even when the store keeps an earlier catalog in use. Lookups still match
-// against that earlier catalog. So a long-running service can call Refresh
-// on a ticker and log the error to learn that its catalog is stale.
-// Refresh does not wait for the retry interval to pass, so the ticker sets
-// how often the store loads the catalog.
+// even when lookups hide the failure behind an earlier catalog. So a
+// long-running service can call Refresh on a ticker and log the error to
+// learn that its catalog is stale.
 //
 // When ctx ends before the fetch finishes, Refresh returns
 // [ErrFetchCatalog] wrapping the error of ctx, and the fetch keeps
 // running. When ctx has ended before the call, Refresh does not start a
 // fetch.
 //
-// When the fetch panics or calls [runtime.Goexit], such as in the function
-// of [WithFilter], Refresh raises the panic or the Goexit again in its
-// caller. A service that calls Refresh on a goroutine of its own must
-// recover such a panic there to keep running.
+// A panic during the fetch, such as in the function of [WithFilter],
+// reaches the caller of Refresh. A service that calls Refresh on a
+// goroutine of its own must recover such a panic there to keep running.
 func (s *Store) Refresh(ctx context.Context) error {
 	err := ctx.Err()
 	if err == nil {

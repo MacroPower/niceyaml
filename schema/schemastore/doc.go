@@ -61,10 +61,8 @@
 // [go.jacobcolvin.com/niceyaml/schema.AllowURLPrefixes] describes.
 //
 // [New] does not perform I/O. The first lookup fetches the catalog, and
-// later lookups reuse it until the cache time to live (TTL) expires. A
-// refresh that fails keeps the previous catalog in use. When a fetch fails
-// before any catalog has loaded, a lookup reports [ErrFetchCatalog]. The
-// store then waits the retry interval before it loads the catalog again.
+// later lookups reuse it until the cache time to live (TTL) expires.
+// [Store] describes what a lookup returns when a fetch fails.
 //
 // A [Store] reads the catalog from SchemaStore.org by default.
 // [WithCatalog] names another catalog with a
@@ -101,8 +99,7 @@
 // call to [Store.Entries] at startup fetches the catalog before the first
 // document and returns the entries that the store matches against. Calls
 // to [Store.Refresh] on a ticker fetch the catalog whatever its TTL and
-// report each failed fetch. Lookups do not report such a failure when the
-// store holds an earlier catalog:
+// report each failed fetch, even one that lookups hide:
 //
 //	store := schemastore.New()
 //
