@@ -929,6 +929,11 @@ func newDocEncoder(c config) *docEncoder {
 // columns right of the key, and a flow collection on the line of the key.
 // So the root of "b: 1" as the value of a writes as "a:\n  b: 1".
 //
+// A program can add an entry from any column to a block mapping, such as an
+// entry of another document or of a flow mapping. Encode writes each entry
+// of a block mapping at the column of the first entry. So "- a: 1" with
+// the entry of "b: 2" added to its mapping writes as "- a: 1\n  b: 2".
+//
 // The decode applies the alias limit of a decode of niceyaml. The Alias
 // Limit section of the [go.jacobcolvin.com/niceyaml] package documentation
 // describes that limit. A chain of eight anchors fails when each anchor

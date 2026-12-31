@@ -6096,29 +6096,151 @@ func firstValue(t *testing.T, in string) ast.Node {
 	return mapping.Values[0].Value
 }
 
-// TestMarshal_propertiesInSequenceLeftEntry checks that an encode does not
-// cut the key of an entry that a program adds left of the other entries of
-// a tagged mapping in a sequence. The printed text does not parse, so the
-// encode refuses it.
-func TestMarshal_propertiesInSequenceLeftEntry(t *testing.T) {
+// TestMarshal_entryFromAnotherColumnAST checks an encode of a block mapping
+// that holds an entry from another column than its first entry, as after a
+// program appends an entry of another document. The encode writes every
+// entry at the column of the first entry and does not change the node.
+func TestMarshal_entryFromAnotherColumnAST(t *testing.T) {
 	t.Parallel()
 
-	seq, ok := goYAMLBody(t, "- !t\n  a: 1\n").(*ast.SequenceNode)
-	require.True(t, ok)
+	tcs := map[string]struct {
+		// Holds the mapping that takes the added entries as its innermost
+		// mapping.
+		input string
+		// Holds a mapping with the added entries. When it holds the key m,
+		// the entries of the mapping below m are the added entries.
+		added string
+		want  string
+	}{
+		"left of a mapping in a sequence": {
+			input: "- a: 1\n  c: 3\n",
+			added: "bcd: 2\n",
+			want:  "- a: 1\n  c: 3\n  bcd: 2\n",
+		},
+		"left of a single entry in a sequence": {
+			input: "- bcd: 2\n",
+			added: "a: 1\n",
+			want:  "- bcd: 2\n  a: 1\n",
+		},
+		"left of a tagged mapping in a sequence": {
+			input: "- !t\n  a: 1\n",
+			added: "bcd: 2\n",
+			want:  "- !t\n  a: 1\n  bcd: 2\n",
+		},
+		"left of a nested mapping": {
+			input: "k:\n  a: 1\n",
+			added: "b: 2\n",
+			want:  "k:\n  a: 1\n  b: 2\n",
+		},
+		"with a mapping": {
+			input: "k:\n  a: 1\n",
+			added: "b:\n  x: 1\n  y: 2\n",
+			want:  "k:\n  a: 1\n  b:\n    x: 1\n    y: 2\n",
+		},
+		"with a block scalar": {
+			input: "k:\n  a: 1\n",
+			added: "b: |\n  x\n",
+			want:  "k:\n  a: 1\n  b: |\n    x\n",
+		},
+		"with an empty line in a block scalar": {
+			input: "k:\n  a: 1\n",
+			added: "b: |+\n  x\n\n    y\n\n",
+			want:  "k:\n  a: 1\n  b: |+\n    x\n    \n      y\n\n",
+		},
+		"right of a nested mapping without a value": {
+			input: "k:\n  a:\n",
+			added: "m:\n    b: 2\n",
+			want:  "k:\n  a:\n  b: 2\n",
+		},
+		"right of a mapping": {
+			input: "a: 1\n",
+			added: "m:\n    b: 2\n",
+			want:  "a: 1\nb: 2\n",
+		},
+		"right of a mapping with a mapping": {
+			input: "a: 1\n",
+			added: "m:\n    b:\n      x: 1\n",
+			want:  "a: 1\nb:\n  x: 1\n",
+		},
+		"right of a mapping with an empty line in a block scalar": {
+			input: "a: 1\n",
+			added: "m:\n    b: |\n      x\n\n        y\n",
+			want:  "a: 1\nb: |\n  x\n  \n    y\n",
+		},
+		"with an explicit mapping key": {
+			input: "k:\n  a: 1\n",
+			added: "? x: 1\n  y: 2\n: 2\n",
+			want:  "k:\n  a: 1\n  ? \n    x: 1\n    y: 2\n  : 2\n",
+		},
+		"right of a mapping with an explicit mapping key": {
+			input: "a: 1\n",
+			added: "m:\n    ? x: 1\n      y: 2\n    : 2\n",
+			want:  "a: 1\n? \n  x: 1\n  y: 2\n: 2\n",
+		},
+		"with a flow mapping below its key": {
+			input: "k:\n  a: 1\n",
+			added: "bcd:\n  {x: 1}\n",
+			want:  "k:\n  a: 1\n  bcd: {x: 1}\n",
+		},
+		"with a flow mapping of two lines": {
+			input: "- - a: 1\n  - 2\n",
+			added: "bcd: {x: 1, # h\n  y: 2}\n",
+			want:  "- - a: 1\n    bcd: {x: 1, y: 2}\n  - 2\n",
+		},
+		"with a flow mapping of two lines as an explicit key": {
+			input: "- - a: 1\n  - 2\n",
+			added: "? {x: 1, # h\n  y: 2}\n: 2\n",
+			want:  "- - a: 1\n    ? {x: 1, y: 2}\n    : 2\n  - 2\n",
+		},
+		"of a flow mapping": {
+			input: "k:\n  a: 1\n",
+			added: "{b: 1, bcd: 2}\n",
+			want:  "k:\n  a: 1\n  b: 1\n  bcd: 2\n",
+		},
+		"of a flow mapping of two lines": {
+			input: "- a: 1\n",
+			added: "{ b: 1,\nbcd: 2 }\n",
+			want:  "- a: 1\n  b: 1\n  bcd: 2\n",
+		},
+		"with comments": {
+			input: "- a: 1\n",
+			added: "# h\nb: # c\n  - 1 # d\n# f\n",
+			want:  "- a: 1\n  b:\n    - 1\n",
+		},
+	}
 
-	tag, ok := seq.Values[0].(*ast.TagNode)
-	require.True(t, ok)
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	mapping, ok := tag.Value.(*ast.MappingNode)
-	require.True(t, ok)
+			root := yamltest.FirstDocument(t, tc.input).AST()
 
-	added, ok := goYAMLBody(t, "bcd: 2\n").(*ast.MappingNode)
-	require.True(t, ok)
+			var mapping *ast.MappingNode
 
-	mapping.Values = append(mapping.Values, added.Values...)
+			astnode.Inspect(root, func(n ast.Node) bool {
+				if m, ok := n.(*ast.MappingNode); ok {
+					mapping = m
+				}
 
-	_, err := encoder.Marshal(t.Context(), seq)
-	require.ErrorIs(t, err, encoder.ErrEncode)
+				return true
+			})
+			require.NotNil(t, mapping)
+
+			added, ok := yamltest.FirstDocument(t, tc.added).AST().(*ast.MappingNode)
+			require.True(t, ok)
+
+			if added.Values[0].Key.String() == "m" {
+				added, ok = added.Values[0].Value.(*ast.MappingNode)
+				require.True(t, ok)
+			}
+
+			mapping.Values = append(mapping.Values, added.Values...)
+			before := root.String()
+
+			assert.Equal(t, tc.want, mustEncode(t, root))
+			assert.Equal(t, before, root.String())
+		})
+	}
 }
 
 func TestMarshal_aliasKeyAST(t *testing.T) {

@@ -1110,10 +1110,10 @@ func (n keyLine) String() string {
 //
 // The printer removes the characters without a check of what they hold. A
 // later line can sit left of an earlier one, as in a flow mapping with
-// comments or in a collection that a program added an entry to. So an
-// indentedEntry measures every line, and the printer removes only spaces.
-// A line that holds only spaces does not count, because the printer empties
-// a line that is not longer than the spaces that it removes.
+// comments. So an indentedEntry measures every line, and the printer
+// removes only spaces. A line that holds only spaces does not count,
+// because the printer empties a line that is not longer than the spaces
+// that it removes.
 //
 // The printer writes an [*ast.MappingValueNode] that stands without a
 // mapping on the line of the tag or the anchor, as in "!t a:". The lines
@@ -1169,8 +1169,9 @@ func indentEntry(value ast.Node) (ast.Node, bool) {
 }
 
 // movedValue is the value of a block mapping entry, or the block scalar
-// after the "?" of an explicit key, that prints with more spaces before
-// each line below the first. A block collection prints with a line break
+// after the "?" of an explicit key, that prints with spaces added before
+// each line below the first. A negative number of spaces removes them, as
+// [shiftLines] describes. A block collection prints with a line break
 // before it, so its first entry moves too. A movedValue is a scalar node,
 // because the go-yaml printer writes the text of a scalar right after the
 // ":" or the "?". It keeps the token of the value.
@@ -1178,7 +1179,7 @@ type movedValue struct {
 	*ast.StringNode
 
 	value ast.Node
-	// Holds the number of spaces to add.
+	// Holds the number of spaces to add. A negative number removes spaces.
 	spaces int
 }
 
@@ -1189,7 +1190,20 @@ func (n movedValue) String() string {
 		text = "\n" + text
 	}
 
-	return strings.ReplaceAll(text, "\n", "\n"+strings.Repeat(" ", n.spaces))
+	return shiftLines(text, n.spaces)
+}
+
+// shiftLines returns text with spaces added before each line below the
+// first. A negative count removes that many spaces from each of those
+// lines. It never removes a character other than a space.
+func shiftLines(text string, spaces int) string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines[1:] {
+		content := strings.TrimLeft(line, " ")
+		lines[i+1] = strings.Repeat(" ", max(len(line)-len(content)+spaces, 0)) + content
+	}
+
+	return strings.Join(lines, "\n")
 }
 
 // rightOfKey returns value in a [movedValue] and true when value sits too
@@ -1240,6 +1254,46 @@ func rightOfKey(key, value ast.Node) (ast.Node, bool) {
 	}
 
 	return movedValue{StringNode: ast.String(value.GetToken()), value: value, spaces: column + 2 - indent}, true
+}
+
+// shiftedKey is the key of a block mapping entry that [shiftedEntry]
+// returns. It keeps the comment of the key.
+type shiftedKey struct {
+	ast.MapKeyNode
+
+	// Holds a copy of the token of the key at the new column.
+	tk *token.Token
+	// Holds the number of spaces to add before each line below the first. A
+	// negative number removes spaces.
+	spaces int
+}
+
+// GetToken implements [ast.Node].
+func (n shiftedKey) GetToken() *token.Token {
+	return n.tk
+}
+
+// String implements [ast.Node].
+func (n shiftedKey) String() string {
+	return shiftLines(n.MapKeyNode.String(), n.spaces)
+}
+
+// shiftedEntry returns a copy of mv, an entry of a block mapping, that
+// prints with spaces added before each of its lines. A negative count
+// removes spaces. The key, the value, and the comments of mv keep their
+// places relative to each other. A flow collection that starts on the line
+// below the key prints on the line of the key instead.
+func shiftedEntry(mv *ast.MappingValueNode, spaces int) *ast.MappingValueNode {
+	tk := *mv.Key.GetToken()
+	pos := *tk.Position
+	pos.Column += spaces
+	tk.Position = &pos
+
+	c := *mv
+	c.Key = shiftedKey{MapKeyNode: mv.Key, tk: &tk, spaces: spaces}
+	c.Value = movedValue{StringNode: ast.String(mv.Value.GetToken()), value: mv.Value, spaces: spaces}
+
+	return &c
 }
 
 // leftmost returns the smallest count of spaces before a line with content
@@ -1358,6 +1412,11 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // sit two columns right of the "?". A document as the value of a key
 // prints as its body, without the "---" and "..." markers.
 //
+// A program can also add an entry from any column to a block mapping, such
+// as an entry of another document. Every entry of a block mapping prints at
+// the column of its first entry. Each line of an entry from another column
+// moves by the same distance as its key, as [shiftedEntry] describes.
+//
 // Outside a flow collection, a key above a block collection can hold a
 // comment from [WithYAMLComments]. The printer writes that comment after
 // the ":" of the key. It does not double the quotes in a single-quoted key
@@ -1383,8 +1442,9 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 //
 // The copy holds a copy of each node that leads to such an alias, such a
 // key, such a comment, a block, such a string, such a null, or such an
-// entry. It does so for each entry above a [movedValue] too. It shares
-// every other node with node. The printable function does not change node.
+// entry. It also holds a copy of each entry above a [movedValue] and of
+// each entry that moves to the column of the first entry. It shares every
+// other node with node. The printable function does not change node.
 func printable(node ast.Node) ast.Node {
 	keep := false
 	p, _ := printableNode(node, &keep, false, false)
@@ -1531,7 +1591,11 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 		return printableEntry(n, keep, flow)
 
 	case *ast.MappingNode:
-		var values []*ast.MappingValueNode
+		var (
+			values []*ast.MappingValueNode
+			// Holds the first entry as it prints, without the comment of n.
+			first *ast.MappingValueNode
+		)
 
 		comment, unlinked := n.GetComment(), false
 		if *keep {
@@ -1540,6 +1604,18 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 
 		for i, mv := range n.Values {
 			entry, ok := printableEntry(mv, keep, flow || n.IsFlowStyle)
+
+			if i == 0 {
+				first = entry
+			}
+
+			// A program can add an entry from another column.
+			if !flow && !n.IsFlowStyle {
+				if spaces := blockColumn(first) - blockColumn(entry); spaces != 0 {
+					entry, ok = shiftedEntry(entry, spaces), true
+				}
+			}
+
 			if !ok {
 				continue
 			}
@@ -1554,11 +1630,6 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 		moved := false
 
 		if comment != nil && blockCollection(n) {
-			first := n.Values[0]
-			if values != nil {
-				first = values[0]
-			}
-
 			if entry, ok := commentedEntry(first, comment); ok {
 				if values == nil {
 					values = slices.Clone(n.Values)
