@@ -30,8 +30,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
 
-// mustEncode returns what an encoder created with opts writes for input.
-// The test fails when the encoder returns an error.
+// mustEncode returns what an encoder that takes opts writes for input. The
+// test fails when the encoder returns an error.
 func mustEncode(t *testing.T, input any, opts ...encoder.Option) string {
 	t.Helper()
 
@@ -73,7 +73,7 @@ func (s taggedString) MarshalYAML() ([]byte, error) {
 	return []byte("!!str " + string(s)), nil
 }
 
-// rawYAML is a string whose marshaler returns it as YAML as is.
+// rawYAML is a string whose marshaler returns it unchanged as YAML.
 type rawYAML string
 
 func (r rawYAML) MarshalYAML() ([]byte, error) {
@@ -1166,8 +1166,8 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]any{"k": map[string]any{"[a]": "c"}},
 			want:    stringtest.LinesLF("k:", "  ? [a]", "  : c"),
 		},
-		// A block mapping whose first key is an explicit key goes on the
-		// line below the "?", as a compact mapping key does.
+		// The encoder writes a block mapping whose first key is an explicit
+		// key on the line below the "?", as it writes a compact mapping key.
 		"marshaled explicit key mapping as explicit key": {
 			input:   map[string]rawYAML{"k": "? ? a\n: b\n"},
 			decoded: map[string]any{"k": map[string]any{"map[a:<nil>]": "b"}},
@@ -1198,17 +1198,17 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]any{"k": map[string]any{"map[[a]:b]": "c"}},
 			want:    stringtest.LinesLF("k:", "  ? &x {? [a]: b}", "  : c"),
 		},
-		// The node of the key is a compact mapping whose first key is a
-		// flow sequence. The inner key keeps its "?", so the mapping goes
-		// on the line below the outer "?".
+		// The node of the key is a compact mapping whose first key is a flow
+		// sequence. The inner key keeps its "?", so the encoder writes the
+		// mapping on the line below the outer "?".
 		"marshaled compact mapping with flow sequence key as explicit key": {
 			input:   map[string]rawYAML{"k": "? [a]: b\n: c\n"},
 			decoded: map[string]any{"k": map[string]any{"map[[a]:b]": "c"}},
 			want:    stringtest.LinesLF("k:", "  ? ", "    ? [a]", "    : b", "  : c"),
 		},
 		// The node of the key is a block mapping whose first key is an
-		// explicit key. The node of that inner key is a compact mapping
-		// whose first key is a flow sequence. Each mapping goes on the
+		// explicit key. The node of that inner key is a compact mapping whose
+		// first key is a flow sequence. The encoder writes each mapping on the
 		// line below its "?".
 		"marshaled flow sequence key of compact mapping in nested explicit key": {
 			input:   map[string]rawYAML{"k": "? ? [a]: b\n: c\n"},
@@ -1493,7 +1493,7 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			want:    stringtest.LinesLF("k:", "- a: b"),
 		},
 		// A Source refuses a node at the column of its key, so go-yaml's
-		// parser builds the next three trees.
+		// parser builds each tree with a flow or empty sequence there.
 		"go-yaml AST with flow sequence at the key indent below a comment after the colon as a map value": {
 			input:   map[string]any{"k": goYAMLBody(t, "a: # d\n[1]\n")},
 			decoded: map[string]any{"k": map[string]any{"a": []any{uint64(1)}}},
@@ -2637,7 +2637,7 @@ func TestEncoder_Encode_documents(t *testing.T) {
 	}
 }
 
-// emptyMarshaler marshals to no YAML.
+// emptyMarshaler marshals to empty text.
 type emptyMarshaler struct{}
 
 func (emptyMarshaler) MarshalYAML() ([]byte, error) {
@@ -2903,8 +2903,8 @@ func TestMarshal(t *testing.T) {
 			want:  "{}\n",
 		},
 		"struct key without a marshaler": {
-			// The struct has no exported field, so the key encodes as an
-			// empty mapping, which Encode writes as an explicit key.
+			// The struct does not have an exported field, so the key encodes as
+			// an empty mapping, which Encode writes as an explicit key.
 			input: map[struct{ a int }]int{{1}: 1},
 			want:  "? {}\n: 1\n",
 		},
@@ -2958,9 +2958,9 @@ func TestMarshal(t *testing.T) {
 			input: struct{}{},
 			want:  "{}\n",
 		},
-		// Go-yaml's printer writes a block collection on the line after
-		// its anchor, and an empty one at the column of its key there, as
-		// in "a: &a\n[]".
+		// Go-yaml's printer writes a block collection on the line after its
+		// anchor. It writes an empty one at the column of its key there, as in
+		// "a: &a\n[]".
 		"empty sequence with an anchor": {
 			input: struct {
 				A []string `yaml:"a,anchor"`
@@ -3242,7 +3242,7 @@ func TestMarshal(t *testing.T) {
 			want:  "{x: [{? a b: c}]}\n",
 		},
 		"marshaled YAML with a colon before the end of a flow sequence": {
-			// The colon ends the key a, where go-yaml reads the key "a:".
+			// The colon ends the key a, but go-yaml reads the key "a:".
 			input: rawYAML("[? a:]"),
 			want:  "[{? a: null}]\n",
 		},
@@ -3995,8 +3995,8 @@ type mergeKeyDoc[C any] struct {
 }
 
 // TestMarshal_inlineMergeKeyName checks that the encode fails when one mapping
-// holds the string key "<<" and the merge key of an inline field, because a
-// decode reads the two as one key.
+// holds the string key "<<" and the merge key of an inline field. A decode
+// reads the two as one key.
 func TestMarshal_inlineMergeKeyName(t *testing.T) {
 	t.Parallel()
 
@@ -4194,9 +4194,9 @@ func TestMarshal_inlineNilAliasField(t *testing.T) {
 	assert.Equal(t, value, decoded)
 }
 
-// TestMarshal_inlineSetAliasField checks that a decode does not give a field
-// with the inline and alias options the key of the struct that holds it, when an
-// inline field holds an anchored pointer to that struct.
+// TestMarshal_inlineSetAliasField checks a struct with a field that has the
+// inline and alias options, when an inline field holds an anchored pointer to
+// that struct. A decode does not give the inner field a key of the struct.
 func TestMarshal_inlineSetAliasField(t *testing.T) {
 	t.Parallel()
 
@@ -4242,8 +4242,8 @@ func TestMarshal_inlineSetAliasField(t *testing.T) {
 }
 
 // TestMarshal_inlineRepeatedKey checks that a decode reads one entry into two
-// inline fields that hold it, and that the encode fails when the values of the
-// key differ.
+// inline fields that hold it. It also checks that the encode fails when the
+// values of the key differ.
 func TestMarshal_inlineRepeatedKey(t *testing.T) {
 	t.Parallel()
 
@@ -4788,9 +4788,9 @@ func roundTripAs[T any](t *testing.T, text string, opts ...encoder.Option) strin
 	return string(got)
 }
 
-// TestMarshal_columnsAST checks that an [ast.Node] field encodes at the
-// column where the encoder starts a collection of its own, so the text does
-// not change with each decode and encode.
+// TestMarshal_columnsAST checks that an [ast.Node] field encodes at the column
+// where the encoder starts a collection of its own. So the text does not
+// change with each decode and encode.
 func TestMarshal_columnsAST(t *testing.T) {
 	t.Parallel()
 
@@ -5018,8 +5018,9 @@ func TestMarshal_propertiesInSequenceAST(t *testing.T) {
 }
 
 // TestMarshal_blockInSequenceAST checks that a sequence entry of an
-// [ast.Node] field with more than one line keeps its value through each
-// decode and encode, and that its lines sit two columns right of the "-".
+// [ast.Node] field with more than one line keeps its value through each decode
+// and encode. It also checks that the lines of the entry sit two columns right
+// of the "-".
 func TestMarshal_blockInSequenceAST(t *testing.T) {
 	t.Parallel()
 
@@ -7695,7 +7696,7 @@ func TestMarshal_emptiedCollectionAST(t *testing.T) {
 	tcs := map[string]struct {
 		// Holds the key a, whose value loses its entries.
 		input string
-		// Replaces the entries of a sequence. A mapping keeps none.
+		// Replaces the entries of a sequence. A mapping does not keep any.
 		entries []ast.Node
 		want    string
 	}{
@@ -10205,8 +10206,8 @@ func TestMarshal_registeredMarshaler(t *testing.T) {
 // TestMarshal_emptyProperties checks that a marshaler's YAML can end a
 // value in node properties without content, before the next entry or item
 // of the output. The properties hold a null, as a decode of the YAML alone
-// reads them, and the next entry stays outside them. Go-yaml's parser
-// reads the next entry as the content of the properties.
+// reads them, and they do not hold the next entry. Go-yaml's parser reads the
+// next entry as the content of the properties.
 func TestMarshal_emptyProperties(t *testing.T) {
 	t.Parallel()
 
@@ -10320,7 +10321,7 @@ func requireOnly(t *testing.T, err error, errs ...error) {
 	}
 }
 
-// TestEncoder_Encode_errors checks that Encode writes nothing and Marshal
+// TestEncoder_Encode_errors checks that Encode does not write and Marshal
 // returns nil bytes for a value or an option that does not encode. The
 // error matches its sentinels and keeps the cause in its chain.
 func TestEncoder_Encode_errors(t *testing.T) {
@@ -10391,8 +10392,7 @@ func TestEncoder_Encode_errors(t *testing.T) {
 		// Holds the sentinels of the encoder package that the error
 		// matches.
 		errs []error
-		// Holds the error of go-yaml or of the marshaler that stays in the
-		// chain.
+		// Holds the error of go-yaml or of the marshaler that the error wraps.
 		wraps error
 	}{
 		"value that encodes to no node": {
@@ -11436,7 +11436,7 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:     []error{encoder.ErrComment},
 			msg:      `comment does not apply: "$.nope": text " x\n y" holds a line break`,
 		},
-		// A comment has no escape, so YAML cannot hold a text with a
+		// A comment does not have an escape, so YAML cannot hold a text with a
 		// character outside the printable set of YAML 1.2. The comment map
 		// alone decides the error.
 		"line comment with a control character": {
@@ -12046,8 +12046,7 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			wraps: niceyaml.ErrExcessiveAliasing,
 			msg:   "value does not encode: aliases expand the document past the alias limit",
 		},
-		// The checks below each fall to the decode of the output, which
-		// reads the text of the whole document.
+		// Only the decode of the output refuses the character.
 		"marshaler's YAML whose anchor holds a control character": {
 			// Go-yaml's encoder writes the anchor of a marshaler as it is.
 			input: map[string]any{"k": rawYAML("&a\x01 v")},
@@ -12055,8 +12054,8 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			msg:   "value does not encode: found character U+0001 that YAML does not allow",
 		},
 		"alias with a reference document that does not parse": {
-			// A decode with the reference documents fails, so the error
-			// keeps the place in the reference document.
+			// Only the decode of the output refuses the reference document,
+			// and the error keeps the place in that document.
 			input: map[string]any{"k": rawYAML("*x")},
 			opts: []encoder.Option{encoder.WithReferences(
 				niceyaml.NewSourceFromString("x: &x 1\n"),
@@ -12396,8 +12395,8 @@ func (panicWriter) Write([]byte) (int, error) {
 // TestEncoder_Encode_panics checks that a panic fails the encode with an
 // error that holds a [niceyaml.PanicError]. The panic comes from a
 // marshaler of the value, from the encode of the value of a function of
-// [encoder.CustomMarshaler], or from go-yaml's encoder. The encoder writes
-// nothing, and its next document is its first.
+// [encoder.CustomMarshaler], or from go-yaml's encoder. The encoder does not
+// write, and its next document is its first.
 func TestEncoder_Encode_panics(t *testing.T) {
 	t.Parallel()
 
@@ -12510,8 +12509,7 @@ func TestEncoder_Encode_panics(t *testing.T) {
 			panicked: chanError,
 			errs:     []error{encoder.ErrEncode},
 		},
-		// The error matches none of the decode and syntax sentinels of
-		// niceyaml.
+		// The error does not match a decode or syntax sentinel of niceyaml.
 		"MarshalYAML method that panics with a decode error": {
 			input:    decodePanicYAML{},
 			want:     "encoder panicked: read: value does not decode",
@@ -13713,9 +13711,9 @@ func TestWithYAMLComments(t *testing.T) {
 				"# foot b",
 			),
 		},
-		// The encoder refuses a byte that is not UTF-8 and a line break
-		// ("\n" or "\r") in a text, so U+0085, a tab, and a byte order
-		// mark reach the output.
+		// The encoder refuses a byte that is not UTF-8 and a line break ("\n"
+		// or "\r") in a text. But U+0085, a tab, and a byte order mark reach
+		// the output.
 		"comments with UTF-8 characters": {
 			input: map[string]string{"k": "v"},
 			comments: yaml.CommentMap{
@@ -13821,8 +13819,8 @@ func TestWithYAMLComments(t *testing.T) {
 			comments: yaml.CommentMap{"$.b": {yaml.HeadComment(" h")}},
 			want:     stringtest.LinesLF("a:", "  <<: !!str &k {x: 1}", "# h", "b: 2"),
 		},
-		// The encoder drops the comment line of the marshaler's YAML, and
-		// the head comment of the map goes on the second entry.
+		// The encoder drops the comment line of the marshaler's YAML, and it
+		// writes the head comment of the map above the second entry.
 		"head comment after a marshaled anchored flow mapping under a string tag on a merge key before a sequence entry": {
 			input:    rawYAML(stringtest.LinesLF("- <<: !!str &k {x: 1}", "# c", "- 2")),
 			comments: yaml.CommentMap{"$[1]": {yaml.HeadComment(" h")}},
@@ -14835,7 +14833,7 @@ func TestWithYAMLComments(t *testing.T) {
 			comments: yaml.CommentMap{"$": {yaml.HeadComment(" x"), yaml.HeadComment(" y")}},
 			want:     stringtest.LinesLF("# x", "# y", "v"),
 		},
-		// The foot comment of each item goes below the sequence.
+		// The encoder writes the foot comment of each item below the sequence.
 		"foot comments on two sequence items": {
 			input: []any{"a", "b"},
 			comments: yaml.CommentMap{
@@ -14857,8 +14855,8 @@ func TestWithYAMLComments(t *testing.T) {
 				"# ten", "# nine",
 			),
 		},
-		// "$.items" and "$.items[*]" select one sequence, whose line
-		// comment goes on its key.
+		// "$.items" and "$.items[*]" select one sequence, and the encoder
+		// writes the line comment of the sequence on its key.
 		"line comments on a sequence and every item of it": {
 			input: map[string]any{"items": []any{1}},
 			comments: yaml.CommentMap{

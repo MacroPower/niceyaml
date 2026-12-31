@@ -66,15 +66,19 @@ type positionedComment struct {
 // position.
 type commentSetter func(tree *commentTree, target ast.Node, comment *ast.CommentGroupNode) error
 
-// parseComments parses each key of cm as a YAML path and returns the
-// entries of cm in the order of their keys. It leaves out a nil comment,
-// which has no text to place. It returns an error that matches
-// [ErrComment] for a key that is not a path and for a comment with a
-// position that go-yaml does not define. It also returns one for a comment
-// text that holds a byte that is not UTF-8 and for a text that holds a
-// line break ("\n", "\r", or "\r\n"). It returns one for a text that holds
-// a character that YAML does not allow in a text, such as U+0001. The
-// comment map alone decides these errors, so they do not depend on the
+// parseComments parses each key of cm as a YAML path and returns the entries
+// of cm in the order of their keys. It leaves out a nil comment, which does
+// not have a text to place. It returns an error that matches [ErrComment] when
+// cm holds any of these:
+//
+//   - A key that is not a path.
+//   - A comment with a position that go-yaml does not define.
+//   - A comment text that holds a byte that is not UTF-8.
+//   - A comment text that holds a line break ("\n", "\r", or "\r\n").
+//   - A comment text that holds a character that YAML does not allow in a
+//     text, such as U+0001.
+//
+// The comment map alone decides these errors, so they do not depend on the
 // document that gets the comments. A text with such a byte, line break, or
 // character fails even under a path that the encoder skips, such as a path
 // that does not select a node.
@@ -118,8 +122,8 @@ func parseComments(cm yaml.CommentMap) ([]pathComments, error) {
 					return nil, commentError(key, fmt.Errorf("text %q holds a line break", text))
 				}
 
-				// A comment has no escape, so no form of the text can hold
-				// a character that YAML does not allow.
+				// A comment does not have an escape, so no form of the text can
+				// hold a character that YAML does not allow.
 				r, found := firstUnprintable(text)
 				if found {
 					return nil, commentError(
@@ -481,56 +485,66 @@ func commentError(key string, err error) error {
 	return fmt.Errorf("%w: %q: %w", ErrComment, key, err)
 }
 
-// setComments puts the comments of each entry on the node its path selects
-// in the tree under root. An alias key without an anchor in the tree takes
-// its name from refs, the reference documents of the encode. SetComments
-// skips an entry whose path does not select a node, as
-// [commentTree.selectNode] reports it. The head comment of the root goes
-// above the root, so setComments returns it and does not put it on a node.
-// Comments of the map that reach one slot join there, as
-// [commentTree.join] describes. It places most other comments where the
-// go-yaml encoder places them for a [yaml.WithComment] map. Go-yaml puts
-// the line comment of a flow or empty sequence under a mapping key on the
-// key, before the sequence. It fails on the line comment of a sequence at
-// the root or as an item of a block sequence. Here each of these sequences
-// holds its comment. The printer writes the comment of a block sequence
-// above its first item and that of a flow or empty sequence after the "]".
-// Go-yaml writes a line comment inside a flow collection, and a foot
-// comment inside a flow mapping, before the closing bracket or brace. It
-// drops the foot comment of an item of a flow sequence and of a flow or
-// empty root sequence. Here each of these comments fails. Go-yaml drops
-// the head comment of an item of a flow sequence. Here the head comment of
-// the first item of a flow root sequence goes above the sequence, and that
-// of any other item fails. Go-yaml writes the head comment of the first
-// pair of a flow mapping right after the "{". Here that comment goes above
-// a flow root mapping and fails in any other flow mapping. Go-yaml puts
-// the line comment of a node with a tag or an anchor on the tag or the
-// anchor. The printer does not write it there. Here the scalar or flow
-// collection under the tag or the anchor holds it, as [setLineComment]
-// describes. Go-yaml puts the line comment of an alias on the alias, and
-// the printer does not write it there. Here the name of the alias holds
-// it. Go-yaml drops a foot comment at "$" of a root mapping. Here the last
-// entry of a block mapping holds it, and the comment fails on a flow or
-// empty mapping. Go-yaml writes the head comment at "$" of a flow or empty
-// root mapping after the closing brace. It drops that comment of a flow
-// root sequence and panics on that of an empty root sequence. A head
-// comment at "$" of a root mapping and the line comment there replace each
-// other, and so do the head comments at "$" and "$[0]" of a block root
-// sequence. Here each of these head comments goes above the collection.
-// Go-yaml fails on a head comment at "$" of a root scalar or of a root
-// under a tag or an anchor. Here that comment goes above the root. Each of
-// these returns an error that matches [ErrComment] and wraps the error of
-// go-yaml:
+// setComments puts the comments of each entry on the node its path selects in
+// the tree under root. An alias key without an anchor in the tree takes its
+// name from refs, the reference documents of the encode. SetComments skips an
+// entry whose path does not select a node, as [commentTree.selectNode] reports
+// it. The encoder writes the head comment of the root above the text, so
+// setComments returns that comment and does not put it on a node. Comments of
+// the map that reach one slot join there, as [commentTree.join] describes.
 //
-//   - A comment that its node cannot hold, such as a line comment or a
-//     foot comment inside a flow collection.
-//   - A path that names a group of nodes, which has a recursive step or a
-//     step after "[*]".
+// SetComments places most other comments where the go-yaml encoder places them
+// for a [yaml.WithComment] map. It treats these comments differently:
+//
+//   - The line comment of a flow or empty sequence under a mapping key.
+//     Go-yaml puts it on the key, before the sequence. Here the sequence holds
+//     it, and the printer writes it after the "]".
+//   - The line comment of a sequence at the root or as an item of a block
+//     sequence. Go-yaml fails on it. Here the sequence holds it. The printer
+//     writes the comment of a block sequence above its first item and that of
+//     a flow or empty sequence after the "]".
+//   - A line comment inside a flow collection, and a foot comment inside a
+//     flow mapping. Go-yaml writes it before the closing bracket or brace.
+//     Here it fails.
+//   - The foot comment of an item of a flow sequence, and of a flow or empty
+//     root sequence. Go-yaml drops it. Here it fails.
+//   - The head comment of an item of a flow sequence. Go-yaml drops it. Here
+//     the encoder writes the head comment of the first item of a flow root
+//     sequence above the sequence. That of any other item fails.
+//   - The head comment of the first pair of a flow mapping. Go-yaml writes it
+//     right after the "{". Here the encoder writes it above a flow root
+//     mapping, and it fails in any other flow mapping.
+//   - The line comment of a node with a tag or an anchor. Go-yaml puts it on
+//     the tag or the anchor, and the printer does not write it there. Here the
+//     scalar or flow collection under the tag or the anchor holds it, as
+//     [setLineComment] describes.
+//   - The line comment of an alias. Go-yaml puts it on the alias, and the
+//     printer does not write it there. Here the name of the alias holds it.
+//   - A foot comment at "$" of a root mapping. Go-yaml drops it. Here the last
+//     entry of a block mapping holds it, and it fails on a flow or empty
+//     mapping.
+//   - A head comment at "$". Go-yaml writes that of a flow or empty root
+//     mapping after the closing brace. It drops that of a flow root sequence
+//     and panics on that of an empty root sequence. It fails on that of a root
+//     scalar or of a root under a tag or an anchor. Here the encoder writes
+//     the comment above the root.
+//   - A head comment at "$" of a root mapping with a line comment there, and
+//     head comments at "$" and "$[0]" of a block root sequence. In go-yaml,
+//     the two comments replace each other. Here the encoder writes the comment
+//     at "$" above the collection and keeps the other one.
+//
+// Each of these returns an error that matches [ErrComment] and wraps the error
+// of go-yaml:
+//
+//   - A comment that its node cannot hold, such as a line comment or a foot
+//     comment inside a flow collection.
+//   - A path that names a group of nodes, which has a recursive step or a step
+//     after "[*]".
 func setComments(
 	root ast.Node, entries []pathComments, refs []*niceyaml.Source,
 ) (*ast.CommentGroupNode, error) {
 	if len(entries) == 0 || root == nil {
-		return nil, nil //nolint:nilnil // A nil head comment means that no comment goes above the text.
+		return nil, nil //nolint:nilnil // A nil head comment means that no comment sits above the text.
 	}
 
 	tree := newCommentTree(root, refs)
@@ -560,20 +574,20 @@ func setComments(
 }
 
 // setHeadComment puts comment on the line above target. It puts each head
-// comment of the root in the tree before it looks at the parent of target.
-// The encoder writes that comment above the rendered text. The root can be
-// a mapping, a sequence, a scalar, or a node under a tag or an anchor. The
-// printer writes the comment of a scalar after the value, and it writes
-// that of a flow or empty mapping after the closing brace. It does not
-// write a comment above the "[" of a flow or empty sequence, and the
-// document node does not write a comment. The head comment of the first
-// pair of a flow root mapping goes above the mapping. The first pair of
-// any other flow mapping cannot hold a head comment, so setHeadComment
-// returns [yaml.ErrUnsupportedHeadPositionType] for that mapping. The head
-// comment of the first item of a flow root sequence goes above the
-// sequence, as that of the root does. Any other item of a flow sequence
-// cannot hold a head comment, so setHeadComment returns
-// [yaml.ErrUnsupportedHeadPositionType] for that sequence.
+// comment of the root in the tree before it looks at the parent of target, and
+// the encoder writes that comment above the rendered text. The root can be a
+// mapping, a sequence, a scalar, or a node under a tag or an anchor. The
+// printer writes the comment above only some of these roots. It writes the
+// comment of a scalar after the value and that of a flow or empty mapping after
+// the closing brace. It does not write a comment above the "[" of a flow or
+// empty sequence, and the document node does not write a comment.
+//
+// The encoder also writes the head comment of the first pair of a flow root
+// mapping above the mapping. It writes that of the first item of a flow root
+// sequence above the sequence. The first pair of any other flow mapping cannot
+// hold a head comment, and neither can any other item of a flow sequence.
+// SetHeadComment then returns [yaml.ErrUnsupportedHeadPositionType] for that
+// mapping or that sequence.
 func setHeadComment(tree *commentTree, target ast.Node, comment *ast.CommentGroupNode) error {
 	// The root is its own parent, and selectNode returns the root sequence
 	// for both "$" and "$[*]".
@@ -586,9 +600,8 @@ func setHeadComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 	switch parent := tree.parent(target).(type) {
 	case *ast.MappingValueNode:
 		// Go-yaml writes the head comment of the first pair of a flow
-		// mapping right after the "{". The encoder writes it above a flow
-		// root mapping, and no other flow mapping has a line above its
-		// "{".
+		// mapping right after the "{". The encoder writes it above a flow root
+		// mapping. No other flow mapping has a line above its "{".
 		if m, ok := tree.parent(parent).(*ast.MappingNode); ok && m.IsFlowStyle && m.Values[0] == parent {
 			if m == tree.root {
 				tree.head = tree.join(tree.head, comment)
@@ -631,25 +644,25 @@ func setHeadComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 	}
 }
 
-// setLineComment puts comment at the end of the line that target starts
-// on. Mapping entries and sequences do not have lines of their own, so
-// setLineComment puts the comment of each one on its parent. A root block
-// mapping has no line of its own. The printer writes its comment above the
-// first entry. The exceptions are a sequence at the root or as an item of
-// a block sequence, and a flow or empty sequence under a mapping key. Such
-// a sequence holds the comment itself. The printer writes the comment of a
-// block sequence above its first item and that of a flow or empty sequence
-// after the "]". A target inside a flow mapping or a flow sequence cannot
-// hold a line comment, so setLineComment returns
-// [yaml.ErrUnsupportedLinePositionType] for that flow collection. The node
-// under the tags and anchors of a target holds the comment of the target,
-// as [setPropertyLineComment] describes. The name of an alias holds the
-// comment of the alias.
+// setLineComment puts comment at the end of the line that target starts on. A
+// mapping entry or a sequence does not have a line of its own, so its parent
+// holds its comment. But a sequence at the root or as an item of a block
+// sequence holds the comment itself, and so does a flow or empty sequence
+// under a mapping key. The printer writes the comment of a block sequence
+// above its first item and that of a flow or empty sequence after the "]". A
+// root block mapping holds its own comment, and the printer writes that
+// comment above the first entry.
+//
+// The node under the tags and anchors of a target holds the comment of the
+// target, as [setPropertyLineComment] describes. The name of an alias holds
+// the comment of the alias. A target inside a flow mapping or a flow sequence
+// cannot hold a line comment, so setLineComment returns
+// [yaml.ErrUnsupportedLinePositionType] for that flow collection.
 func setLineComment(tree *commentTree, target ast.Node, comment *ast.CommentGroupNode) error {
-	// The printer writes a flow collection on one line and writes the line
+	// The printer writes a flow collection on one line. It writes the line
 	// comment of a node inside it before the closing bracket or brace. The
-	// comment turns the rest of the line, that bracket or brace too, into
-	// comment text.
+	// comment turns the rest of the line into comment text, and that bracket
+	// or brace with it.
 	if flow := tree.flowAncestor(target); flow != nil {
 		return yaml.ErrUnsupportedLinePositionType(flow) //nolint:wrapcheck // Return the original error.
 	}
@@ -672,10 +685,10 @@ func setLineComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 	switch parent := tree.parent(target).(type) {
 	case *ast.MappingValueNode:
 		// The printer writes a flow sequence on the line of its key, after
-		// the comment of the key. A comment there turns the rest of the
-		// line, the sequence too, into comment text. The sequence thus
-		// holds the comment, and the printer writes it after the "]". The
-		// printer writes an empty sequence as "[]" in any style.
+		// the comment of the key. A comment there turns the rest of the line
+		// into comment text, and the sequence with it. So the sequence holds
+		// the comment, and the printer writes it after the "]". The printer
+		// writes an empty sequence as "[]" in any style.
 		if seq, ok := target.(*ast.SequenceNode); ok && (seq.IsFlowStyle || len(seq.Values) == 0) {
 			return tree.setNodeComment(seq, comment)
 		}
@@ -701,7 +714,7 @@ func setLineComment(tree *commentTree, target ast.Node, comment *ast.CommentGrou
 }
 
 // propertyValue returns the value under the tags and anchors of node. It
-// reports false when node has neither a tag nor an anchor.
+// reports false when node is not a tag or an anchor.
 func propertyValue(node ast.Node) (ast.Node, bool) {
 	value := node
 
@@ -730,7 +743,8 @@ func propertyValue(node ast.Node) (ast.Node, bool) {
 // flow collection after the value, so value holds the comment, as in `k:
 // !!str x # c`. The printer writes a block collection on the lines after
 // its tag or anchor, and no node holds a comment after either. For a block
-// collection, setPropertyLineComment drops the comment and returns nil, as
+// collection, and for a tag or an anchor without a value,
+// setPropertyLineComment drops the comment and returns nil, as
 // [yaml.WithComment] does.
 func setPropertyLineComment(tree *commentTree, value ast.Node, comment *ast.CommentGroupNode) error {
 	// The printer writes an empty collection as `[]` or `{}` even when its
@@ -761,8 +775,8 @@ func setPropertyLineComment(tree *commentTree, value ast.Node, comment *ast.Comm
 // Create instances with [newCommentTree].
 type commentTree struct {
 	root ast.Node
-	// Holds the head comment of the root, which goes above the rendered
-	// text.
+	// Holds the head comment of the root, which the encoder writes above the
+	// rendered text.
 	head *ast.CommentGroupNode
 	// Holds each comment group that a setter put in a slot during the
 	// encode, so that a later comment in that slot joins the group.
@@ -863,13 +877,12 @@ func newCommentTree(root ast.Node, refs []*niceyaml.Source) *commentTree {
 	return tree
 }
 
-// join returns the comment group that a slot holds after comment goes
-// there. Old is the group that the slot holds before. When a setter put
-// old there earlier, join appends the comments of comment to old and
-// returns old. Each comment of the map that reaches the slot thus keeps
-// its texts. Otherwise old is nil or a comment of the value, such as a
-// comment line in the YAML of a marshaler. Join then returns comment,
-// which replaces old.
+// join returns the comment group that a slot holds after a setter puts comment
+// there. Old is the group that the slot holds before that. When a setter put
+// old there earlier, join appends the comments of comment to old and returns
+// old. So each comment of the map that reaches the slot keeps its texts.
+// Otherwise old is nil or a comment of the value, such as a comment line in
+// the YAML of a marshaler. Join then returns comment, which replaces old.
 func (t *commentTree) join(old, comment *ast.CommentGroupNode) *ast.CommentGroupNode {
 	if _, ok := t.placed[old]; ok {
 		old.Comments = append(old.Comments, comment.Comments...)
@@ -951,9 +964,9 @@ func (t *commentTree) parent(node ast.Node) ast.Node {
 // selectNode returns the node that steps select from node. It selects a
 // key by the name that a [keyNames] gives it. [yaml.Path.FilterNode]
 // compares a step with the first token of a key instead. That token is the
-// text of a key such as 0x1 and the tag of a key such as "!!str a". When
-// it holds the name of each key, selectNode returns the node that
-// FilterNode returns.
+// text of a key such as 0x1 and the tag of a key such as "!!str a". When the
+// first token of each key holds the name of the key, selectNode returns the
+// node that FilterNode returns.
 //
 // It returns [errNoKey] for a key that a mapping does not have, where
 // FilterNode returns a nil node. It returns [yaml.ErrInvalidQuery], as
@@ -964,10 +977,10 @@ func (t *commentTree) parent(node ast.Node) ast.Node {
 //
 // A recursive step and a step after "[*]" select a group of nodes. So
 // selectNode returns a sequence that it builds and that the tree does not
-// hold. A recursive step ends the path, as it does in go-yaml. A step
-// after "[*]" goes on into each item of the sequence. When an item returns
-// an error other than errNoKey, selectNode returns that error. It returns
-// the group otherwise, even when no item has the rest of the path.
+// hold. A recursive step ends the path, as it does in go-yaml. A step after
+// "[*]" applies to each item of the sequence. When an item returns an error
+// other than errNoKey, selectNode returns that error. It returns the group
+// otherwise, even when no item has the rest of the path.
 func (t *commentTree) selectNode(node ast.Node, steps []pathStep) (ast.Node, error) {
 	for i, step := range steps {
 		switch step.kind {
@@ -1094,8 +1107,8 @@ func (t *commentTree) flowAncestor(node ast.Node) ast.Node {
 // target inside a flow mapping or a flow sequence cannot hold a foot
 // comment, so setFootComment returns [yaml.ErrUnsupportedFootPositionType]
 // for that flow collection. A flow or empty root sequence cannot hold one
-// either, so it returns the error for that sequence. The foot comment of a
-// root block mapping goes below its last entry. A flow or empty root
+// either, so it returns the error for that sequence. The last entry of a root
+// block mapping holds the foot comment of the mapping. A flow or empty root
 // mapping cannot hold one, so it returns the error for that mapping.
 func setFootComment(tree *commentTree, target ast.Node, comment *ast.CommentGroupNode) error {
 	// The printer writes a flow collection on one line and writes the foot

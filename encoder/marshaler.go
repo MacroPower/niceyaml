@@ -74,15 +74,15 @@ func (m Marshaler) applyTo(o *marshaler.Options) {
 // it places the YAML that a marshaler returns, as [Encoder.Encode]
 // describes. A value of type T or *T from fn fails the encode, because the
 // encoder writes such a value through fn again, without end. So does a
-// value of fn that contains the pointer, the map, or the slice that fn
-// got, and functions that return values for each other without end.
+// value of fn that contains the pointer, the map, or the slice that fn got.
+// Functions that return values for each other without end fail the encode too.
 //
-// The encoder writes each value of fn as text and parses that text again.
-// A value of fn that holds further values of functions thus goes through
-// that step once for each function that encloses it. A deep recursive
-// type, such as a long linked list, encodes far slower through fn than
-// through a MarshalYAML method that returns the same value. Give such a
-// type that method instead.
+// The encoder writes each value of fn as text and parses that text again. When
+// a value of fn holds further values that functions write, the encoder repeats
+// that step for each of them, one time for each function that encloses it. A
+// deep recursive type, such as a long linked list, encodes far slower through
+// fn than through a MarshalYAML method that returns the same value. Give such
+// a type that method instead.
 //
 // A nil fn removes the function that an earlier Marshaler gave the type.
 // An encode does not call a function that
@@ -92,8 +92,8 @@ func (m Marshaler) applyTo(o *marshaler.Options) {
 // CustomMarshaler panics for a pointer type T. The encoder writes a *T
 // through T, so the function for T already writes a pointer to T. It also
 // panics for an interface type T, such as any or [fmt.Stringer]. Go-yaml's
-// encoder registers a function under the type of a zero T, and a zero
-// interface value has no type, so the encoder never finds the function.
+// encoder registers a function under the type of a zero T. A zero interface
+// value does not have a type, so the encoder never finds the function.
 func CustomMarshaler[T any](fn func(ctx context.Context, v T) (any, error)) Marshaler {
 	t := reflect.TypeFor[T]()
 
@@ -169,28 +169,30 @@ func CustomMarshaler[T any](fn func(ctx context.Context, v T) (any, error)) Mars
 // With the methods on, the encoder decodes the JSON of the method with
 // [encoding/json] and writes the value of the JSON as it writes a Go
 // value. It writes each object as a mapping, with the keys in the order of
-// the JSON, and each array as a sequence. So the value follows [WithFlow]
-// and the flow option of a struct field, and the encoder quotes each
-// string and key of the JSON as it quotes a Go string. A decode of
-// niceyaml reads the YAML back as the value of the JSON. The encoder calls
-// a MarshalYAML or a MarshalText method of the type in place of
-// MarshalJSON.
+// the JSON, and each array as a sequence. So the value follows [WithFlow] and
+// the flow option of a struct field. The encoder quotes each string and key of
+// the JSON as it quotes a Go string. A decode of niceyaml reads the YAML back
+// as the value of the JSON. The encoder calls a MarshalYAML or a MarshalText
+// method of the type in place of MarshalJSON.
 //
-// A JSON number with none of ".", "e", and "E" in its text is an integer,
-// and the encoder writes it as an int64 or a uint64. It writes every other
-// number as a float64. The encode fails with [ErrEncode] for an integer
-// outside the range of int64 and uint64, such as 18446744073709551616, and
-// for a number beyond the range of float64, such as 1e400.
-// [encoding/json.Marshal] writes a float64 of a magnitude less than 1e21
-// that is at least 2^64 or less than -2^63 as the text of an integer, such
-// as 100000000000000000000 for 1e20. So a MarshalJSON method that writes
-// such a float64 with json.Marshal fails the encode too. The encode also
-// fails with ErrEncode for text that is not one JSON value and for an
-// object that repeats a key.
+// A JSON number is an integer when its text does not hold a ".", an "e", or an
+// "E". The encoder writes an integer as an int64 or a uint64, and it writes
+// every other number as a float64. The encode fails with [ErrEncode] for an
+// integer outside the range of int64 and uint64, such as 18446744073709551616.
+// It fails the same way for a number beyond the range of float64, such as
+// 1e400.
 //
-// The functions of [CustomMarshaler] apply to the values of the JSON by
-// the Go type that the encoder decodes each value to: string, bool, int64,
-// uint64, float64, [github.com/goccy/go-yaml.MapSlice], or []any. They
+// [encoding/json.Marshal] writes 1e20 as 100000000000000000000, which is the
+// text of an integer. It does so for each float64 with a magnitude less than
+// 1e21 that is at least 2^64 or less than -2^63. So a MarshalJSON method that
+// writes such a float64 with json.Marshal fails the encode too.
+//
+// The encode also fails with ErrEncode for text that is not one JSON value and
+// for an object that repeats a key.
+//
+// The functions of [CustomMarshaler] apply to the values of the JSON by the Go
+// type that the encoder decodes each value to. That type is string, bool,
+// int64, uint64, float64, [github.com/goccy/go-yaml.MapSlice], or []any. They
 // apply to the keys of each object and to the elements of each array too.
 //
 // A program whose types write their documents through MarshalJSON, such as

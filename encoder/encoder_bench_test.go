@@ -47,10 +47,10 @@ func BenchmarkMarshal_comments(b *testing.B) {
 // is an alias of the anchor before it under a string tag. The check of the
 // scalar tags follows each alias to the content of its anchor, and it
 // follows the value of each anchor once. The decode of the output checks
-// the string tag over each alias, and it follows the anchor of each alias
-// once for that check. The time of each entry stays flat as the entries
-// grow. The encodes turn the alias limit off, because the longer chains
-// are past it.
+// the string tag over each alias, and it follows the anchor of each alias once
+// for that check. So the time per entry does not grow with the number of
+// entries. The encodes turn the alias limit off, because the longer chains
+// exceed it.
 func BenchmarkMarshal_aliasChain(b *testing.B) {
 	for _, entries := range []int{100, 1000, 10000} {
 		var chain strings.Builder
