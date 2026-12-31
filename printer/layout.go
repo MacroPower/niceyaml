@@ -800,18 +800,13 @@ func (l Layout) CellOf(pos position.Position) (int, bool) {
 //
 // Any cell of a grapheme cluster gives the column where the cluster
 // starts. The second cell of a wide rune thus gives the column of that
-// rune. [Cut] shows a cluster that an edge of a window splits as spaces in
-// its style. Each of those cells gives the column of that cluster too. A
-// style's transform can add runes around the run it styles, such as
-// brackets. A cell that shows such a rune gives a column of that run. A
-// rune before the text of the run gives its first column, and a rune after
-// the text gives its last.
+// rune. So does a space that [Cut] shows in place of a rune it splits. A
+// cell of a rune that a style's transform adds around a run, such as a
+// bracket, gives a column of that run.
 //
 // PositionAt reports false for a cell that does not show content. Such a
 // cell lies on a row outside the layout, on an annotation row, or past the
-// last rune the row shows. The line ending, the spaces the wrapper dropped
-// at a break, and every rune of zero width, such as a zero-width space, do
-// not take a cell. PositionAt thus never returns their columns.
+// last rune the row shows.
 //
 // A negative cell reports false too. The cell counts in the layout, not in
 // a window that a viewer shows of it. A viewer whose gutter scrolls with

@@ -72,63 +72,34 @@ const errorConnectorWidth = 4
 // bound error per document of a file thus prints that file once, with the
 // errors of every document on it. A binding whose children point into
 // another file, such as a detail that names where a value was first
-// declared, prints an excerpt of that file too.
+// declared, prints an excerpt of that file too. When the bindings touch
+// more than one source, the name of its source leads each excerpt. An
+// error that is not bound to a source prints as its tree alone.
 //
-// # Carets
-//
-// Each location gets a row below its line with a caret run under its
-// range, as [niceyaml.FormatError] draws one. The range thus shows its
-// extent without color. A range that runs onto later lines gets a caret
-// run below each of them too.
-//
-// A location that does not cover a column, such as a path to an empty
-// value, marks the one column at its start instead. It gets a caret under
-// each cell of the rune there, so an empty range on a rune two cells wide
-// gets two carets. A column past the end of the line gets one caret.
-//
-// Among several bindings, the message of each sits after the carets of its
-// own range. Locations that share a range share its row, with their
-// messages joined by "; ". The rows of errors come before those of
-// warnings.
-//
-// A location without a message beside it in the excerpt, such as the root
-// of a lone bound error, gets its carets alone.
-// [niceyaml.SourceError.Excerpt] marks such a line with an annotation
-// without content, and [DefaultAnnotation] draws the carets for it.
+// Each location gets carets below its line, so the extent of its range
+// shows without color. [line.Annotation] describes which columns the
+// carets mark. The message of an error follows its carets, but the message
+// at the root of the tree shows only in the tree.
 //
 // An excerpt marks at most the number of problems on one line that
 // [niceyaml.WithExcerptMarks] sets, [niceyaml.DefaultExcerptMarks] without
-// that option. A line that holds more gets a row below its carets that
-// counts the rest, such as "and 5 more on this line", in
-// [kind.UISeparator]. A document minified onto one line thus prints a
-// bounded excerpt, however many problems that line holds. The tree still
+// that option. A row below the carets of the line counts the rest, such as
+// "and 5 more on this line". A document minified onto one line thus prints
+// a bounded excerpt, however many problems that line holds. The tree still
 // shows each problem that it keeps.
 //
-// When the bindings touch more than one source, the name of its source
-// leads each excerpt on a row of its own. Blank lines separate the parts.
-//
-// # Missing Excerpts
-//
-// A line starting "no excerpt:" follows the excerpts for each
-// [niceyaml.SourceError] that [niceyaml.Bindings] finds whose tree does
-// not resolve any location. The line gives the reason the location of the
-// SourceError itself did not resolve. A SourceError without a location of
-// its own does not get such a line. A SourceError that carries a path into
-// a document without content, such as an empty file, does not get one
-// either. A path cannot resolve in such a document, and the tree already
-// names the path.
-//
-// A SourceError whose own location does not resolve but whose children do
-// gets their excerpts without a reason. The tree shows the message of that
-// SourceError without a position.
+// When the location of a [niceyaml.SourceError] and every location below
+// it do not resolve, a line follows the excerpts. The line starts with "no
+// excerpt:" and gives the reason. [niceyaml.ErrorReport.Unresolved]
+// describes the errors that do not get such a line.
 //
 // A source with excerpts off, as [niceyaml.WithExcerpts] sets it for a
-// text that holds secrets, does not print an excerpt or a line in its
-// place. The tree names the position, the path, and the message of each
-// error bound in that source. A source with positions off, as
-// [niceyaml.WithPositions] sets it for a text that the program writes,
-// does not print either. The tree names the path and the message of each
-// error bound in that source.
+// text that holds secrets, does not get an excerpt. The tree still names
+// the position, the path, and the message of each error bound in that
+// source. WithExcerpts describes which messages quote the text. A source
+// with positions off, as [niceyaml.WithPositions] sets it for a text that
+// the program writes, does not get an excerpt either. The tree leaves out
+// the position of each error bound in that source.
 //
 // # Control Characters
 //
@@ -151,17 +122,6 @@ const errorConnectorWidth = 4
 // PrintError wraps each message to the width [WithWrapWidth] sets less the
 // connectors in front of it. Each excerpt fits that width with the frame
 // of its container, as [Printer.Print] fits a view.
-//
-// # Unbound Errors
-//
-// An error whose tree does not hold a SourceError prints as its tree
-// alone. For an error without errors below it, the tree is its message. An
-// error also prints as its tree alone when its SourceErrors do not yield
-// an excerpt and do not carry a location of their own that failed to
-// resolve. A nil err prints as "". When neither the tree nor the excerpts
-// of an error render any text, as for a bound join of typed-nil errors,
-// PrintError prints the message of the error in their place. It escapes
-// and wraps that message like any other.
 //
 // # Other Renderers
 //

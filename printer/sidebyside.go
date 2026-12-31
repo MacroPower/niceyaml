@@ -15,8 +15,8 @@ const sideBySideSeparator = " │ "
 
 // SideBySide is two views as a [Printer] renders them beside each other:
 // the zipped rows, the rows of each pane, and the geometry of both.
-// [Printer.PrintSideBySide] describes how the panes pair their lines and
-// which rows each line takes.
+// [Printer.PrintSideBySide] describes how the panes pair and align their
+// lines.
 //
 // A zipped row holds a row of the left pane, the separator, and a row of
 // the right pane. [SideBySide.Rows] returns the zipped rows, and
@@ -246,9 +246,9 @@ func (s *SideBySide) LineStart(i int) (int, bool) {
 }
 
 // LineRows returns the number of zipped rows line i of the content takes.
-// The count is the larger block of rows above the first content row in
-// either pane, plus the larger number of rows from that row to the end of
-// the line. A line neither pane holds takes zero rows.
+// The count includes filler rows, so it can be larger than the number of
+// rows the line takes in either pane. A line neither pane holds takes zero
+// rows.
 func (s *SideBySide) LineRows(i int) int {
 	k, ok := s.position(i)
 	if !ok {

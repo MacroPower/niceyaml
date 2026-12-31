@@ -134,10 +134,8 @@
 // line in [kind.GenericInserted] or [kind.GenericDeleted], the classic
 // look of a terminal diff. [WithFlagBlend] keeps the color of each token
 // instead and mixes the foreground of the diff kind into it. It fills the
-// line with the background of the diff kind. It also turns on each text
-// attribute the diff kind sets, such as bold, as a blending overlay does.
-// A changed line then keeps its syntax highlighting on the diff
-// background:
+// line with the background of the diff kind. A changed line then keeps its
+// syntax highlighting on the diff background:
 //
 //	result, err := diff.Diff(ctx, before, after)
 //	if err != nil {

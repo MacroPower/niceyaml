@@ -298,6 +298,28 @@ func TestPrinter_PrintError(t *testing.T) {
 				"no excerpt: resolve $.x[*]: wildcard path matches any number of nodes",
 			),
 		},
+		// The detail shows an excerpt of the source, so no line gives the
+		// reason that the location of the summary did not resolve.
+		"bound error that marks only its detail gives no reason": {
+			err: yamltest.Bind(t, source, niceyaml.NewError("gone",
+				niceyaml.AtPath(paths.Current().Child("x").IndexAll()),
+				niceyaml.WithDetails(yamltest.ErrorAt("bad", "b")),
+			)),
+			want: stringtest.JoinLF("$.x[*]: gone", "└── 2:4: $.b: bad", "", labeled),
+		},
+		"bound error over two lines marks each line": {
+			err: yamltest.Bind(t, source, niceyaml.NewError("bad", niceyaml.AtRange(
+				position.NewRange(position.New(0, 3), position.New(1, 1)),
+			))),
+			want: stringtest.JoinLF(
+				"1:4: bad",
+				"",
+				markedA,
+				"<textError>   ^</textError>",
+				"<genericError>b</genericError><punctuationMappingValue>:</punctuationMappingValue><text> </text><literalNumberInteger>2</literalNumberInteger>",
+				"<textError>^</textError>",
+			),
+		},
 		// No path resolves in a document with no content, so the tree
 		// names each path and no reason follows it.
 		"bound error in a source with no content": {
@@ -1034,6 +1056,9 @@ func TestPrinter_PrintError_ExcerptsOff(t *testing.T) {
 	port := paths.Doc().Child("port")
 	lowPort := niceyaml.NewError("port must be at least 1", niceyaml.AtPath(port))
 
+	// The program writes this text, so its errors name only the path.
+	env := niceyaml.NewSourceFromString(input, niceyaml.WithName("environment"), niceyaml.WithPositions(false))
+
 	badPort := yamltest.Bind(t, secrets, lowPort)
 	openPort := yamltest.Bind(t, open, lowPort)
 
@@ -1101,6 +1126,10 @@ func TestPrinter_PrintError_ExcerptsOff(t *testing.T) {
 				"   2  port: 0",
 				"            ^",
 			),
+		},
+		"a source with positions off prints the path and the message": {
+			err:  yamltest.Bind(t, env, lowPort),
+			want: "environment: $.port: port must be at least 1",
 		},
 		"a source with excerpts on shows the secret": {
 			err:   yamltest.Bind(t, niceyaml.NewSourceFromString(input, niceyaml.WithName("secrets.yaml")), lowPort),

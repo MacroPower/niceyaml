@@ -481,14 +481,11 @@ func ColWidth(content string, col int) int {
 //
 // A grapheme cluster that straddles either edge, such as a wide rune that
 // the window shows half of, becomes a space for each of its cells inside
-// the window. The spaces take the place of the cluster, so they keep its
-// style, such as the background of a search highlight. [Layout.PositionAt]
-// gives the column of that cluster for each of them. A zero-width cluster
-// at cell right falls outside the result. A keycap takes two cells here,
-// but [ansi.Cut] counts one for its ASCII base. Cut keeps every escape
-// sequence, so a style the row opens still closes. The result spans
-// right-left cells when the row reaches cell right, and fewer when the row
-// ends before it. [Printer.Pad] pads such a result to the window.
+// the window. The spaces keep the style of the cluster, such as the
+// background of a search highlight. Cut keeps every escape sequence, so a
+// style the row opens still closes. The result spans right-left cells when
+// the row reaches cell right, and fewer when the row ends before it.
+// [Printer.Pad] pads such a result to the window.
 func Cut(row string, left, right int) string {
 	return cellcut.Cut(row, left, right)
 }
@@ -528,8 +525,6 @@ type AnnotationRow struct {
 	// they align under the start of Text. When the column leaves Text less
 	// room than its widest word, the Marker keeps its column on a row of
 	// its own. Text then moves to the rows below under a smaller indent.
-	// That indent leaves Text 20 cells, or its widest word when that is
-	// wider, and shrinks to zero when the printer width has less room.
 	Marker string
 
 	// Text is the body of the row. A newline in it starts a new row. Every
@@ -581,63 +576,39 @@ func NoAnnotation(AnnotationContext) []AnnotationRow {
 	return nil
 }
 
-// DefaultAnnotation is the [AnnotationFunc] [New] uses. Annotations with
-// empty content do not add text.
+// DefaultAnnotation is the [AnnotationFunc] [New] uses.
 //
 // Above the line, it joins the contents of the annotations with "; " in
-// column order, as [line.Annotations.WithContent] sorts them. The row
-// starts at the first column they start at, which [line.Annotations.Start]
-// reports. Annotations without content do not render above the line.
-// [line.Annotation.String] also returns "" for them.
+// column order on one row. The row starts at the first column that an
+// annotation with content starts at. Annotations without content do not
+// render above the line.
 //
 // Below the line, each run of columns that the annotations label in their
-// [line.Annotation.Cols] gets a row of its own. A marked range thus shows
-// its extent without color. The row holds a caret under each cell that the
-// columns of the run take. A rune two cells wide thus gets two carets, and
-// a combining mark gets none of its own. The contents of its annotations
-// follow the carets after a space. Annotations that label the same columns
-// share a row, with their contents joined with "; ". An annotation without
-// content gets its carets alone.
-//
-// A run that does not cover a column of the content, such as an empty one,
-// marks the one column at its start. It gets a caret under each cell of
-// the rune there, so an empty run on a rune two cells wide gets two
-// carets. A column past the end of the content gets one caret.
-//
-// The rows below the line come in the order their runs start, and runs
-// that start at the same column come shorter first. [line.View.String]
-// arranges the rows below a line the same way. DefaultAnnotation does not
-// read the overlays, so the overlays of the line do not get carets.
+// [line.Annotation.Cols] gets a row of its own. The row holds a caret
+// under each cell of the columns that the run marks, as [line.Annotation]
+// describes. The contents of the annotations follow the carets.
+// Annotations that label the same columns share a row, with their contents
+// joined with "; ". Annotations without content do not add text to the
+// row. The rows come in the order their runs start, and runs that start at
+// the same column come shorter first.
 //
 // When the line wraps, a run gets a caret row beside each wrapped row that
 // shows some of its columns. The contents follow the carets beside the
-// wrapped row that holds the start of the run. That wrapped row might not
-// show any column of the run, as when the run starts on a space the wrap
-// drops. The contents then follow a single caret at the start of the run.
-// A tab that [AnnotationContext.TabWidth] draws as spaces counts as such a
-// space. Apart from that single caret, a space the wrap drops, at a break
-// or at the end of the line, does not get a caret.
+// wrapped row that holds the start of the run.
 //
-// An annotation of kind [kind.UISeparator] or [kind.UIHunkHeader] labels
-// its line and not a column of it, as [line.Annotation] describes. Below
-// the line, each of those kinds gets one row without carets. The row holds
-// the contents of its annotations joined with "; ". It starts at the first
-// column of the last wrapped row of the line, so it follows every caret
-// row of the line. The row that counts the problems an error excerpt does
-// not mark on a line, such as "and 5 more on this line", is such an
-// annotation.
+// Annotations of kind [kind.UISeparator] or [kind.UIHunkHeader] label
+// their line and not a column of it. Below the line, those of one kind
+// share one row without carets, which follows every caret row of the line.
 //
 // Every control character in an annotation renders as
 // [go.jacobcolvin.com/niceyaml/escape.Control] draws it, so a newline does
-// not start a row. A tab in the content takes the cells that
-// [AnnotationContext.TabWidth] gives it, so the carets under it and after
-// it sit under their columns.
+// not start a row.
 //
 // Every row DefaultAnnotation returns starts at a column between 0 and
-// [line.MaxColPastEnd] columns past the end of the content, inclusive,
-// where the printer starts any row. A renderer that calls
-// DefaultAnnotation itself pads each row by [AnnotationContext.ColWidth]
-// of its Col and does not need a bound of its own.
+// [line.MaxColPastEnd] columns past the end of the content, inclusive. A
+// renderer that calls DefaultAnnotation itself pads each row by
+// [AnnotationContext.ColWidth] of its Col and does not need a bound of its
+// own.
 func DefaultAnnotation(ctx AnnotationContext) []AnnotationRow {
 	if ctx.Placement != line.Below {
 		// Filter the annotations rather than their contents, so the column
@@ -1055,26 +1026,16 @@ func WithMaxNumber(n int) Option {
 // WithFlagBlend is an [Option] that sets how the printer draws a line that
 // carries [line.FlagInserted] or [line.FlagDeleted]. By default, and with
 // WithFlagBlend(false), each segment of such a line takes the style of
-// [kind.GenericInserted] or [kind.GenericDeleted]. That style takes the
-// place of the style of its own Kind. The line thus loses the colors of
-// its keys, strings, and comments.
+// [kind.GenericInserted] or [kind.GenericDeleted] in place of the style of
+// its own Kind. The line thus loses the colors of its keys, strings, and
+// comments.
 //
-// With WithFlagBlend(true), each segment keeps the style of its own Kind.
-// The diff kind of the flag tints it before the overlays of the segment
-// apply. The tint mixes the foreground and underline colors of the diff
-// kind into those of the token, so the line keeps its token colors. The
-// background of the diff kind replaces the background of the token. The
-// line thus keeps the full diff fill, even under a theme that gives every
-// kind the background of its surface.
-//
-// Like a blending overlay, the tint also turns on each text attribute the
-// diff kind sets, such as bold or italic. It composes the transform of the
-// diff kind with the one of the token as well. A theme with a bold
-// [kind.GenericInserted] thus draws every token of an inserted line in
-// bold. The overlays of the view apply over the tint, as they apply over
-// the diff kind by default. The option does not change the gutter, so the
-// gutter from [DefaultGutter] draws the marker of the flag in the diff
-// kind. The marker sits on the same fill as the line.
+// With WithFlagBlend(true), each segment keeps the style of its own Kind,
+// and the diff kind of the flag tints it. The tint mixes the colors of the
+// diff kind into those of the token and turns on each text attribute the
+// diff kind sets, such as bold. The background of the diff kind fills the
+// line. With either setting, the overlays of the view apply over that
+// style.
 //
 // The tint suits a theme that gives the two diff kinds a background, such
 // as [style.Default]. A theme that sets only a foreground for them mixes
@@ -1114,8 +1075,7 @@ func WithFlagBlend(enabled bool) Option {
 // The tab stops count the cells of the content, without the cells that the
 // transform of a style adds or removes. On a line that wraps, each tab
 // keeps the cells it takes on the whole line. The wrap drops the spaces of
-// a tab at a break, as it drops any other space there. An annotation that
-// starts on such a tab gets a single caret.
+// a tab at a break, as it drops any other space there.
 //
 // The tab width applies to every view the printer renders, the excerpts of
 // [Printer.PrintError] included, so an excerpt shows a tab as blank space.
@@ -1181,16 +1141,9 @@ func (p *Printer) Style(s kind.Kind) lipgloss.Style {
 
 // Segments returns an iterator over the segments of line i of view, as
 // [line.View.Row] returns them, each with the style [Printer.Print] draws
-// it in. The style starts from the style of the Kind of the segment. On a
-// line that carries [line.FlagInserted] or [line.FlagDeleted], it starts
-// from [kind.GenericInserted] or [kind.GenericDeleted] instead. With
-// [WithFlagBlend] enabled, it keeps the style of the Kind and mixes the
-// foreground of the diff kind into it. It then takes the background of the
-// diff kind and turns on the text attributes the diff kind sets, such as
-// bold. Each overlay of the segment then applies in order. A replacing
-// overlay sets the properties its style sets. A blending overlay mixes its
-// colors with the style under it, so a search highlight keeps the token
-// color it covers.
+// it in. On a line that carries [line.FlagInserted] or [line.FlagDeleted],
+// the style includes the diff kind of the flag, as [WithFlagBlend]
+// describes. It also includes each overlay of the segment.
 //
 // A renderer that writes another format, such as HTML with inline colors,
 // reads the colors of each segment from its style. Its output then shows
@@ -1295,31 +1248,19 @@ func (p *Printer) Print(view *line.View) string {
 // sits beside line i of right. A line that one view holds and the other
 // does not gets blank rows in the other pane.
 //
-// The rows above the first content row of a line, such as the annotations
-// above it, end on one row in both panes. A pane with fewer rows there
-// gets blank rows at the top. A pane with fewer rows after the first
-// content row gets blank rows at the bottom. Each line thus takes the
-// larger block of rows above its first content row, plus the larger number
-// of rows from that row to the end of the line. A line can take more rows
-// than it takes in either pane alone. The first content row of line i in
-// each pane sits on one output row, and line i+1 starts on one row in both
-// panes.
+// Blank rows keep the lines side by side, whatever annotations and wrapped
+// rows either pane holds. The first content row of line i in each pane
+// sits on one output row, and line i+1 starts on one row in both panes.
+// The rows within a line that wraps might not line up, because an
+// annotation sits beside the wrapped row that holds its column.
 //
-// Annotations, wrapped rows, and the marks that
-// [go.jacobcolvin.com/niceyaml/diff.Result.Carry] copies keep the lines of
-// the panes side by side. An annotation sits beside the wrapped row that
-// holds its column, so the rows within a line that wraps might not line
-// up.
-//
-// Both gutters size for the larger [Printer.MaxNumber] of the two views.
-// With [WithWrapWidth], each pane wraps to half the width that the
-// separator and the frame of the container leave. The left pane pads each
-// of its rows in [kind.Text] to the wider of its widest row and that pane
-// width. So the separator keeps its column on every row. The separator " │
-// " in [kind.UISeparator] joins the panes. The container style wraps the
-// joined rows, and [WithContainerWidth] pins their width, as in
-// [Printer.Print]. The output ends with its last row and no line feed, as
-// [Printer.Print] describes.
+// Both gutters take one width, which fits the larger [Printer.MaxNumber]
+// of the two views. With [WithWrapWidth], each pane wraps to half the
+// width that the separator and the frame of the container leave. The
+// separator " │ " in [kind.UISeparator] joins the panes and keeps its
+// column on every row. The container style wraps the joined rows, and
+// [WithContainerWidth] pins their width, as in [Printer.Print]. The output
+// ends with its last row and no line feed, as [Printer.Print] describes.
 //
 // PrintSideBySide returns the [SideBySide.String] of
 // [Printer.RenderSideBySide]. A viewer that scrolls the panes or maps a

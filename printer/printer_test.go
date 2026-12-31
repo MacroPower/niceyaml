@@ -4922,6 +4922,22 @@ func TestPrinter_Annotation(t *testing.T) {
 				strings.Repeat(" ", 20)+"match pattern",
 			),
 		},
+		"column near the edge hangs a word wider than the least text width": {
+			// The indent leaves the widest word its 24 cells.
+			input: "key: value",
+			width: 40,
+			annotation: line.Annotation{
+				Content:   strings.Repeat("a", 24) + " b",
+				Placement: line.Below,
+				Cols:      position.NewSpan(34, 34),
+			},
+			want: stringtest.JoinLF(
+				"key: value",
+				strings.Repeat(" ", 34)+"^",
+				strings.Repeat(" ", 16)+strings.Repeat("a", 24),
+				strings.Repeat(" ", 16)+"b",
+			),
+		},
 		"negative column renders at column zero": {
 			input:      "key: value",
 			width:      0,
