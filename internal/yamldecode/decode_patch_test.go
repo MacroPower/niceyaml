@@ -25070,13 +25070,11 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 	// entry or a comment can follow the text of an alias, so that text ends
 	// its last line. A block scalar then takes strip chomping, because its
 	// value does not hold the added line break. A blank after an alias gives
-	// the line break of the document to the name of the alias. A value that
-	// is itself the alias keeps the header and the end of the scalar, because
-	// no entry or comment follows it in the text. A scalar whose lines all
-	// end keeps its header too. A scalar without text takes double quotes. So
-	// does a scalar with an indentation indicator, one whose value ends in a
-	// space or a tab, one whose first content line starts with a tab, and one
-	// that is an explicit key.
+	// the line break of the document to the name of the alias. A scalar whose
+	// lines all end keeps its header. A scalar without text takes double
+	// quotes. So does a scalar with an indentation indicator, one whose value
+	// ends in a space or a tab, one whose first content line starts with a
+	// tab, and one that is an explicit key.
 	tcs := map[string]struct {
 		ref  string
 		src  string
@@ -25285,7 +25283,12 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 		"alias as the whole value": {
 			ref:  "a: &x |\n  t",
 			src:  "v: *x\n",
-			want: "|\n  t",
+			want: "|-\n  t\n",
+		},
+		"last line of blanks after strip chomping": {
+			ref:  "a: &x |-\n  t\n  ",
+			src:  "v:\n  - *x\n  - 3\n",
+			want: "- |-\n  t\n- 3",
 		},
 	}
 
@@ -25452,7 +25455,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutFinalNewline(t *testing.T) {
 		},
 		"value of an explicit key with a colon": {
 			src:  "v:\n  ? a\n  : |\n    t",
-			want: "? a\n: |\n  t",
+			want: "? a\n: |-\n  t\n",
 		},
 	}
 

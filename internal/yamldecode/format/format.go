@@ -572,10 +572,6 @@ type Formatter struct {
 	// them.
 	keyStart *token.Token
 	keyLine  string
-	// colonBelow counts the explicit keys that hold the node that the
-	// formatter writes and whose colon formatKeyWithoutColon writes on
-	// the line after the key.
-	colonBelow int
 	// liftedTag is a tag that the formatter writes before the scalar of
 	// the token lifted, and not in its own place, as liftsTag
 	// reports. scalarOrigin writes it.
@@ -2105,18 +2101,16 @@ func (f *Formatter) formatNan(n *ast.NanNode) string {
 // in double quotes too, as in "!!binary \"aGk=\"" for "!!binary >-\n  aG\n  k=".
 // The field quoted then holds the header, so origin writes the quotes.
 //
-// An entry, a colon, or a comment can follow the text of an alias on a line
-// of its own. A block scalar that ends a reference document can lack the
-// line break before that line, as in "a: &x |\n  t". So the formatter ends
-// the last line of such a scalar in the text of an alias. When the value
-// does not hold that line break, the header takes strip chomping, as in
-// "|-\n  t\n".
-//
-// The formatter writes a colon on a line of its own after an explicit key
-// without a colon. A block scalar at the end of a collection in such a key can
-// lack the line break before that line too, as in "? - |\n    t" at the end of
-// a document. So the formatter ends that scalar in the same way, as in
-// "? - |-\n    t\n: null".
+// A block scalar that ends its document can lack the line break after its
+// last line, as in "a: &x |\n  t". The formatter ends that line wherever the
+// scalar sits, for two reasons. First, a line can follow the scalar in the
+// text, such as an entry after an alias of the scalar, or the colon line of
+// an explicit key without a colon. Second, go-yaml does not fold the line
+// break before a last line of one character that ends the input. It reads
+// ">-\n  foo\n  b" as "foo\nb", where the value is "foo b". When the value
+// does not hold the added line break, the header takes strip chomping, as in
+// "|-\n  t\n". The formatter does not add a line break to a scalar whose last
+// line ends before a line of spaces, as in "|-\n  t\n  ".
 func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
 	content := f.origin(n.Value.Token)
 	if strings.Contains(n.Start.Value, "+") {
@@ -2146,7 +2140,6 @@ func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
 		comment = f.formatCommentGroup(g)
 	}
 	ended := endsLastLine(header+comment, n)
-	open := !ended && (f.aliases > 0 || f.colonBelow > 0)
 	switch {
 	case quoted:
 		if ended {
@@ -2158,11 +2151,11 @@ func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
 			}
 		} else {
 			content = ""
+			if !endsWithLineBreak(header + comment) {
+				content = "\n"
+			}
 		}
-		if open && !endsWithLineBreak(header+comment) {
-			content = "\n"
-		}
-	case open:
+	case !ended && !endsWithLineBreak(strings.TrimRight(content, " ")):
 		if !endsWithLineBreak(n.Value.Value) {
 			header = strings.Replace(header, n.Start.Value, strippedHeader(n.Start.Value), 1)
 		}
@@ -4365,9 +4358,7 @@ func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast
 		}
 	} else {
 		f.verbatimKeyTags = f.scalarKey(n)
-		f.colonBelow++
 		text = f.formatKeyText(n.Key)
-		f.colonBelow--
 		f.verbatimKeyTags = false
 		comment = f.formatCommentGroup(n.Key.GetComment())
 	}

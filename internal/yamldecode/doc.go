@@ -88,12 +88,13 @@
 // itself that alias keeps the name, as in "&x null".
 // Go-yaml also refuses a line break between a core scalar tag, such as
 // "!!str", and the header of a block scalar. So the text writes the tag on the
-// line of the header. A block scalar can end a reference document without a
-// final line break. The text of an alias in a collection then ends the last
-// line of that scalar, and the header takes strip chomping when the value does
-// not hold the added line break. The text ends a block scalar in the same way
-// when the scalar ends a collection in an explicit key without a colon, because
-// a colon takes the line after the key. Go-yaml compares block scalar keys by
+// line of the header. A block scalar can end a document without a final line
+// break. The text ends the last line of such a scalar, and the header takes
+// strip chomping when the value does not hold the added line break. An entry or
+// a colon can then take the line after the scalar, as after an alias or an
+// explicit key without a colon. Go-yaml also does not fold the line break
+// before a last line of one character that ends the input, so it reads
+// ">-\n  foo\n  b" as "foo\nb". Go-yaml compares block scalar keys by
 // their headers, and it counts the indent of a value from the content of such a
 // key. So the text writes a block scalar that is itself an explicit key in
 // double quotes, as in "? \"a\\nb\"\n: 1" for "? |-\n  a\n  b\n: 1". Go-yaml

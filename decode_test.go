@@ -49211,6 +49211,89 @@ func TestDocument_Decode_TextOfBlockScalarEndingInBlanks(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfBlockScalarWithoutFinalLineBreak(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// Go-yaml does not fold the line break before a last line of one
+	// character that ends the input without a line break. A type that reads
+	// text gets a block scalar with a line break after its last line. Go-yaml
+	// and niceyaml read the text as the document reads the value.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"folded scalar with strip chomping": {
+			input: "v: >-\n  foo\n  b",
+			want:  ">-\n  foo\n  b\n",
+		},
+		"folded scalar with clip chomping": {
+			input: "v: >\n  foo\n  .",
+			want:  ">-\n  foo\n  .\n",
+		},
+		"folded scalar with keep chomping": {
+			input: "v: >+\n  foo\n  b",
+			want:  ">-\n  foo\n  b\n",
+		},
+		"value of a mapping": {
+			input: "v:\n  k: >-\n    foo\n    b",
+			want:  "k: >-\n  foo\n  b\n",
+		},
+		"empty line before the last line": {
+			input: "v:\n  k: >-\n    foo\n\n    b",
+			want:  "k: >-\n  foo\n\n  b\n",
+		},
+		"item of a sequence": {
+			input: "v:\n  - >-\n    foo\n    b",
+			want:  "- >-\n  foo\n  b\n",
+		},
+		"comment after the header": {
+			input: "v: >- # c\n  foo\n  b",
+			want:  ">- # c\n  foo\n  b\n",
+		},
+		"str tag": {
+			input: "v: !!str >-\n  foo\n  b",
+			want:  "!!str >-\n  foo\n  b\n",
+		},
+		"literal scalar": {
+			input: "v: |\n  foo",
+			want:  "|-\n  foo\n",
+		},
+		"scalar without content": {
+			input: "v: |",
+			want:  "\"\"\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, all["v"], decoded)
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, all["v"], goyaml)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfBlockScalarKey(t *testing.T) {
 	t.Parallel()
 

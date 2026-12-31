@@ -131,17 +131,6 @@
  	// block is the column, counted from 0, of the block collection that
  	// holds the node that the formatter writes, in the document of the
  	// node. At the root of the text, it is the indent that the formatter
-@@ -456,6 +460,10 @@
- 	// them.
- 	keyStart *token.Token
- 	keyLine  string
-+	// colonBelow counts the explicit keys that hold the node that the
-+	// formatter writes and whose colon formatKeyWithoutColon writes on
-+	// the line after the key.
-+	colonBelow int
- 	// liftedTag is a tag that the formatter writes before the scalar of
- 	// the token lifted, and not in its own place, as liftsTag
- 	// reports. scalarOrigin writes it.
 @@ -486,6 +494,9 @@
  	// text holds the text of each comment that starts a line below the
  	// token before them.
@@ -479,7 +468,7 @@
  //
  // niceyaml: the parse of internal/docparse indents the empty lines at the
  // end of a block scalar with the keep indicator "+". Go-yaml's printer
-@@ -1456,6 +1668,22 @@
+@@ -1456,6 +1668,21 @@
  // it. The quotes hold the content, so the text leaves out the content lines.
  // The token of the content also holds the indent of the next entry, and the
  // text keeps that indent.
@@ -488,21 +477,20 @@
 +// in double quotes too, as in "!!binary \"aGk=\"" for "!!binary >-\n  aG\n  k=".
 +// The field quoted then holds the header, so origin writes the quotes.
 +//
-+// An entry, a colon, or a comment can follow the text of an alias on a line
-+// of its own. A block scalar that ends a reference document can lack the
-+// line break before that line, as in "a: &x |\n  t". So the formatter ends
-+// the last line of such a scalar in the text of an alias. When the value
-+// does not hold that line break, the header takes strip chomping, as in
-+// "|-\n  t\n".
-+//
-+// The formatter writes a colon on a line of its own after an explicit key
-+// without a colon. A block scalar that ends such a key can lack the line
-+// break before that line too, as in "? |\n  t" at the end of a document. So
-+// the formatter ends that scalar in the same way, as in "? |-\n  t\n:".
++// A block scalar that ends its document can lack the line break after its
++// last line, as in "a: &x |\n  t". The formatter ends that line wherever the
++// scalar sits, for two reasons. First, a line can follow the scalar in the
++// text, such as an entry after an alias of the scalar, or the colon line of
++// an explicit key without a colon. Second, go-yaml does not fold the line
++// break before a last line of one character that ends the input. It reads
++// ">-\n  foo\n  b" as "foo\nb", where the value is "foo b". When the value
++// does not hold the added line break, the header takes strip chomping, as in
++// "|-\n  t\n". The formatter does not add a line break to a scalar whose last
++// line ends before a line of spaces, as in "|-\n  t\n  ".
  func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
  	content := f.origin(n.Value.Token)
  	if strings.Contains(n.Start.Value, "+") {
-@@ -1463,8 +1691,86 @@
+@@ -1463,8 +1691,85 @@
  			content = blankline.Bare(content, indent)
  		}
  	}
@@ -528,7 +516,6 @@
 +		comment = f.formatCommentGroup(g)
 +	}
 +	ended := endsLastLine(header+comment, n)
-+	open := !ended && (f.aliases > 0 || f.colonBelow > 0)
 +	switch {
 +	case quoted:
 +		if ended {
@@ -540,11 +527,11 @@
 +			}
 +		} else {
 +			content = ""
++			if !endsWithLineBreak(header + comment) {
++				content = "\n"
++			}
 +		}
-+		if open && !endsWithLineBreak(header+comment) {
-+			content = "\n"
-+		}
-+	case open:
++	case !ended && !endsWithLineBreak(strings.TrimRight(content, " ")):
 +		if !endsWithLineBreak(n.Value.Value) {
 +			header = strings.Replace(header, n.Start.Value, strippedHeader(n.Start.Value), 1)
 +		}
@@ -971,16 +958,6 @@
  			if depth == 0 {
  				return p
  			}
-@@ -2777,7 +3239,9 @@
- 			text = trimmed + " " + nullText(explicit.Value) + text[len(trimmed):]
- 		}
- 	} else {
-+		f.colonBelow++
- 		text = f.formatKeyText(n.Key)
-+		f.colonBelow--
- 		comment = f.formatCommentGroup(n.Key.GetComment())
- 	}
- 	colon := explicit.Start.Position.Column
 @@ -2920,6 +3384,89 @@
  	}
  }
