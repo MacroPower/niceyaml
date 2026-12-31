@@ -2511,7 +2511,9 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 		// starts the next line. Go-yaml's formatter writes that token at
 		// the start of the line, left of the block node that holds the
 		// sequence, where the parser refuses it. The token keeps its
-		// column in the document instead.
+		// column in the document instead. When the key has a line comment of
+		// its own, formatMappingKey writes the comment after the `?` on the
+		// line of the `?`, and the key starts on the next line.
 		keyComment += tailIndent(explicit)
 	}
 	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && keyComment != "" && indicatorLineComment(explicit) &&
@@ -7874,6 +7876,13 @@ func tagDefault(n ast.Node) (string, bool) {
 // break after the `?` when the node starts on a later line, unless
 // flowSequenceKeyWithoutColon reports the key. A caller that writes the
 // comment right after the `?` drops that line break.
+//
+// The comment after the colon of the key takes the place of the comment on
+// the line of the `?` in the comment group of the key, as in
+// "? # d\n  a\n: # c\n  2". The line comment of a key without a colon takes
+// that place too, as in "? # d\n  a # c" and "{? # d\n  a # c\n  }". No node
+// holds the comment on the line of the `?` then. So formatMappingKey writes
+// that comment after the `?`, as unheldLineComment finds it.
 func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
 	outer := f.keyLiteral
 	f.keyLiteral, _ = blockScalarOf(n.Value)
@@ -7883,6 +7892,13 @@ func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
 	node := f.formatCommentsFirst(n.Value, start)
 	if !strings.HasSuffix(indicator, n.Start.Value) {
 		return indicator + node
+	}
+	if cm := f.unheldLineComment(n.Start); cm != nil && f.existsComment {
+		if !f.written[cm] {
+			f.spend(cm)
+		}
+		f.write(cm)
+		return commentAfterIndicator(indicator+node, lineBlanks(cm))
 	}
 	switch {
 	case startsWithLineBreak(node):
@@ -7904,7 +7920,9 @@ func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
 // a key. Go-yaml inserts a null value in front of a value left of the `?`
 // in a flow sequence, and it refuses the null that follows. So the node
 // of such a key stays on the line of the `?` in the text, and
-// formatMappingKey leaves out its line break after the `?`.
+// formatMappingKey leaves out its line break after the `?`. Only a comment
+// after the `?` that no node holds puts the node on the next line, because
+// formatMappingKey writes that comment on the line of the `?`.
 func (f *Formatter) flowSequenceKeyWithoutColon(n *ast.MappingKeyNode) bool {
 	if len(f.flowSequences) == 0 || !f.flowSequences[len(f.flowSequences)-1] {
 		return false
@@ -7953,12 +7971,12 @@ func indicatorLineComment(key *ast.MappingKeyNode) bool {
 	return pos != nil && key.Start.Position != nil && pos.Line == key.Start.Position.Line
 }
 
-// commentAfterIndicator returns key, the text of an explicit key that
-// indicatorLineComment reports, with comment on the line of its `?`, as
-// in "? # c\n  a". The comment ends that line with its own line break, or
-// with "\n" when it has none. formatMappingKey writes a space and a line
-// break after the `?` when a comment follows it on its line. The comment
-// now ends the line of the `?`, so that line break goes.
+// commentAfterIndicator returns key, the text of an explicit key, with
+// comment on the line of its `?`, as in "? # c\n  a". The comment ends that
+// line with its own line break, or with "\n" when it has none.
+// formatMappingKey can write a space and a line break after the `?` when a
+// comment follows it on its line. The comment already ends the line of the
+// `?`, so commentAfterIndicator drops that space and that line break.
 func commentAfterIndicator(key, comment string) string {
 	i := strings.Index(key, "?") + 1
 	body := strings.TrimRight(comment, " \t\r\n")

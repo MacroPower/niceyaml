@@ -1392,7 +1392,7 @@
  		default:
  			if prev.Type != token.TagType {
 @@ -6584,7 +7218,7 @@
- // comment right after the `?` drops that line break.
+ // that comment after the `?`, as unheldLineComment finds it.
  func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
  	indicator := f.keyIndicator(n.Start)
 -	start := startToken(n.Value)

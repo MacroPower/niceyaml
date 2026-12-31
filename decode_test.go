@@ -47782,11 +47782,10 @@ func TestDocument_Decode_TextOfCommentOfExplicitKeyIndicator(t *testing.T) {
 	// flow mapping without a colon gets ": null" on its line. A key of a
 	// flow sequence without a colon stays on the line of the "?", and the
 	// comment follows its null. The token after such a key keeps its
-	// column. A line comment of the colon replaces the comment of the "?".
-	// In a flow collection, the colon can share the line of the "?", and
-	// its comment stays after it. The text reads as the value that a
-	// decode of the document into any gives, and go-yaml reads it as that
-	// value too.
+	// column. A line comment of the colon remains after the colon. In a flow
+	// collection, the colon can share the line of the "?". The text reads
+	// as the value that a decode of the document into any gives, and
+	// go-yaml reads it as that value too.
 	tcs := map[string]struct {
 		input string
 		want  rawString
@@ -47913,7 +47912,7 @@ func TestDocument_Decode_TextOfCommentOfExplicitKeyIndicator(t *testing.T) {
 		},
 		"colon with a line comment": {
 			input: "v:\n  ? # x\n    a\n  : # v\n    1\n",
-			want:  "? \n  a\n: # v\n  1\n",
+			want:  "? # x\n  a\n: # v\n  1\n",
 		},
 	}
 
@@ -47938,6 +47937,129 @@ func TestDocument_Decode_TextOfCommentOfExplicitKeyIndicator(t *testing.T) {
 
 			require.NoError(t, yaml.Unmarshal([]byte(got["v"]), &stock))
 			assert.Equal(t, want["v"], stock)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfCommentsOfExplicitKeyIndicatorAndColon(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets both the comment on the line of the "?"
+	// of an explicit key and the comment on the line of the colon after
+	// that key. An explicit key that the text writes as an implicit key has
+	// the comment of the "?" on the line above it. The text of a key without
+	// a colon holds the comment of the "?" and the line comment of the key.
+	// The text reads as the document reads.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"scalar key": {
+			input: "? # d\n  a\n: # c\n  2\n",
+			want:  "? # d\n  a\n: # c\n  2\n",
+		},
+		"sequence key": {
+			input: "? # d\n  - 1\n: # c\n  - 2\n",
+			want:  "? # d\n  - 1\n: # c\n  - 2\n",
+		},
+		"mapping key": {
+			input: "? # d\n  k: 1\n  j: 2\n: # c\n  k: 3\n",
+			want:  "? # d\n  k: 1\n  j: 2\n: # c\n  k: 3\n",
+		},
+		"explicit key inside the key": {
+			input: "? # d\n  ? # e\n    k\n  : # f\n    1\n: # c\n  2\n",
+			want:  "? # d\n  ? # e\n    k\n  : # f\n    1\n: # c\n  2\n",
+		},
+		"anchored and tagged key": {
+			input: "? # d\n  &x !!str a\n: # c\n  2\n",
+			want:  "? # d\n  &x !!str a\n: # c\n  2\n",
+		},
+		"comment lines around the comments": {
+			input: "# e\n? # d\n  # f\n  a\n# g\n: # c\n  # h\n  2\n",
+			want:  "# e\n? # d\n  # f\n  a\n# g\n: # c\n  # h\n  2\n",
+		},
+		"line comment of the key": {
+			input: "? # d\n  a # e\n: # c\n  2\n",
+			want:  "? # d\n  a # e\n: # c\n  2\n",
+		},
+		"line comment of a key without a colon": {
+			input: "? # d\n  a # c\n",
+			want:  "? # d\n  a # c\n: null # c\n",
+		},
+		"blank line below the comment": {
+			input: "? # d\n\n  a\n: # c\n  2\n",
+			want:  "? # d\n\n  a\n: # c\n  2\n",
+		},
+		"two pairs": {
+			input: "? # d\n  a\n: # c\n  2\n? # f\n  b\n: # g\n  3\n",
+			want:  "? # d\n  a\n: # c\n  2\n? # f\n  b\n: # g\n  3\n",
+		},
+		"sequence entry": {
+			input: "- ? # d\n    a\n  : # c\n    2\n",
+			want:  "- ? # d\n    a\n  : # c\n    2\n",
+		},
+		"crlf line breaks": {
+			input: "? # d\r\n  a\r\n: # c\r\n  2\r\n",
+			want:  "? # d\r\n  a\r\n: # c\r\n  2\r\n",
+		},
+		"empty value": {
+			input: "? # d\n  a\n: # c\n",
+			want:  "? # d\n  a\n: null # c\n",
+		},
+		"quoted key before a block scalar": {
+			input: "? # d\n  'a'\n: # c\n  |\n  t\n",
+			want:  "# d\n'a': # c\n  |\n  t\n",
+		},
+		"merge key": {
+			input: "? # d\n  <<\n: # c\n  k: 2\n",
+			want:  "# d\n<<: # c\n  k: 2\n",
+		},
+		"alias of the mapping": {
+			input: "s: &q\n  ? # d\n    a\n  : # c\n    2\nt: *q\n",
+			want:  "s: &q\n  ? # d\n    a\n  : # c\n    2\nt:\n  ? # d\n    a\n  : # c\n    2\n",
+		},
+		"alias in the key": {
+			input: "s: &q 1\n? # d\n  - *q\n: # c\n  2\n",
+			want:  "s: &q 1\n? # d\n  - 1\n: # c\n  2\n",
+		},
+		"flow mapping": {
+			input: "r: {? # d\n  a\n  : # c\n  2}\n",
+			want:  "r: {? # d\n  a\n  : # c\n  2}\n",
+		},
+		"flow mapping with the colon on the line of the key": {
+			input: "r: {? # d\n  a: # c\n  2}\n",
+			want:  "r: {? # d\n  a: # c\n  2}\n",
+		},
+		"flow mapping with a line comment of a key without a colon": {
+			input: "r: {? # d\n  a # c\n  }\n",
+			want:  "r: {? # d\n  a : null # c\n  }\n",
+		},
+		"flow sequence": {
+			input: "r: [? # d\n  a\n  : # c\n  2]\n",
+			want:  "r: [{? # d\n  a\n  : # c\n  2}]\n",
+		},
+		"flow sequence with a line comment of a key without a colon": {
+			input: "r: [k, ? # d\n  a # c\n  ]\n",
+			want:  "r: [k, {? # d\n  a : null # c\n  }]\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, reread)
 		})
 	}
 }

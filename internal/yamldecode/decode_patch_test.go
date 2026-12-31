@@ -7512,9 +7512,9 @@ func TestUnmarshalerBytesCommentOfExplicitKeyIndicator(t *testing.T) {
 	// line of that value falls left of the block node. A key of a flow
 	// mapping without a colon gets ": null" on its line. A key of a flow
 	// sequence without a colon stays on the line of the "?", and the
-	// comment follows its null. A line comment of the colon replaces the
-	// comment of the "?". In a flow mapping, the colon can share the line
-	// of the "?", and its comment stays after it.
+	// comment follows its null. A line comment of the colon remains after
+	// the colon. In a flow mapping, the colon can share the line of the
+	// "?".
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -7557,7 +7557,7 @@ func TestUnmarshalerBytesCommentOfExplicitKeyIndicator(t *testing.T) {
 		},
 		"colon with a line comment": {
 			src:  "v:\n  ? # x\n    a\n  : # v\n    1\n",
-			want: "? \n  a\n: # v\n  1",
+			want: "? # x\n  a\n: # v\n  1",
 		},
 	}
 

@@ -749,8 +749,8 @@
  	if f.flow > 0 && propsAboveFlowKey(n.Key) {
  		// niceyaml: go-yaml refuses a tag or an anchor of an implicit
 @@ -7248,6 +7571,9 @@
- // flowSequenceKeyWithoutColon reports the key. A caller that writes the
- // comment right after the `?` drops that line break.
+ // holds the comment on the line of the `?` then. So formatMappingKey writes
+ // that comment after the `?`, as unheldLineComment finds it.
  func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
 +	outer := f.keyLiteral
 +	f.keyLiteral, _ = blockScalarOf(n.Value)
