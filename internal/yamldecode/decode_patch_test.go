@@ -7604,12 +7604,12 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 	// space follows the "?" when a line comment follows it. Without
 	// CommentToMap, the text leaves the comment out, and go-yaml's lexer
 	// reads a "?" that ends its line as a plain scalar. With CommentToMap,
-	// the comment moves to a later line of the text, and the node of the
-	// key keeps its own line. A key without a colon in a flow sequence is
-	// the exception, and it stays on the line of its "?". On the line of
-	// the "?", the first line of the node would take a column apart from
-	// the lines after it. The want field holds the text without
-	// CommentToMap, and the wantComments field holds the text with it.
+	// the comment remains on the line of the "?", and the node of the key
+	// keeps its own line. A key without a colon in a flow sequence is the
+	// exception, and it remains on the line of its "?". On the line of the
+	// "?", the first line of the node would take a column apart from the
+	// lines after it. The want field holds the text without CommentToMap,
+	// and the wantComments field holds the text with it.
 	tcs := map[string]struct {
 		src          string
 		want         string
@@ -7618,12 +7618,12 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 		"explicit key in a sequence entry": {
 			src:          "v:\n  - ? # c\n      ? a\n",
 			want:         "- ? \n    ? a\n    : null\n  : null",
-			wantComments: "- ? \n    ? a\n    : null\n  : null # c",
+			wantComments: "- ? # c\n    ? a\n    : null\n  : null",
 		},
 		"explicit key": {
 			src:          "v:\n  ? # c\n    ? a\n",
 			want:         "? \n  ? a\n  : null\n: null",
-			wantComments: "? \n  ? a\n  : null\n: null # c",
+			wantComments: "? # c\n  ? a\n  : null\n: null",
 		},
 		"explicit key with values": {
 			src:          "v:\n  ? # c\n    ? a\n    : 1\n  : 2\n",
@@ -7633,47 +7633,47 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 		"comment line before an explicit key": {
 			src:          "v:\n  - ? # c\n      # d\n      ? a\n",
 			want:         "- ? \n\n    ? a\n    : null\n  : null",
-			wantComments: "- ? \n    # d\n    ? a\n    : null\n  : null # c",
+			wantComments: "- ? # c\n    # d\n    ? a\n    : null\n  : null",
 		},
 		"explicit key with a comment": {
 			src:          "v:\n  - ? # c\n      ? # d\n        a\n",
 			want:         "- ? \n    ? \n      a\n    : null\n  : null",
-			wantComments: "- ? \n    ? \n      a\n    : null # d\n  : null # c",
+			wantComments: "- ? # c\n    ? # d\n      a\n    : null\n  : null",
 		},
 		"explicit keys": {
 			src:          "v:\n  ? # c\n    ? b\n    ? a\n",
 			want:         "? \n  ? b\n  : null\n  ? a\n  : null\n: null",
-			wantComments: "? \n  ? b\n  : null\n  ? a\n  : null\n: null # c",
+			wantComments: "? # c\n  ? b\n  : null\n  ? a\n  : null\n: null",
 		},
 		"nested explicit key": {
 			src:          "v:\n  ? # c\n    ? ? a\n",
 			want:         "? \n  ? ? a\n    : null\n  : null\n: null",
-			wantComments: "? \n  ? ? a\n    : null\n  : null\n: null # c",
+			wantComments: "? # c\n  ? ? a\n    : null\n  : null\n: null",
 		},
 		"explicit keys with comments": {
 			src:          "v:\n  - ? # c\n      ? # d\n        ? a\n",
 			want:         "- ? \n    ? \n      ? a\n      : null\n    : null\n  : null",
-			wantComments: "- ? \n    ? \n      ? a\n      : null\n    : null # d\n  : null # c",
+			wantComments: "- ? # c\n    ? # d\n      ? a\n      : null\n    : null\n  : null",
 		},
 		"block sequence under explicit keys with comments": {
 			src:          "v:\n  ? # c\n    ? # d\n      - a\n",
 			want:         "? \n  ? \n    - a\n  : null\n: null",
-			wantComments: "? \n  ? \n    - a # d\n  : null\n: null # c",
+			wantComments: "? # c\n  ? # d\n    - a\n  : null\n: null",
 		},
 		"block sequence": {
 			src:          "v:\n  - ? # c\n      - a\n",
 			want:         "- ? \n    - a\n  : null",
-			wantComments: "- ? \n    - a # c\n  : null",
+			wantComments: "- ? # c\n    - a\n  : null",
 		},
 		"block mapping": {
 			src:          "v:\n  - ? # c\n      a: 1\n",
 			want:         "- ? \n    a: 1\n  : null",
-			wantComments: "- ? \n    a: 1 # c\n  : null",
+			wantComments: "- ? # c\n    a: 1\n  : null",
 		},
 		"block mapping with two entries": {
 			src:          "v:\n  ? # c\n    a: 1\n    b: 2\n",
 			want:         "? \n  a: 1\n  b: 2\n: null",
-			wantComments: "? \n  a: 1\n  b: 2 # c\n: null",
+			wantComments: "? # c\n  a: 1\n  b: 2\n: null",
 		},
 		"scalar with a value": {
 			src:          "v:\n  ? # c\n    a\n  : 1\n",
@@ -7683,7 +7683,7 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 		"tab before the comment": {
 			src:          "v:\n  ? \t# c\n    a\n",
 			want:         "? \n  a\n: null",
-			wantComments: "? \n  a # c\n: null",
+			wantComments: "? # c\n  a\n: null",
 		},
 		"flow mapping": {
 			src:          "v: {? # c\n  a: 1}\n",

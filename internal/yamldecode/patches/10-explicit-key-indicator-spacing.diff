@@ -448,7 +448,7 @@
 +// when the text of the node starts with a line break. A `?` whose text
 +// already ends with a blank keeps its text.
 +//
-+// With comments, the formatter moves such a comment to a later line. The
++// With comments, formatMappingKey leaves such a comment to its caller. The
 +// comment takes the line break after it along. The text of the node then
 +// starts with the indent of its line in the document. The formatter takes
 +// off the indent of the text only after a line break. On the line of the

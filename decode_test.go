@@ -48082,6 +48082,78 @@ func TestDocument_Decode_TextOfCommentsOfExplicitKeyIndicatorAndColon(t *testing
 			input: "? [1,\n  2] # c\n",
 			want:  "? [1,\n  2] # c\n: null\n",
 		},
+		"scalar key without a colon": {
+			input: "? # c\n  a\n",
+			want:  "? # c\n  a\n: null\n",
+		},
+		"scalar key without a colon at the end of the text": {
+			input: "? # c\n  a",
+			want:  "? # c\n  a\n: null",
+		},
+		"quoted key without a colon": {
+			input: "? # c\n  'a'\nb: 1\n",
+			want:  "? # c\n  'a'\n: null\nb: 1\n",
+		},
+		"sequence key without a colon": {
+			input: "? # c\n  - 1\n  - 2\n",
+			want:  "? # c\n  - 1\n  - 2\n: null\n",
+		},
+		"mapping key without a colon": {
+			input: "? # c\n  k: 1\n  j: 2\n",
+			want:  "? # c\n  k: 1\n  j: 2\n: null\n",
+		},
+		"anchored and tagged key without a colon": {
+			input: "? # c\n  &x !!str a\n",
+			want:  "? # c\n  &x !!str a\n: null\n",
+		},
+		"tag without a colon": {
+			input: "? # c\n  !t\nb: 1\n",
+			want:  "? # c\n  !t\n: null\nb: 1\n",
+		},
+		"anchor without a colon": {
+			input: "? # c\n  &x\nb: 1\n",
+			want:  "? # c\n  &x null\n: null\nb: 1\n",
+		},
+		"anchor with a line comment without a colon": {
+			input: "? # c\n  &x # d\n",
+			want:  "? # c\n  &x null # d\n: null\n",
+		},
+		"tag with a line comment without a colon": {
+			input: "? # c\n  !t # d\nb: 1\n",
+			want:  "? # c\n  !t # d\n: null\nb: 1\n",
+		},
+		"tag above an anchor with a line comment without a colon": {
+			input: "? # c\n  !t &x # d\n",
+			want:  "? # c\n  &x null # d\n: null\n",
+		},
+		"indicator without a node and a colon": {
+			input: "? # c\n",
+			want:  "? null # c\n: null\n",
+		},
+		"comment line above a key without a colon": {
+			input: "? # c\n  # d\n  a\n",
+			want:  "? # c\n  # d\n  a\n: null\n",
+		},
+		"keys without a colon": {
+			input: "? # c\n  a\n? # d\n  b\nk: 1\n",
+			want:  "? # c\n  a\n: null\n? # d\n  b\n: null\nk: 1\n",
+		},
+		"explicit key inside a key without a colon": {
+			input: "? # c\n  ? # d\n    a\n",
+			want:  "? # c\n  ? # d\n    a\n  : null\n: null\n",
+		},
+		"alias as a key without a colon": {
+			input: "s: &q 1\n? # c\n  *q\nb: 1\n",
+			want:  "s: &q 1\n? # c\n  1\n: null\nb: 1\n",
+		},
+		"alias of a mapping with a key without a colon": {
+			input: "s: &q\n  ? # c\n    a\nt: *q\n",
+			want:  "s: &q\n  ? # c\n    a\n  : null\nt:\n  ? # c\n    a\n  : null\n",
+		},
+		"crlf line breaks and a key without a colon": {
+			input: "? # c\r\n  a\r\n",
+			want:  "? # c\r\n  a\r\n: null\n",
+		},
 		"line comment of an aliased key without a colon": {
 			input: "s: &q\n  ?\n    a # c\nt: *q\n",
 			want:  "s: &q\n  ? \n    a # c\n  : null\nt:\n  ? \n    a # c\n  : null\n",

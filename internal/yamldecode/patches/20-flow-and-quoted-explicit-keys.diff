@@ -220,7 +220,7 @@
  // colonText returns the text of the colon of n without the text after the
  // ":". That text is ":", unless the key of n is a tag whose line holds the
  // colon. The key under the `?` of an explicit key counts too. The scanner
-@@ -2538,6 +2713,12 @@
+@@ -2538,6 +2713,13 @@
  // colon on its line, because a scalar at the indent of the mapping does
  // not read as the value of the pair.
  //
@@ -228,18 +228,25 @@
 +// "? # d\n  a", or the line comment after a node that ends on a later line,
 +// as in "?\n  a # c". The node of the key holds that line comment too, so
 +// the text of the key ends with it, and the formatter does not write it
-+// again after the null.
++// again after the null. A comment above the node, on the line of the `?`,
++// keeps that line.
 +//
  // The text of the key can end with the line breaks that end its line and
  // with the indent of the next line. The colon then takes the line after
  // those line breaks, and a line break and that indent follow the colon
-@@ -2567,7 +2748,9 @@
+@@ -2567,7 +2748,15 @@
  		text, comment = f.formatNullKey(explicit)
  	} else {
  		text = f.formatKeyText(n.Key)
 -		comment = f.formatCommentGroup(n.Key.GetComment())
 +		if indicatorLineComment(explicit) {
 +			comment = f.formatCommentGroup(n.Key.GetComment())
++		}
++		if comment != "" {
++			// niceyaml: the comment remains on the line of the `?`, above
++			// the node, as in "? # d\n  a\n: null".
++			text = commentAfterIndicator(text, comment)
++			comment = ""
 +		}
  	}
  	colon := explicit.Start.Position.Column

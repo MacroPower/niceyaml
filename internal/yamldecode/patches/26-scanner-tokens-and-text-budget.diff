@@ -1712,7 +1712,7 @@
 +// does not end with the `?` keeps its text, as the text "? \n" of
 +// "? \n  a" does.
  //
- // With comments, the formatter moves such a comment to a later line. The
+ // With comments, formatMappingKey leaves such a comment to its caller. The
  // comment takes the line break after it along. The text of the node then
 @@ -7672,28 +7987,43 @@
  		next.Position.Line == tk.Position.Line

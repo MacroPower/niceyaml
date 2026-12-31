@@ -4443,7 +4443,8 @@ func hasColon(n *ast.MappingValueNode) bool {
 // "? # d\n  a", or the line comment after a node that ends on a later line,
 // as in "?\n  a # c". The node of the key holds that line comment too, so
 // the text of the key ends with it, and the formatter does not write it
-// again after the null.
+// again after the null. A comment above the node, on the line of the `?`,
+// keeps that line.
 //
 // The text of the key can end with the line breaks that end its line and
 // with the indent of the next line. The colon then takes the line after
@@ -4478,6 +4479,12 @@ func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast
 		f.verbatimKeyTags = false
 		if indicatorLineComment(explicit) {
 			comment = f.formatCommentGroup(n.Key.GetComment())
+		}
+		if comment != "" {
+			// niceyaml: the comment remains on the line of the `?`, above
+			// the node, as in "? # d\n  a\n: null".
+			text = commentAfterIndicator(text, comment)
+			comment = ""
 		}
 	}
 	colon := explicit.Start.Position.Column
@@ -8028,7 +8035,7 @@ func tagDefault(n ast.Node) (string, bool) {
 // does not end with the `?` keeps its text, as the text "? \n" of
 // "? \n  a" does.
 //
-// With comments, the formatter moves such a comment to a later line. The
+// With comments, formatMappingKey leaves such a comment to its caller. The
 // comment takes the line break after it along. The text of the node then
 // starts with the indent of its line in the document. The formatter takes
 // off the indent of the text only after a line break. On the line of the
