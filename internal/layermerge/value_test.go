@@ -19,9 +19,9 @@ import (
 // errUnnamed stands for the error of a key with no name.
 var errUnnamed = errors.New("unnamed key")
 
-// read returns the value a [layermerge.Reader] reads from the document of
-// input, as the layer at index layer. The first document of each of refs
-// is a reference document of the layer.
+// read returns the value that a [layermerge.Reader] reads from the first
+// document of input, as the layer at index layer. The first document of
+// each of refs is a reference document of the layer.
 func read(tb testing.TB, input string, layer int, refs ...string) (*layermerge.Value, error) {
 	tb.Helper()
 
@@ -76,9 +76,9 @@ func mergeAppending(tb testing.TB, appends layermerge.Appends, layers ...string)
 	return root
 }
 
-// readPositions returns the value a [layermerge.Reader] reads from the
-// document of input, as the layer at index layer, whose errors report
-// positions when positions is true.
+// readPositions returns the value that a [layermerge.Reader] reads from
+// the first document of input, as the layer at index layer. The errors of
+// that layer report positions when positions is true.
 func readPositions(tb testing.TB, input string, layer int, positions bool) *layermerge.Value {
 	tb.Helper()
 
@@ -595,8 +595,8 @@ func TestValue_ErrorLayer(t *testing.T) {
 func TestValue_Carry(t *testing.T) {
 	t.Parallel()
 
-	// The merged layers remove b, which the text of their merge leaves
-	// out, so a layer that reads that text carries the removal.
+	// The upper layer of held removes b, and the text of held leaves b out.
+	// Carry adds the removal to a layer that a reader reads from that text.
 	held := merge(t, stringtest.LinesLF("a: 1", "b: 2", "c: 3"), "b: null\n")
 
 	v, err := read(t, layermerge.Text("", held), 2)

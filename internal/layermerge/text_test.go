@@ -15,7 +15,7 @@ func TestText(t *testing.T) {
 	t.Parallel()
 
 	// Each case holds the value under the key a, as the layer spells it,
-	// and the text the merged document writes for it.
+	// and the text that the merged document writes for it.
 	tcs := map[string]struct {
 		value string
 		want  string
@@ -51,8 +51,8 @@ func TestText(t *testing.T) {
 
 			assert.Equal(t, want, layermerge.Text("", v))
 
-			// Text writes "a:" and then the value at the indent of a key
-			// of the root, as Size measures it.
+			// Text writes "a:" and then the bytes that Size counts for a
+			// value under a key of the root.
 			a, found := v.Find(paths.Current().Child("a"))
 			require.True(t, found)
 

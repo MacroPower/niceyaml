@@ -33,7 +33,7 @@ type spelling struct {
 type respelling struct {
 	// The source argument of the call.
 	source string
-	// The result of the call.
+	// The text that the call found.
 	spelling
 
 	// The bare argument of the call.
@@ -84,7 +84,9 @@ func (s spelling) holdsNull() bool {
 //   - The outermost tag alone, when bare is set.
 //   - The outermost tag before the value that it reads, in quotes, as in
 //     `!!str "16"`.
-//   - The same texts for each later tag on the way to the node.
+//   - The same texts for each later tag on the way to the node. Only a tag
+//     above an alias takes the text in quotes, because a tag below the
+//     last alias reads the text of the node.
 //   - Source without a tag.
 //
 // Respell tries only the first tag that does not convert a scalar, as
@@ -93,7 +95,8 @@ func (s spelling) holdsNull() bool {
 //
 // Respell skips source after a tag that reads a null as another value. So
 // "!!binary *x" becomes `!!binary ""` when x anchors "!!null aGk=".
-// Respell reports false when no text reads as the alias does.
+// Respell reports false when no text reads as the alias does, and when the
+// alias does not decode.
 //
 // The reader keeps the last result of each outermost tag, because the
 // aliases of one anchor all reach the tags of that anchor.
@@ -173,10 +176,10 @@ func (r *Reader) findSpelling(tag takenTag, source string, bare bool) (spelling,
 }
 
 // convertsScalar reports whether the decoder converts a scalar under tag,
-// also when tag lies on an alias. It converts one under a tag of the YAML
-// core schema for a scalar, and under a "!!" tag that a %TAG directive
-// gives another prefix. It reads an alias under any other tag as the alias
-// alone.
+// also when tag lies on an alias. The decoder converts a scalar under a
+// scalar tag of the YAML core schema, such as "!!int". It also converts
+// one under a "!!" tag that a %TAG directive gives another prefix. It
+// reads an alias under any other tag as the alias alone.
 func convertsScalar(tag *ast.TagNode) bool {
 	if tag.Directive != nil && !yamlscan.CoreDirective(tag) {
 		return true

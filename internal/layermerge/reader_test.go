@@ -164,9 +164,9 @@ func TestReader_Read_Tags(t *testing.T) {
 func TestReader_Read_Budget(t *testing.T) {
 	t.Parallel()
 
-	// The anchor a of a flow mapping whose key k holds 1000 bytes, and 40
-	// mappings that each merge a, as an alias or as a sequence of one
-	// alias.
+	// Each input holds the anchor a of a flow mapping whose key k holds
+	// 1000 bytes. After it, 40 mappings each merge a. They name a as an
+	// alias in merges, and as a sequence of one alias in seqMerges.
 	var merges, seqMerges strings.Builder
 
 	merges.WriteString("a: &a {k: " + strings.Repeat("x", 1000) + "}\n")
@@ -177,8 +177,8 @@ func TestReader_Read_Budget(t *testing.T) {
 		fmt.Fprintf(&seqMerges, "b%d: {<<: [*a]}\n", i)
 	}
 
-	// The anchor a of a scalar of 1000 bytes, and 40 mappings whose one
-	// key is an alias of a.
+	// The input holds the anchor a of a scalar of 1000 bytes, and 40
+	// mappings whose one key is an alias of a.
 	var keys strings.Builder
 
 	keys.WriteString("a: &a " + strings.Repeat("x", 1000) + "\n")
@@ -191,14 +191,14 @@ func TestReader_Read_Budget(t *testing.T) {
 		input  string
 		refs   []string
 		budget aliasing.Budget
-		// The error, or nil for a layer that passes. Its Alias holds the
-		// line and the column of the alias, in the form "2:5".
-		err   *aliasing.ExpansionError
+		// The error without its Alias, or nil for a layer that passes.
+		err *aliasing.ExpansionError
+		// The line and the column of the Alias of the error, as in "2:5".
 		alias string
 	}{
 		"aliases past the byte bound": {
-			// Each alias writes " " and the 100 bytes of a on a line of
-			// its own, so the eleventh alias passes 1 KiB.
+			// Each alias writes 102 bytes, which are a space, the 100 bytes
+			// of a, and a line break. So the eleventh alias passes 1 KiB.
 			input:  yamltest.AliasedScalar(100, 20),
 			budget: aliasing.Budget{Bytes: 1024},
 			err:    &aliasing.ExpansionError{Limit: 1024},
@@ -209,9 +209,9 @@ func TestReader_Read_Budget(t *testing.T) {
 			budget: aliasing.Budget{Bytes: 1024},
 		},
 		"nested aliases past the byte bound": {
-			// The aliases of b take 204 bytes. Each *b writes about 210
-			// bytes, and the aliases inside its copy take most of them, so
-			// the second *b passes 600 bytes.
+			// The aliases of b take 204 bytes, and each *b writes 211. The
+			// aliases inside each copy take most of those bytes, so the
+			// second *b passes 600 bytes.
 			input:  stringtest.LinesLF("a: &a "+strings.Repeat("x", 100), "b: &b [*a, *a]", "l: [*b, *b]"),
 			budget: aliasing.Budget{Bytes: 600},
 			err:    &aliasing.ExpansionError{Limit: 600},

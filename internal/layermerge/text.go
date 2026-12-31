@@ -17,12 +17,13 @@ func Text(preamble string, v *Value) string {
 	return b.text.String()
 }
 
-// Size returns the bytes that [Text] writes for v, the value of a key or
-// an element at indent. It also returns the levels of mappings and
-// sequences that v nests. With element set, v is an element of a sequence,
-// and otherwise the value of a key. The bytes run from the ":" of the key
-// or the "-" of the element, which they leave out, through the line break
-// that ends v. For a nil v, Size returns zero for both.
+// Size returns the count of the bytes that [Text] writes for v, and the
+// count of the levels of mappings and sequences that v nests. With element
+// set, v is an element of a sequence, and otherwise it is the value of a
+// key. The entries and the elements of v lie at indent. That indent is two
+// more than the indent of the key, or of the "-" of the element. The bytes
+// start after the ":" of the key or after the "-", and they include the
+// line break that ends v. For a nil v, Size returns zero for both counts.
 func Size(v *Value, indent int, element bool) (int, int) {
 	if v == nil {
 		return 0, 0
@@ -36,8 +37,8 @@ func Size(v *Value, indent int, element bool) (int, int) {
 	return int(c), v.levels()
 }
 
-// documentSize returns the bytes that [Text] writes for v as the content
-// of a document, without a preamble.
+// documentSize returns the count of the bytes that [Text] writes for v as
+// the content of a document, without a preamble.
 func documentSize(v *Value) int {
 	var c counter
 
@@ -47,9 +48,10 @@ func documentSize(v *Value) int {
 	return int(c)
 }
 
-// levels returns the levels of mappings and sequences that v nests. It
-// returns zero for a scalar or a null. For a mapping or a sequence, it
-// returns one more than the levels of its deepest entry or element.
+// levels returns the count of the levels of mappings and sequences that v
+// nests. It returns zero for a scalar or a null. For a mapping or a
+// sequence, it returns one more than the levels of its deepest entry or
+// element.
 func (v *Value) levels() int {
 	if v.kind != kindMapping && v.kind != kindSequence {
 		return 0
@@ -101,8 +103,8 @@ func (c *counter) writeByte(byte) {
 	*c++
 }
 
-// writer writes a [Value] as the text of a YAML document, in block style,
-// with one entry or element on each line, to its sink. [Text] and [Size]
+// writer writes a [Value] to its sink as the text of a YAML document, in
+// block style, with one entry or element on each line. [Text] and [Size]
 // share it, so the size of a value is the length of its text.
 type writer struct {
 	sb textSink
@@ -164,11 +166,11 @@ func (w *writer) pad(indent int, started bool) {
 	}
 }
 
-// nested writes v behind the ":" of its key or the "-" of its element, and
-// ends the line. A block goes on the lines below at indent. With compact
-// set, v is an element, and a block without a tag starts on the line
-// itself. Under a key, a null with empty text does not add anything to the
-// line, as [Value.inline] describes.
+// nested writes v after the ":" of its key or the "-" of its element, and
+// ends the line. It writes a block at indent, on the lines below. With
+// compact set, v is an element, and a block without a tag starts on the
+// line of the "-". Under a key, an unwritten null without a tag does not
+// add anything to the line, as [Value.inline] describes.
 func (w *writer) nested(v *Value, indent int, compact bool) {
 	switch {
 	case !v.block():
