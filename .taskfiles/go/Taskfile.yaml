@@ -74,6 +74,67 @@ tasks:
       - for: { var: GO_MODULES }
         cmd: go -C {{.ITEM}} mod tidy -diff
 
+  # vendor:check declares `sources` for the same reason as tidy:check. They
+  # cover the whole of internal, because the check finds each package that has
+  # a sync.sh there.
+  vendor:check:
+    desc: Verifies that each sync.sh reproduces its copy of go-yaml
+    summary: |
+      Runs the sync.sh of each package under internal that has one, such as
+      internal/yamldecode, on a temporary copy of the package. The task fails
+      and prints a diff when the result differs from the package. A copied
+      file that changed without its diff under patches fails it, and so does
+      a diff that changed without its file.
+
+      The added lines of the printed diff are what sync.sh writes. To fix a
+      difference, make the same change in the copied file and in the diff that
+      owns the lines.
+
+      When a diff does not apply, the task names it. The fault can also be in
+      an earlier diff, because patch skips the hunks after some wrong line
+      counts without an error.
+
+      internal/yamlscan keeps its patches in the copied files and not in
+      diffs. For that package, the task finds a change only in LICENSE and in
+      UPSTREAM_COMMIT, and a file that is missing.
+
+      The task also fails when UPSTREAM_COMMIT names another commit than the
+      one that go.mod requires. Run each sync.sh with a checkout of go-yaml
+      after you change the required version.
+
+      The task reads go-yaml from the module cache, so it needs the network
+      only when the cache lacks the required version.
+    sources:
+      - "internal/**/*"
+      - go.mod
+      - go.sum
+    cmds:
+      - go run ./internal/cmd/vendorsync check
+
+  vendor:renumber:
+    desc: Corrects the hunk headers in the diffs of one copy of go-yaml
+    label: "go:vendor:renumber {{.PKG}}"
+    summary: |
+      Corrects the line numbers and the line counts in the hunk headers of the
+      diffs under internal/<PKG>/patches, then checks the package the way
+      go:vendor:check does. Run it after a merge or an edit that leaves a
+      wrong line count. patch reports such a count as a malformed patch or as
+      a hunk that FAILED. Resolve every conflict marker first.
+
+      The task corrects every header of the package, also those of hunks that
+      you did not edit. When one diff does not apply, the task leaves every
+      diff unchanged.
+
+      Args:
+        PKG: Name of the package under internal (required)
+
+      Examples:
+        task go:vendor:renumber PKG=yamldecode
+    requires:
+      vars: [PKG]
+    cmds:
+      - go run ./internal/cmd/vendorsync renumber {{.PKG}}
+
   # build:pinned declares no `sources`, for the reason the test tasks below
   # give. It copies each go.mod and go.sum under .tmp/ and edits the copies,
   # so it leaves the module files as they are.

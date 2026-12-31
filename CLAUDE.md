@@ -6,12 +6,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 task format    # Format and tidy code, run generators
-task lint      # golangci-lint, go mod tidy check, prettier
+task lint      # golangci-lint, go mod tidy check, prettier, go:vendor:check
 task test      # Run all tests
 task check     # Local gate: lint + test (tools on the devbox PATH, no Dagger)
 task check:all # Everything CI runs (adds security, GitHub config, and generated bindings via Dagger, and go:build:pinned)
 
 task go:build:pinned # Build bubbles, fangs, and nyaml against the module versions each requires
+task go:vendor:check # Check that each sync.sh reproduces its copy of go-yaml
 task docs:tapes      # Record the screenshots and GIFs of the examples and of nyaml with vhs
 ```
 
@@ -37,6 +38,21 @@ niceyaml, `bubbles`, or `fangs` package that the required versions lack. Push
 the commit that adds the package, then require it in `cmd/nyaml/go.mod`. The
 `replace` directives in `bubbles/go.mod` and `fangs/go.mod` keep `go mod tidy`
 on the checkout for those two modules.
+
+`internal/yamldecode`, `internal/yamlencode`, `internal/yamlparse`, and
+`internal/yamlscan` hold patched copies of go-yaml that the `sync.sh` of each
+package writes. In a package with a `patches` directory, `sync.sh` builds each
+copied file from go-yaml and the diffs in that directory. When you change a
+copied file there, make the same change in the diff that owns the lines, and
+correct each later diff that shows them as context. The patches of
+`internal/yamlscan` are only in its Go files.
+
+`task go:vendor:check` runs each `sync.sh` on a temporary copy and fails when
+the result differs from the package. It does not find a change to the patches
+of `internal/yamlscan`. A merge or an edit can leave a wrong line count in a
+hunk header. The check then reports a malformed patch, a hunk that `FAILED`, or
+a difference. `task go:vendor:renumber PKG=yamldecode` corrects the hunk
+headers of that package.
 
 The examples are a module of their own at `examples`, so an example can import
 `bubbles` and Bubble Tea, which the library module does not require. Its

@@ -13,9 +13,9 @@
 // printer, and token packages. So the commit of the copy must match the
 // version that go.mod requires. LICENSE holds the license of go-yaml.
 //
-// The sync.sh script applies each diff under patches, in the order of the
-// names, after it copies the files. Each diff groups the changes of one
-// area. Put a change to a copied file into the diff of its area, so that
+// The sync.sh script applies each diff under patches, in the order of
+// their numbers, after it copies the files. Each diff groups the changes of
+// one area. Put a change to a copied file into the diff of its area, so that
 // the next sync keeps it. The tests of this package hold a case for each
 // difference from go-yaml's encoder.
 //

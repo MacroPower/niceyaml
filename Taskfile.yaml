@@ -34,7 +34,7 @@ tasks:
 
   lint:
     desc: Runs all lint targets
-    deps: [go:lint, go:tidy:check, fmt:lint]
+    deps: [go:lint, go:tidy:check, go:vendor:check, fmt:lint]
 
   test:
     desc: Runs all test targets
