@@ -1,6 +1,7 @@
 package schema_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -495,6 +496,28 @@ func TestLoadError_Dependencies(t *testing.T) {
 		t.Parallel()
 
 		_, err := schema.NewRegistry().Load(t.Context(), schema.FileFS(fsys, "missing.json"))
+
+		loadErr, ok := errors.AsType[*schema.LoadError](err)
+		require.True(t, ok, "want a LoadError, got %v", err)
+		assert.Nil(t, loadErr.Dependencies)
+	})
+
+	t.Run("context that ended before the attempt answered", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		gate := make(chan struct{})
+		defer close(gate)
+
+		_, err := schema.NewRegistry().Schema(ctx, schema.Loadable("gated", func(context.Context) ([]byte, error) {
+			cancel()
+			<-gate
+
+			return []byte("{}"), nil
+		}))
+		require.ErrorIs(t, err, context.Canceled)
 
 		loadErr, ok := errors.AsType[*schema.LoadError](err)
 		require.True(t, ok, "want a LoadError, got %v", err)

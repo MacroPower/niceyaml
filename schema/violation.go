@@ -56,13 +56,10 @@ const noFormMessage = "value matches none of the allowed forms"
 // # Branches
 //
 // A value that does not match any branch of an anyOf or oneOf fails every
-// branch at once. The failures of a branch say what is wrong with the
-// value only when the author of the document meant the value for that
-// branch. The report leaves out each branch that fails only because the
-// value itself has another type, when at least one branch fails another
+// branch at once. The report leaves out each branch that fails only because
+// the value itself has another type, when at least one branch fails another
 // way. So a malformed string under a schema that allows a string with a
-// pattern or null reports only the pattern. When every branch fails by the
-// type of the value, the report keeps every branch.
+// pattern or null reports only the pattern.
 //
 // When one branch remains, its failures are violations of their own, as
 // though the schema held only that branch. When several remain, the value
@@ -133,15 +130,15 @@ func (v *Violation) Error() string {
 	return v.Message
 }
 
-// Is reports whether target is [ErrViolation], or the mark that
-// [niceyaml.IsInvalid] reads. A value that breaks a constraint is the
-// fault of the document, so a Violation matches that mark. The module
-// keeps the mark internal, so a caller cannot name it. The
-// [*niceyaml.Error] that a schema builds around each Violation declares
-// the fault already. So the mark matters for a Violation that reaches a
-// caller on its own, such as one that a [niceyaml.Validator] returns
-// without a wrapper. A nil Violation does not match any target.
+// Is reports whether target is [ErrViolation]. A value that breaks a
+// constraint is the fault of the document, so [niceyaml.IsInvalid] reports
+// a Violation too. A nil Violation does not match any target.
 func (v *Violation) Is(target error) bool {
+	// The mark that IsInvalid reads is internal, so the doc does not name
+	// it. The error that a schema builds around a Violation declares the
+	// fault already. So the mark matters for a Violation that reaches a
+	// caller on its own, such as one that a validator returns without a
+	// wrapper.
 	return v != nil && (target == ErrViolation || target == fault.ErrInvalid)
 }
 

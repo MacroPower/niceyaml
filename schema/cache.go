@@ -36,19 +36,10 @@ import (
 // and n bounds their number too. A compile or a validation that reaches a
 // document that the registry dropped loads it again.
 //
-// The registry holds each file system for as long as it keeps an entry
-// from that file system, as [FileFS] describes. The limit thus bounds the
-// file systems that the registry holds too. A program can open each upload
-// in a file system of its own, such as an [fs.Sub] or an
-// [*archive/zip.Reader]. When the cache is full, the registry drops the
-// entries used least recently and stops holding the uploads that they came
-// from. [Registry.Forget] drops the entries of one file system without
-// waiting for the limit.
-//
-// Without a limit, the registry keeps each schema that it compiles until
-// [Registry.Forget], [Registry.Invalidate], or [Registry.Purge] drops it,
-// or until a refresh from [WithRefreshAfter] replaces it. It holds the
-// file system that the schema comes from for that long.
+// The limit also bounds the file systems that the registry holds, as
+// [FileFS] describes. [Registry.Forget] drops the entries of one file
+// system, such as an upload that the program opened as an
+// [*archive/zip.Reader], without waiting for the limit.
 //
 // Each distinct [Ref.Key] adds an entry. A URL that differs from another
 // only in its query string or fragment is a Key of its own. In a long-lived

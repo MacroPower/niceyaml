@@ -70,31 +70,15 @@ const driveLen = 2
 // # Cache Key
 //
 // File names the schema by the file:// URL of the absolute path, such as
-// file:///srv/schemas/config.json, whatever [Access] the registry holds. A
-// schema that [Embedded] names by a digest of its bytes therefore never
-// shares a cache entry with the file. The same holds for a schema that
-// another resolver names by a bare path such as "schemas/config.json".
+// file:///srv/schemas/config.json, whatever [Access] the registry holds.
+// Two spellings of one path, such as "schemas/config.json" and
+// "./schemas/config.json" from /srv, thus name one schema. The registry
+// reads the file once and reuses the compiled schema for every document
+// that names it.
 //
-// File cleans the absolute path. So two spellings of one path resolve to
-// the same URL when they differ only in "." segments, repeated separators,
-// or ".." segments that do not follow a symbolic link. For example,
-// "schemas/config.json" and "./schemas/config.json" from /srv, and
-// "/srv/schemas/../schemas/config.json", all resolve to
-// file:///srv/schemas/config.json. The registry therefore reads the file
-// once and reuses the compiled schema for every document that names it.
-// The registry reads the file when the Ref loads, not when File runs. A
-// symbolic link and its target resolve to two URLs.
-//
-// A ".." element that follows a symbolic link steps up from the directory
-// that the link leads to, as the OS steps. File replaces the path up to
-// that link with its target, resolves every link of the target, and steps
-// up from there. With link leading to /data/v1, "/srv/link/../config.json"
-// thus resolves to file:///data/config.json, the file that [os.Open] opens
-// for the path. File checks each element before a ".." with [os.Lstat] when
-// it runs. A path whose ".." elements do not follow a link keeps every
-// element as written. Its URL therefore keeps the name of each symbolic
-// link in the path or in the working directory. On Windows, which drops
-// each ".." element as text, File cleans the path as text.
+// The Ref names the file that [os.Open] opens for the path. So a ".." after
+// a symbolic link steps up from the directory that the link leads to. A
+// symbolic link and its target are two schemas to the registry.
 //
 // # References
 //
@@ -113,25 +97,18 @@ const driveLen = 2
 // of [WithLoadLimit], [DefaultLoadLimit] by default, fails to load too, as
 // a response from a [URL] does.
 //
-// For a Ref in a file system, the registry checks the path with [fs.Stat]
-// before it opens the file. An [fs.FS] opens a file without flags, so a
-// named pipe can still block the read until a writer opens it. A file
-// system that implements [fs.StatFS], such as [os.DirFS] or the one that
-// [os.Root.FS] returns, answers the check without an open. On such a file
-// system, only a named pipe that replaces the file while the registry
-// reads it blocks the read. On any other file system, such as the one that
-// [fs.Sub] wraps around [os.DirFS], [fs.Stat] opens the file to check it.
-// A named pipe already at the path then blocks the read as well.
+// For a Ref in a file system, a named pipe can block the read when the file
+// system does not implement [fs.StatFS], such as the one that [fs.Sub]
+// wraps around [os.DirFS]. The read then waits until a writer opens the
+// pipe. On a file system that implements [fs.StatFS], only a named pipe
+// that replaces the file during the read can block it.
 //
 // # No Working Directory
 //
-// A process without a working directory cannot make a relative path
-// absolute. Examples include a process that runs in a deleted directory
-// and one that runs in a browser. File then names the path by the URL of
-// the same path under the root, so "schemas/config.json" becomes
-// file:///schemas/config.json. The registry reports the missing directory
-// when it loads such a Ref. A Ref from [FileFS] does not need a working
-// directory.
+// A process without a working directory, such as one that runs in a deleted
+// directory or in a browser, cannot make a relative path absolute. A Ref
+// from File for such a path fails to load. A Ref from [FileFS] does not
+// need a working directory.
 //
 // # Document Paths
 //

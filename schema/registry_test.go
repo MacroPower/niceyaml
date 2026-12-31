@@ -1416,6 +1416,28 @@ func TestRegistry_Lookup_CancelledContext(t *testing.T) {
 		require.ErrorIs(t, err, schema.ErrLoad)
 		require.NotErrorIs(t, err, schema.ErrResolve)
 	})
+
+	t.Run("ends while the schema of a nested registry loads", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		inner := schema.NewRegistry(schema.WithResolvers(schema.Loadable(
+			"cancel.json",
+			func(loadCtx context.Context) ([]byte, error) {
+				cancel()
+
+				return nil, loadCtx.Err()
+			},
+		)))
+
+		// The outer registry returns the load error of the inner one.
+		_, err := schema.NewRegistry(schema.WithResolvers(inner)).Lookup(ctx, document(t))
+		require.ErrorIs(t, err, context.Canceled)
+		require.ErrorIs(t, err, schema.ErrLoad)
+		require.NotErrorIs(t, err, schema.ErrResolve)
+	})
 }
 
 func TestRegistry_Check(t *testing.T) {
@@ -4164,6 +4186,42 @@ func TestRegistry_Forget(t *testing.T) {
 		require.NoError(t, err)
 		assert.Same(t, first, again)
 	})
+
+	t.Run("keeps the load of another file system in flight", func(t *testing.T) {
+		t.Parallel()
+
+		gate := make(chan struct{})
+		other := &gatedFS{
+			files:   yamltest.MapFS(map[string]string{"s.json": stringA}),
+			name:    "s.json",
+			started: make(chan struct{}, 1),
+			gate:    gate,
+		}
+		fsys := yamltest.MapFS(map[string]string{"s.json": stringA})
+		reg := schema.NewRegistry()
+
+		_, err := reg.Schema(t.Context(), schema.FileFS(fsys, "s.json"))
+		require.NoError(t, err)
+
+		done := make(chan error, 1)
+
+		go func() {
+			_, err := reg.Schema(t.Context(), schema.FileFS(other, "s.json"))
+			done <- err
+		}()
+
+		<-other.started
+
+		reg.Forget(fsys)
+		close(gate)
+		require.NoError(t, <-done)
+
+		opens := other.opens.Load()
+
+		_, err = reg.Schema(t.Context(), schema.FileFS(other, "s.json"))
+		require.NoError(t, err)
+		assert.Equal(t, opens, other.opens.Load())
+	})
 }
 
 // loadFS returns a function that asks a registry for the schema at path in
@@ -4405,6 +4463,26 @@ func TestRegistry_Invalidate(t *testing.T) {
 		}
 	})
 
+	t.Run("a symbolic link to the file is another document", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		yamltest.WriteFiles(t, dir, map[string]string{"s.json": stringA})
+		yamltest.SymlinkOrSkip(t, filepath.Join(dir, "s.json"), filepath.Join(dir, "link.json"))
+
+		file, link := fileRef(t, dir, "s.json"), fileRef(t, dir, "link.json")
+		reg := schema.NewRegistry()
+
+		first, err := reg.Schema(t.Context(), file)
+		require.NoError(t, err)
+
+		reg.Invalidate(link)
+
+		again, err := reg.Schema(t.Context(), file)
+		require.NoError(t, err)
+		assert.Same(t, first, again)
+	})
+
 	t.Run("keeps every other entry", func(t *testing.T) {
 		t.Parallel()
 
@@ -4424,6 +4502,9 @@ func TestRegistry_Invalidate(t *testing.T) {
 			"no Ref": {},
 			"another file": {
 				refs: []schema.Ref{schema.File(filepath.Join(dir, "other.json"))},
+			},
+			"path in another letter case": {
+				refs: []schema.Ref{schema.File(filepath.Join(dir, "S.json"))},
 			},
 			"same path in another file system": {
 				refs: []schema.Ref{schema.FileFS(yamltest.MapFS(files), "defs.json")},

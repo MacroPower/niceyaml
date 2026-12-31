@@ -235,8 +235,7 @@ func NewAccess(opts ...AccessOption) (*Access, error) {
 // registry does not try a later root. One directory can lie under another,
 // and the root that the program gives first decides for the paths that both
 // hold. A path under none of the directories fails with
-// [ErrFileNotAllowed], and the error names every directory. Directory Paths
-// says how the registry compares a path with a directory.
+// [ErrFileNotAllowed], and the error names every directory.
 //
 // A document in any of the directories can name the files in all of them.
 // A program that keeps tenants apart from each other therefore builds one
@@ -268,31 +267,10 @@ func NewAccess(opts ...AccessOption) (*Access, error) {
 // NewAccess. When the process does not have a working directory, NewAccess
 // cannot make a relative name absolute, so it returns an error too.
 //
-// The registry compares each path with the directory of each root, in the
-// order given. It first compares the path as written with the directory as
-// written. It then resolves the symbolic links that lead to a directory in
-// the path. It compares the result with the directory as written and with
-// the directory with its links resolved. The first root that holds the
-// path any of these ways decides the read. A program that entered its
-// working directory through a link therefore still reads the files under a
-// root that it opened by its physical path.
-//
-// The registry resolves the links in a path one name at a time and stops
-// at the first directory of a root, with its links resolved, that it
-// reaches. It does not follow a link under that directory, so it keeps the
-// rest of the path as written. The registry then reads the path as it reads
-// a path that names the directory directly. A link outside every directory
-// therefore does not change which root decides a read, whichever directory
-// it leads to.
-//
-// The target of a link outside every directory can hold a ".." after a
-// name under a directory, as in a link to dir/sub/../x. The OS steps up
-// from the directory that the name leads to, so the registry does not
-// remove the ".." by name. It continues through the directories under dir
-// up to the first link. The first root that holds the path up to the first
-// ".." decides the read. That root follows the link and the ".." after it,
-// as the OS does, or refuses the path as it refuses a link that leads out
-// of its directory.
+// A directory also holds each path that leads to it through a symbolic link
+// outside the directories of the roots. A program that entered its working
+// directory through a link therefore still reads the files under a root
+// that it opened by its physical path.
 //
 // # Keys and URLs
 //

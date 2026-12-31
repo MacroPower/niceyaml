@@ -95,12 +95,8 @@ type LoadError struct {
 	// the Ref or a $ref named it.
 	//
 	// Dependencies is nil when the registry did not attempt to load the
-	// schema. A registry without an Access refuses a Ref that a document
-	// named before any attempt. A Ref without a cache key, such as a Ref
-	// from [URL] whose key is not an HTTP URL, fails before any attempt
-	// too. Dependencies is also nil when the context of the request ended
-	// before an attempt answered it, and for every error of
-	// [Registry.Load].
+	// schema, or when the context of the request ended first. It is also
+	// nil for every error of [Registry.Load].
 	Dependencies []Ref
 }
 
@@ -137,47 +133,26 @@ func (e *LoadError) DetachErrors(detach func(error) error) error {
 // FetchError of each failed document that a $ref names. [errors.As] finds
 // one inside a join of several too.
 //
-// A FetchError names each such file or URL, whether the [Access] refused
-// it or the read or fetch failed. The Err of a FetchError for a path that
-// the Access does not allow matches [ErrFileNotAllowed]. It matches the
-// same sentinel for a path that leads out of a file system, such as an
-// absolute path.
+// A FetchError names each such file or URL, whether the [Access] refused it
+// or the read or fetch failed. The Err of a refused file matches
+// [ErrFileNotAllowed], and the Err of a refused URL matches
+// [ErrURLNotAllowed]. The registry did not read the file or send a request
+// for the URL. For a redirect that the Access refuses, the FetchError names
+// the requested URL, and its Err matches ErrURLNotAllowed and names the
+// refused hop. The Err for a path that is not a regular file, such as a
+// directory, matches [fs.ErrInvalid].
 //
-// The Err of a FetchError for a URL that the Access does not allow is
-// [ErrURLNotAllowed] itself. The registry did not send a request for that
-// URL. For a redirect that the Access refuses, the registry sent the
-// request for the URL that the FetchError names. Its Err wraps
-// ErrURLNotAllowed after "redirect:" and names the refused hop. So
-// [errors.Is] matches the sentinel for both, but only a URL that the
-// registry never requested has the sentinel itself as its Err.
+// The error of a URL that is not an HTTP or HTTPS URL does not hold a
+// FetchError, because the registry never fetches such a URL. The error of
+// a malformed URL, such as one that does not parse, does not hold one
+// either, unless the Access refuses the URL.
 //
-// The registry refuses a URL that is not an HTTP or HTTPS URL before any
-// fetch. The error of such a URL does not hold a FetchError. An HTTP or
-// HTTPS URL that does not parse fails before any fetch too. When the
-// Access does not allow every URL, the Access refuses such a URL, and its
-// FetchError has an Err of ErrURLNotAllowed. When the Access allows every
-// URL, as [AllowAnyURL] and the Access from [Unrestricted] do, the fetch
-// refuses it. Its error does not hold a FetchError.
-//
-// Off Windows, a drive-letter path on disk fails before any read with
-// [fs.ErrInvalid] under an Access that allows any file, as the Access from
-// [Unrestricted] does. A path that names a directory, or anything else
-// that is not a regular file, fails with [fs.ErrInvalid] too.
-//
-// The message reads as "fetch https://example.com/s.json: status 404" for
-// a URL and as "read /srv/schemas/s.json: ..." for a file. The message of
-// a refused URL reads "fetch <url>: URL not allowed". The message of a
-// refused path reads "read <path>: file not allowed: ...". Each keeps its
-// verb, even though the registry did not fetch or read anything.
-//
-// A document can name a path through its directive. So the message renders
-// as [go.jacobcolvin.com/niceyaml/escape.Line] draws it. Each tab becomes
-// spaces. The other C0 control characters and DEL become their Unicode
-// Control Pictures, such as "␛" for an escape. The C1 control characters,
-// U+0080 through U+009F, do not have pictures, so each becomes U+FFFD, the
-// replacement character. Each bidirectional embedding, override, or isolate
-// becomes U+FFFD too, and so does each byte that is not valid UTF-8. URL
-// and Err keep their text as written.
+// The message reads as "fetch https://example.com/s.json: status 404" for a
+// URL and as "read /srv/schemas/s.json: ..." for a file. A document can
+// name a path through its directive. So the message replaces control
+// characters with printable text, as
+// [go.jacobcolvin.com/niceyaml/escape.Line] does, and a document cannot
+// write to a terminal through it. URL and Err keep their text as written.
 type FetchError struct {
 	// Err is why the read or fetch of the document failed. It matches
 	// [niceyaml.ErrLimit] for a document past the limit of

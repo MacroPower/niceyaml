@@ -566,6 +566,31 @@ func TestCheckType(t *testing.T) {
 			want:  []string{"$.old: required and deprecated"},
 			marks: []error{schema.ErrUnfollowableDeprecation},
 		},
+		"deprecated behind a $dynamicRef": {
+			schema: written(`{"required": ["old"], "properties": {"old": {"$dynamicRef": "#old"}},
+  "$defs": {"old": {"$dynamicAnchor": "old", "deprecated": true}}}`),
+			want:  []string{"$.old: required and deprecated"},
+			marks: []error{schema.ErrUnfollowableDeprecation},
+		},
+		"deprecated in an allOf branch": {
+			schema: written(`{"required": ["old"],
+  "properties": {"old": {"allOf": [{"type": "string"}, {"deprecated": true}]}}}`),
+			want:  []string{"$.old: required and deprecated"},
+			marks: []error{schema.ErrUnfollowableDeprecation},
+		},
+		"deprecated behind a $ref to another document": {
+			schema: func(t *testing.T) *schema.Schema {
+				t.Helper()
+
+				s, err := schema.NewRegistry().Schema(t.Context(), schema.FileFS(yamltest.MapFS(map[string]string{
+					"s.json":    `{"required": ["old"], "properties": {"old": {"$ref": "defs.json"}}}`,
+					"defs.json": `{"deprecated": true}`,
+				}), "s.json"))
+				require.NoError(t, err)
+
+				return s
+			},
+		},
 		"deprecated behind the anyOf of a pointer": {
 			schema: written(`{"required": ["old"],
   "properties": {"old": {"anyOf": [{"type": "null"}, {"deprecated": true}]}}}`),

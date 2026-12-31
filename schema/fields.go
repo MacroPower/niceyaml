@@ -93,16 +93,11 @@ func CheckFields[T any](rules ...niceyaml.TypeRule) error {
 //
 // The error matches [ErrUnfollowableDeprecation].
 //
-// A chain of $ref, $dynamicRef, and allOf inside the schema document joins
-// schemas. So does the anyOf that gen writes around the schema of a
-// pointer, whose other branch admits only null.
-//
-// A property is required when its parent schema, or a schema that such a
-// chain reaches from the parent, names it in the required keyword. It is
-// deprecated when its property schema, or a schema that such a chain
-// reaches from that schema, holds the deprecated keyword. CheckType
-// skips every other branch, such as one under oneOf or another anyOf, and
-// each $ref to another document.
+// CheckType reads each schema that a $ref, a $dynamicRef, or an allOf
+// inside the schema document joins to a property or to its parent. It also
+// reads the anyOf that gen writes around the schema of a pointer. It skips
+// every other branch, such as one under oneOf or another anyOf, and each
+// $ref to another document. So it can miss a property there.
 //
 // CheckType does not report a deprecated keyword on the root schema, which
 // warns on every document.
@@ -111,26 +106,16 @@ func CheckFields[T any](rules ...niceyaml.TypeRule) error {
 // [go.jacobcolvin.com/niceyaml/manifest.DeprecatedKind] deprecates
 // instead.
 //
-// CheckType also reports each property that s requires, that a document
-// replaces whole, and whose default under rules is not zero. Every
-// document must then write the property, so the default never applies:
+// CheckType also reports each property that s requires and whose default
+// under rules is not zero. Every document must then write the property, so
+// the default never applies:
 //
 //	$.seats: required, so its default 20 never applies
 //
 // The error matches [ErrUnusedDefault]. The defaults come from each
-// [niceyaml.TypeDefaults] among rules. A document replaces every value
-// whole, except a struct and a pointer to a struct, which a mapping merges
-// into field by field. The check follows properties, items, and
-// additionalProperties through each chain that joins schemas. Under an
-// item, a map value, or a nil pointer, it reads the defaults of the type.
-// Under a pointer that a parent function sets, it reads the value that the
-// function set.
-//
-// The check skips a field with the tag yaml:",inline,alias", because only a
-// merge key of a document fills it. The keys that the mapping writes do
-// not. The check also skips a field of an inline struct when the struct
-// that holds it inline has a field of the same name. A decode then fills
-// the outer field, and the inner field keeps its default.
+// [niceyaml.TypeDefaults] among rules. A document merges a mapping field by
+// field into a struct or a pointer to a struct. So the check reads the
+// fields of such a struct and does not report the struct itself.
 //
 // A detail names the default that a child type gives itself, when a
 // function of a parent type sets it to another value. The omitzero option

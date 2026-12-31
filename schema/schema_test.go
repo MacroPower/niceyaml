@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -664,6 +665,10 @@ func TestCompile_Document(t *testing.T) {
 			schema: "maximum: .inf\n",
 			want:   "compile schema: encode schema document: ",
 		},
+		"YAML not a number": {
+			schema: "maximum: .nan\n",
+			want:   "compile schema: encode schema document: ",
+		},
 		"YAML sequence": {
 			schema: "- required: [name]\n",
 			want:   "compile schema: schema document must be a JSON object or boolean",
@@ -1151,6 +1156,10 @@ func TestSchema_YAMLNativeTypes(t *testing.T) {
 		}`
 	)
 
+	reference := func(text string) niceyaml.SourceOption {
+		return niceyaml.WithReferences(niceyaml.NewSourceFromString(text))
+	}
+
 	tcs := map[string]struct {
 		schema string
 		input  string
@@ -1325,6 +1334,28 @@ func TestSchema_YAMLNativeTypes(t *testing.T) {
 				m: {<<: [*b1, *b2]}
 			`),
 		},
+		// The scalar of a timestamp behind an alias of a reference document
+		// does not stand in the document, so the timestamp keeps its time.
+		"date-only timestamp of a reference document is a date-time": {
+			schema: dateTime,
+			input:  "d: *x",
+			opts:   []niceyaml.SourceOption{reference("a: &x !!timestamp 2001-12-14")},
+		},
+		"date-only timestamp merged from a reference document is a date-time": {
+			schema: dateTime,
+			input:  "<<: *x",
+			opts:   []niceyaml.SourceOption{reference("a: &x {d: !!timestamp 2001-12-14}")},
+		},
+		// The merge source that does not resolve in the document might set
+		// d in place of the later source.
+		"date-only timestamp merged after a source of a reference document is a date-time": {
+			schema: dateTime,
+			input: stringtest.Input(`
+				base: &base {d: !!timestamp 2001-12-14}
+				<<: [*x, *base]
+			`),
+			opts: []niceyaml.SourceOption{reference("a: &x {e: 1}")},
+		},
 		"binary scalar violating a constraint": {
 			schema: `{
 				"type": "object",
@@ -1383,6 +1414,13 @@ var (
 
 	// The error of [failingMarshaler].
 	errMarshal = errors.New("marshal")
+
+	// Gives [registeredListen] a function in go-yaml's global registry.
+	registerListen = sync.OnceFunc(func() {
+		yaml.RegisterCustomMarshaler(func(registeredListen) ([]byte, error) {
+			return []byte("registered"), nil
+		})
+	})
 
 	// The error of [heldPanicMarshaler], which holds a panic that the
 	// method recovered itself.
@@ -1741,6 +1779,20 @@ func (panickingContextMarshaler) MarshalYAML(context.Context) (any, error) {
 	panic("marshal bug")
 }
 
+// panickingText panics in its MarshalText method.
+type panickingText struct{}
+
+func (panickingText) MarshalText() ([]byte, error) {
+	panic("marshal bug")
+}
+
+// registeredListen is a type that go-yaml's global registry of marshalers
+// gives a function.
+type registeredListen struct {
+	Next *registeredListen `yaml:"next,omitempty"`
+	Port int               `yaml:"port"`
+}
+
 // panickingListen holds a field whose MarshalYAML method panics.
 type panickingListen struct {
 	Listen panickingMarshaler `yaml:"listen"`
@@ -1786,6 +1838,8 @@ type typedRatio struct {
 
 func TestSchema_ValidateValue_Typed(t *testing.T) {
 	t.Parallel()
+
+	registerListen()
 
 	v := compileSchema(t, `{
 		"type": "object",
@@ -1857,6 +1911,32 @@ func TestSchema_ValidateValue_Typed(t *testing.T) {
 		"struct inside an ordered mapping": {
 			data: yaml.MapSlice{{Key: "listen", Value: typedListen{Port: 99999}}},
 			want: "$.listen.port: 99999 is greater than 65535",
+		},
+		// The later of two items with one key sets the member, as in a
+		// decode into a map.
+		"ordered mapping whose later item breaks a constraint": {
+			data: yaml.MapSlice{
+				{Key: "listen", Value: typedListen{Port: 80}},
+				{Key: "listen", Value: typedListen{Port: 99999}},
+			},
+			want: "$.listen.port: 99999 is greater than 65535",
+		},
+		"ordered mapping whose earlier item breaks a constraint": {
+			data: yaml.MapSlice{
+				{Key: "listen", Value: typedListen{Port: 99999}},
+				{Key: "listen", Value: typedListen{Port: 80}},
+			},
+		},
+		// The encoder does not call a function that go-yaml's global
+		// registry holds, so it writes the fields of the type.
+		"type with a registered marshaler": {
+			data: map[string]any{"listen": registeredListen{Port: 99999}},
+			want: "$.listen.port: 99999 is greater than 65535",
+		},
+		// The encoder writes a zero Node as null.
+		"zero Node without a pointer": {
+			data: map[string]any{"mode": niceyaml.Node{}},
+			want: "$.mode: value does not match any enum member",
 		},
 		// The decode of the encoded document yields a timestamp and a
 		// !!binary, which check as their text.
@@ -2023,6 +2103,13 @@ func TestSchema_ValidateValue_Typed(t *testing.T) {
 					"schema_test.panickingContextMarshaler panicked: marshal bug",
 				panicked: "marshal bug",
 			},
+			// The check does not call a MarshalText method, so the encode
+			// returns its panic.
+			"text marshaler that panics": {
+				data:     map[string]any{"mode": panickingText{}},
+				err:      schema.ErrValidate,
+				panicked: "marshal bug",
+			},
 			// Go-yaml's encoder panics on this field, and the check
 			// returns the panic as an error that holds it.
 			"unexported embedded named slice": {
@@ -2048,6 +2135,13 @@ func TestSchema_ValidateValue_Typed(t *testing.T) {
 				err:  encoder.ErrEncode,
 				want: "validate schema: encode schema_test.taggedText: value does not encode: " +
 					"scalar under the !!int tag: expected integer, got string",
+			},
+			// A decode refuses a merge key of a scalar.
+			"marshaler writing a merge key of a scalar": {
+				data: map[string]any{"listen": taggedText("<<: 1")},
+				err:  encoder.ErrEncode,
+				want: "validate schema: encode schema_test.taggedText: value does not encode: " +
+					"merge key reads a scalar, not a mapping",
 			},
 			// YAML allows only URI characters in a tag, and go-yaml reads
 			// the tag as a local tag, so the encoder refuses it.
@@ -3351,6 +3445,11 @@ func TestSchema_AliasExpansion(t *testing.T) {
 		selfNode := &cycleNode{}
 		selfNode.Next = selfNode
 
+		registerListen()
+
+		selfRegistered := &registeredListen{}
+		selfRegistered.Next = selfRegistered
+
 		selfTyped := typedSlice{nil}
 		selfTyped[0] = selfTyped
 
@@ -3560,6 +3659,12 @@ func TestSchema_AliasExpansion(t *testing.T) {
 			// one node at each use, as a string does.
 			"shared address used many times":  {data: map[string]any{"gateways": gateways}},
 			"shared key writing a short text": {data: map[string]any{"keys": keys}},
+			// The walk follows the fields of a type that only go-yaml's
+			// global registry gives a function.
+			"type with a registered marshaler containing itself": {
+				data: selfRegistered,
+				err:  schema.ErrValidate,
+			},
 			// The encoder applies the limit to the text that a MarshalYAML
 			// method writes.
 			"marshaler writing text past the limit": {
@@ -5415,6 +5520,15 @@ func TestSchema_WithoutFields(t *testing.T) {
 		"field that a merge key also brings in": {
 			schema: closed.WithoutFields(kind),
 			doc:    stringtest.LinesLF("<<: {kind: Hours}", "kind: Cafe"),
+		},
+		"decoded name of a respelled key": {
+			schema: closed.WithoutFields(root.Child("16")),
+			doc:    "0x10: Cafe\n",
+		},
+		"source spelling of a respelled key": {
+			schema: closed.WithoutFields(root.Child("0x10")),
+			doc:    "0x10: Cafe\n",
+			err:    "cafe.yaml:1:1: $.0x10~: value is not allowed",
 		},
 	}
 

@@ -213,13 +213,12 @@
 //
 // The keyword anywhere else marks the value, and the warning binds at the
 // value. The keyword in a schema that a $ref reaches marks the value too.
-// The headline quotes the scalar that the schema validated, as the decode
-// reads it, so "!!str" alone gives "". It reads `deprecated value "wep"`
-// for the scalar wep, and `deprecated value` alone for a mapping or a
-// sequence. The detail comes from the deprecationMessage keyword of the
-// schema, which the JSON language service of VS Code also reads. The
-// generator of [go.jacobcolvin.com/x/jsonschema] writes that keyword from
-// the Deprecated: paragraph of a doc comment. A schema without that keyword
+// The headline quotes a scalar, as in `deprecated value "wep"`, and reads
+// `deprecated value` alone for a mapping or a sequence. The detail comes
+// from the deprecationMessage keyword of the schema, which the JSON
+// language service of VS Code also reads. The generator of
+// [go.jacobcolvin.com/x/jsonschema] writes that keyword from the
+// Deprecated: paragraph of a doc comment. A schema without that keyword
 // warns with only the headline.
 //
 // A choice in the schema decides whether a deprecation applies. A
@@ -258,10 +257,8 @@
 //	# yaml-language-server: $schema=./config.schema.yaml
 //	name: example
 //
-// Only that byte picks the reader. JSON that does not parse fails as JSON,
-// and the package does not read it again as YAML. YAML accepts some
-// malformed JSON, because it allows a trailing comma and reads a member
-// without a value as null.
+// Text that starts with '{' must therefore be valid JSON. The package does
+// not read it again as YAML.
 //
 // A YAML schema is one document. A duplicate key, a second document, and
 // aliases past the limit that [go.jacobcolvin.com/niceyaml.WithAliasLimit]
@@ -287,19 +284,9 @@
 //
 // A YAML schema holds the values that a decode into any yields, and
 // [Schema.Check] reads the numbers of a document the same way. The go-yaml
-// decoder reads these spellings of a number in its own way:
-//
-//   - A number with an exponent but without a decimal point, such as 1e3,
-//     is the text "1e3". The number is 1.0e3.
-//   - An integer with a leading zero, such as 010, is octal, so it is 8.
-//   - An integer that does not fit in 64 bits, such as
-//     18446744073709551616, is text.
-//
-// Text under a keyword that takes a number, such as maximum, fails the
-// compile. Under const or enum, the schema compiles and accepts only that
-// text. The YAML 1.2 core schema reads 1e3 as 1000 and 010 as 10, so an
-// editor that follows it reads such a schema differently. The numbers .inf
-// and .nan fail the compile, because JSON does not have them.
+// decoder reads some numbers in another way than the YAML 1.2 core schema.
+// It reads 1e3 as the text "1e3" and 010 as the octal number 8. A const of
+// 1e3 thus accepts only the text. Write such numbers as 1000 and 10.
 //
 // # Resolution
 //
@@ -402,37 +389,20 @@
 // [WithHTTPClient] gave it, or with the loader of [WithLoader] whose prefix
 // covers the URL.
 //
-// [Registry.Schema] checks its cache by key before it loads and compiles
-// those bytes. After a schema compiles, the registry serves it to every
-// later document that names it without loading it again. With
-// [WithRefreshAfter], the registry loads a schema that reached a URL again
-// after an interval. The registry remembers a failed load or compile for
-// the interval that [WithRetryAfter] sets, one minute by default. The
-// documents that name a broken schema inside the interval cost one attempt
-// between them. The first document after the interval loads the schema
-// again. [WithCacheLimit] bounds the number of schemas that the cache
-// keeps.
+// The registry loads and compiles a schema once, and then serves it from
+// its cache, as [Registry] describes. [WithRetryAfter] sets how long the
+// registry remembers a failed load or compile. [WithCacheLimit] bounds the
+// number of schemas that the cache keeps. [WithRefreshAfter] makes the
+// registry fetch the documents from a URL again after an interval.
 //
 // The registry serves a schema from its cache after the file or URL that it
 // came from changes. A program that watches its schema files, such as an
-// editor, passes each file that changes to [Registry.Invalidate]. The
-// registry then drops the schema of that file and each schema whose $refs
-// reached the file. The next document that names one loads it again.
-// [Registry.Purge] drops every schema that the registry keeps.
-//
-// [Schema.Dependencies] lists the documents that a schema read, such as a
-// $ref target outside the directory that the program watches. The
-// Dependencies field of a [*LoadError] lists the documents that a failed
-// attempt read. The program watches each of them. When one changes, the
-// program checks again each document whose schema read it.
-//
-// [WithRefreshAfter] makes the registry fetch each schema and $ref
-// document from a URL again after an interval. When that fetch fails, the
-// registry keeps validating with the copy that it holds. The interval
-// covers only the registry that the option configures, but a release such
-// as Purge also reaches each registry among its resolvers. A program that
-// nests registries, as the Untrusted Documents section does, gives the
-// option to each nested registry that fetches URLs.
+// editor, passes each file that changes to [Registry.Invalidate]. The next
+// document that names the schema of that file, or a schema whose $refs
+// reached the file, loads it again. [Schema.Dependencies] lists the
+// documents that a schema read, such as a $ref target outside the directory
+// that the program watches. The Dependencies field of a [*LoadError] lists
+// the documents that a failed attempt read.
 //
 // A caller that holds a Ref of its own takes the compiled schema from the
 // same cache. A resolver that picks the schema from the document returns
@@ -580,14 +550,10 @@
 // resolution that decides and names the schema from the same inspection of
 // the document.
 //
-// A resolver error that does not wrap [ErrNoMatch] ends the lookup, and
-// the resolvers after it do not run. A resolver error that holds a
-// [*niceyaml.PanicError] ends the lookup as well, even when the value of
-// the panic wraps ErrNoMatch. An error that matches [ErrResolve],
-// [ErrLoad], or [ErrCompile] ends it too, even when it wraps ErrNoMatch.
-// The error of a [Registry] that is a resolver is one example. A
+// A resolver error that does not wrap [ErrNoMatch] ends the lookup, and the
+// resolvers after it do not run. [Resolver] gives the rule. A
 // [go.jacobcolvin.com/niceyaml/schema/schemastore.Store] that did not load
-// a catalog yet and cannot load one ends the lookup this way too. Place the
+// a catalog yet and cannot load one ends the lookup this way. Place the
 // Store after each resolver that must apply without the catalog.
 //
 // # SchemaStore Integration
@@ -706,16 +672,11 @@
 // schemas, such as one URL with a new query string each time, grow the
 // cache until the program calls [Registry.Purge].
 //
-// The confined registry holds the file system of a document from
-// [go.jacobcolvin.com/niceyaml.WithFS] for as long as it keeps an entry
-// from it, as [FileFS] describes. The limit thus bounds those file systems
-// too. When a program opens each upload in a file system of its own, such
-// as an [*archive/zip.Reader], the confined registry therefore holds a
-// bounded number of uploads. Without a limit, it holds every upload whose
-// directive named a schema beside it, until the program passes the upload
-// to [Registry.Forget]:
-//
-//	defer reg.Forget(upload)
+// The limit also bounds the file systems that the confined registry holds,
+// as [FileFS] describes. A program can open each upload in a file system of
+// its own, such as an [*archive/zip.Reader]. Without a limit, the confined
+// registry holds every upload whose directive named a schema beside it,
+// until the program passes the upload to [Registry.Forget].
 //
 // A release of reg, such as Forget or [Registry.Invalidate], reaches
 // untrusted too, as [Registry.Resolve] describes. So a program that

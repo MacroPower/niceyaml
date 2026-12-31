@@ -80,10 +80,9 @@ type ParsedDirective struct {
 //
 // The reference follows "$schema=" or "$schema:" anywhere in the comment,
 // so other settings can precede it. The reference runs to the first
-// whitespace, as yaml-language-server reads it, and that whitespace
-// includes Unicode spaces such as U+00A0. A remark after the reference on
-// the same line is not part of it, and a path cannot contain spaces.
-// ParseDirective returns nil for a directive that does not name a
+// whitespace, as yaml-language-server reads it. A remark after the
+// reference on the same line is not part of it, and a path cannot contain
+// spaces. ParseDirective returns nil for a directive that does not name a
 // reference.
 func ParseDirective(comment string) *ParsedDirective {
 	if !modelineRE.MatchString(comment) {

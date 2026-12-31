@@ -79,20 +79,9 @@ var ErrNoMatch = errors.New("no matching schema")
 //	    return schema.File("schemas/" + kind + ".json"), nil
 //	})
 //
-// A Ref is data, and the registry loads the bytes that the Ref names. The
-// registry checks its cache by [Ref.Key] first, and loads and compiles the
-// schema only on a cache miss. After a schema compiles, the registry
-// serves it to every later document that names it without loading it
-// again. With [WithRefreshAfter], the registry loads a schema that reached
-// a URL again after an interval. The registry remembers a failed load or
-// compile for the interval that [WithRetryAfter] sets. The first document
-// that names the Key after the interval loads it again.
-//
-// The registry caches a Ref from [FileFS] by its file system and its path
-// together, so one path in two file systems is two schemas. It caches a
-// Ref from [Loadable] or [Embedded] apart from the Refs that name a file
-// or a URL, as Loadable describes. The registry compiles every schema with
-// the options that [WithCompileOptions] gave it.
+// A Ref is data, and the registry loads the bytes that the Ref names. It
+// compiles them with the options that [WithCompileOptions] gave it, and
+// caches the schema as [Registry] describes.
 //
 // [Registry.Load] reads a file from the file system that its Ref names, or
 // from disk. On disk, the [Access] of the registry decides which files it
@@ -355,13 +344,11 @@ func (r Ref) Resolve(_ context.Context, _ *niceyaml.Node) (Ref, error) {
 //
 // A registry tries its resolvers in their order and moves past each one
 // that reports ErrNoMatch. A resolver thus decides whether it applies and
-// names the schema in the same call. Any other error stops the lookup. An
-// error that wraps ErrNoMatch but also matches [ErrResolve], [ErrLoad], or
-// [ErrCompile] stops the lookup too, and the registry returns it without a
-// second ErrResolve. An error that holds a [*niceyaml.PanicError] stops the
-// lookup as well, even when the value of the panic wraps ErrNoMatch. A
-// registry does not turn a panic in Resolve into an error, so the panic
-// reaches the caller of the lookup, as [Registry.Lookup] describes.
+// names the schema in the same call. Any other error stops the lookup. So
+// does a decline that also wraps [ErrResolve], [ErrLoad], or [ErrCompile],
+// such as the error of another registry. A registry does not turn a panic
+// in Resolve into an error, so the panic reaches the caller of the lookup,
+// as [Registry.Lookup] describes.
 //
 // A resolver can read the document's content, file path, or tokens, or it
 // can ignore the document and always name the same schema. The document is

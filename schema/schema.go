@@ -56,18 +56,15 @@ var (
 	// validation could not run, does not match ErrViolation.
 	ErrViolation = errors.New("schema violation")
 
-	// ErrExcessiveAliasing indicates a value that shares pointers, maps,
-	// slices, or byte slices so heavily that a validation reads far more
-	// data than the value holds. Aliases in a YAML document make a decode
-	// share them that way. ErrExcessiveAliasing also indicates a document
-	// whose aliases make the decoder itself read that much. The text that
-	// the encoder writes for a typed value is such a document when its
-	// aliases expand that far. [Schema.Check] and [Schema.ValidateValue]
-	// return it. A [matcher.Content] or [matcher.Text] guard refuses such
-	// a document with it too, and [Registry.Lookup] then returns it
-	// wrapped together with [ErrResolve]. The document or the value is at
-	// fault in every case, so [niceyaml.IsInvalid] reports each of these
-	// errors, and they do not wrap [ErrValidate].
+	// ErrExcessiveAliasing indicates a document whose aliases, or a Go
+	// value whose shared pointers, maps, and slices, make a validation read
+	// far more data than the document or the value holds. [Schema.Check]
+	// and [Schema.ValidateValue] return it. A [matcher.Content] or
+	// [matcher.Text] guard refuses such a document with it too, and
+	// [Registry.Lookup] then returns it wrapped together with [ErrResolve].
+	// The document or the value is at fault in every case, so
+	// [niceyaml.IsInvalid] reports each of these errors, and they do not
+	// wrap [ErrValidate].
 	//
 	// [niceyaml.WithAliasLimit] on the source of a document turns the
 	// limit off for Check and for the guard. ValidateValue does not take a
@@ -225,20 +222,16 @@ func WithRequireRefs(require bool) CompileOption {
 //
 //	v, err := schema.Compile(ctx, schemaYAML)
 //
-// Only that byte picks the reader. JSON that does not parse fails as JSON,
-// and Compile does not read it again as YAML. A YAML schema is one
-// document, and Compile refuses a duplicate key, a second document, and
-// aliases past the limit that [niceyaml.WithAliasLimit] describes. Its
-// error for YAML that does not parse names the position in data:
+// The YAML Schemas section of the package documentation gives the rules for
+// a schema in YAML. The error for YAML that does not parse names the
+// position in data:
 //
 //	compile schema: YAML decode: 3:9: ...
 //
 // The data is at fault for that error, and a document that the schema
 // validates is not. So every error of Compile comes inside
 // [niceyaml.Unchecked], and [niceyaml.IsInvalid] does not report it, even
-// from a check that returns it as it is. A YAML schema holds the values
-// that a decode into any yields. The package documentation says how that
-// decode reads numbers such as 1e3 and 010.
+// from a check that returns it as it is.
 //
 // The go-yaml decoder takes several hundred times the size of the text in
 // memory, so Compile refuses YAML of more than [DefaultLoadLimit] bytes.
@@ -602,14 +595,12 @@ func (s *Schema) WithoutDeprecations() *Schema {
 //
 // Each path reads from the value that the call checks, whether the path
 // starts at `$` or `@`. The path holds only the `.name` and `[n]`
-// selectors, and it ends in a `.name` selector. Each name matches a key of
-// the value as the decoder spells it, such as 16 for a key that the
-// document spells 0x10. A path that the value does not hold does not remove
-// anything. The removal does not change the node of [Schema.Check], so
-// every other violation keeps its location. The value loses the entry with
-// every other value of its key, such as one that a `<<` merge key brings
-// in. A mapping that held only the removed fields becomes an empty mapping.
-// The schema does not report a deprecation of a removed field.
+// selectors, and it ends in a `.name` selector. Each name matches a key as
+// the decoder names it, such as 16 for the key 0x10. A path that the value
+// does not hold does not remove anything. The removal does not change the
+// node of [Schema.Check], so every other violation keeps its location. A
+// mapping that held only the removed fields becomes an empty mapping. The
+// schema does not report a deprecation of a removed field.
 //
 // The returned schema also removes the fields that s removes.
 // [Schema.JSONSchema] on it returns the validator of s. WithoutFields does
@@ -779,9 +770,8 @@ func (s *Schema) Resolve(_ context.Context, _ *niceyaml.Node) (Ref, error) {
 // an error, so a direct call returns the error that Node.Validate returns
 // for the schema. A validator that runs the schema on a node that it picks,
 // such as each element of a list, thus returns the result of Check as its
-// own. For a document past the alias limit, Check returns an error that
-// matches [ErrExcessiveAliasing]. [Schema.ValidateValue] checks data for a
-// caller that places the violations itself.
+// own. [Schema.ValidateValue] checks data for a caller that places the
+// violations itself.
 //
 // # Deprecations
 //
@@ -807,96 +797,37 @@ func (s *Schema) Resolve(_ context.Context, _ *niceyaml.Node) (Ref, error) {
 //
 // # Key Spelling
 //
-// Check holds the node, so it spells each key in a violation's path as the
-// source does. A key that the decoder respells, such as the hexadecimal
-// 0x10 for the member name 16, still names its member. Where another key
-// with the same spelling wins a path lookup, a path through that spelling
-// selects that key. Such a key can be a later key of the mapping, which a
-// Source allows only under [niceyaml.WithAllowDuplicateKeys]. It can also
-// be a key of the mapping beside the merge key that brings in the member,
-// or a key of an earlier merge source. The path then names the member and
-// each key under it as the decoder does. Such a path does not select the
-// member, so the violation carries the position of the value beside the
-// path and binds there.
-//
-// A violation about a member that the mapping omits, such as one of
-// required, carries the path of the missing member, as [Violation]
-// describes. The path names the member as the schema does, because the
-// source does not spell a key for it. The mapping can hold a key with that
-// spelling for a member of another name, as the key 0x10 sets the member
-// 16 under a schema that requires 0x10. The path then selects the entry of
-// that key, so the violation carries the position of the mapping beside
-// the path and binds there.
-//
-// To tell which key a spelling selects, Check reads the sources of the
-// `<<` merge keys of a mapping that does not write that spelling itself.
-// For the violations of one call, Check can read as many nodes that way as
-// [paths.ErrExcessiveMerging] allows one path selector. Past that limit,
-// Check still reports every violation. A path through such a key names the
-// member and each key under it as the decoder does. With
-// [niceyaml.WithAliasLimit] set to false on the [niceyaml.Source], Check
-// reads every merge source that it looks up.
+// Check holds the node, so the path of a violation spells each key as the
+// source does, such as 0x10 for a key that the decoder names 16. When a
+// path with that spelling selects another entry, the path names the key as
+// the decoder does. The violation still binds at the value that breaks the
+// constraint.
 //
 // # Timestamps
 //
-// The node also shows which !!timestamp values the source wrote as a bare
-// date. Check gives the schema each of those as an RFC 3339 full-date, so
-// !!timestamp 2001-12-14 matches format "date" as the untagged 2001-12-14
-// does. Check finds that scalar behind an alias or a merge key as it finds
-// the key that it spells in a violation's path. Where Check cannot tell
-// which scalar a timestamp came from, the timestamp keeps the date-time
-// spelling that [Schema.ValidateValue] gives it. A timestamp behind an
-// alias that does not resolve keeps that spelling. So does a timestamp at
-// any depth under a mapping with a key whose member name Check cannot tell,
-// when that key might set the member that leads to the timestamp. A key
-// after that member might set it. When a `<<` merge key brings in the
-// member, any such key of the mapping might set it. A merge key whose
-// sources do not resolve might set each member that the mapping and the
-// earlier merge keys do not set.
+// Check gives the schema a !!timestamp that the source wrote as a bare date
+// as an RFC 3339 full-date. So !!timestamp 2001-12-14 matches format
+// "date", as the untagged 2001-12-14 does. Where Check cannot tell how the
+// source wrote a timestamp, such as behind an alias of a reference
+// document, the schema gets a date-time.
 //
 // # Alias Limit
 //
-// The decode applies the alias limit to the document of n before it reads
-// anything. [niceyaml.WithAliasLimit] on the source of n turns the limit
-// off.
-//
-// The decoder writes the whole content of an alias that it spells as text,
-// such as an alias that the document uses as a key. It also reads the
-// sources of a merge key again at every merge. A small document can cost
-// far more to decode than the decoded value shows. The decode that Check
-// runs therefore counts before it reads. For a node that holds an alias, it
-// counts the nodes that a decode of the whole document reads. In that
-// count, each alias is a node itself and reads its content in full, as
-// [niceyaml.Node.DecodeInto] describes. The count covers the whole document
-// even for a node below the root. So the limit accepts every node of the
-// document that holds an alias or refuses every such node. The decode
-// applies the alias limit of [Schema.ValidateValue] to the count.
-//
-// An alias to a text tag, such as !!binary or !!str, counts one node per
-// byte of the text under the tag. So does an alias that reaches a !!binary
-// scalar through another tagged alias, as *s does for `&s !foo *b`. Each
-// copy of a scalar that the decoder writes as text, such as in a key that
-// holds a sequence, counts the same way. Any other alias to a scalar
-// counts as one unaliased node. For a document past the limit, Check
-// returns the error of that decode. That error matches
-// [ErrExcessiveAliasing] and binds at the alias of the document that
-// repeats the most nodes, which can lie outside the node:
+// When the aliases of the document exceed the alias limit, Check refuses
+// each node that holds an alias with an error that matches
+// [ErrExcessiveAliasing]. The count covers the whole document, even for a
+// node below the root. The error binds at the alias that repeats the most
+// nodes, which can lie outside the node:
 //
 //	app.yaml:14:30: aliases expand the document past the alias limit
 //
 // The aliases of the document are the cause, so [niceyaml.IsInvalid]
-// reports the error, and it does not wrap [ErrValidate]. Check does not
-// put a limit of its own on the result of the decode. A node below the
-// root then passes the limit wherever its document does, even when aliases
-// make up a larger share of the node than of the document.
+// reports the error, and it does not wrap [ErrValidate]. The Alias Limit
+// section of [niceyaml] describes the limit.
 //
-// When no anchor of its name comes before an alias, a decode resolves the
-// alias against a reference document, such as one of
-// [niceyaml.WithReferences]. The count reads through such an alias, so the
-// alias counts what the anchor of the reference document holds.
-//
-// With the limit off, Check reads every use of every alias, at the cost
-// that WithAliasLimit describes.
+// [niceyaml.WithAliasLimit] on the source of n turns the limit off. Check
+// then reads every use of every alias, at the cost that WithAliasLimit
+// describes.
 func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 	err := n.Err()
 	if err != nil {
@@ -953,15 +884,12 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 // # Conversions
 //
 // ValidateValue first converts the YAML-native values that the JSON Schema
-// validator does not accept into the JSON spelling of the same data,
-// anywhere in the value. A !!binary becomes its base64 text. A !!timestamp
-// becomes its RFC 3339 date-time text, even when the source wrote it as a
-// bare date, because a [time.Time] does not record the spelling.
-// [Schema.Check] reads the source and spells such a timestamp as a
-// full-date where it can. The [yaml.MapSlice] that a decode with
+// validator does not accept, anywhere in the value. A !!binary becomes its
+// base64 text. A !!timestamp becomes its RFC 3339 date-time text, even when
+// the source wrote it as a bare date, which [Schema.Check] gives the schema
+// as a full-date. The [yaml.MapSlice] that a decode with
 // [niceyaml.WithYAMLOrderedMaps] yields for each mapping becomes a map with
-// the same members. Where two items share a key, the later one replaces the
-// earlier one, as in a decode into a map.
+// the same members.
 //
 // # Typed Values
 //
@@ -1063,11 +991,9 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 //
 // A wrapper such as [fmt.Errorf] around the result keeps its text through
 // both calls, after the position and the path, as in "app.yaml:2:9:
-// $.request.port: check: 0 is less than 1". BindValue describes a wrapper
-// that rewrites the text of the result, and a result inside
-// [niceyaml.Invalid], [niceyaml.Unchecked], or [niceyaml.Locate]. A Bind
-// places the violations inside each of them too. The result itself never
-// changes.
+// $.request.port: check: 0 is less than 1". A Bind also places the
+// violations of a result inside [niceyaml.Invalid], [niceyaml.Unchecked],
+// or [niceyaml.Locate]. The result itself never changes.
 //
 // A caller can also place each violation that the result heads on its own,
 // so a caller that drops some of them places the rest. The violations are
@@ -1088,76 +1014,36 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 // # Key Names
 //
 // ValidateValue does not hold a source, so each path names a key as the
-// decoder does, such as 16 for a key that the document spells 0x10. Each
-// path holds the names of decoded data, as [niceyaml.AtData] sets them. A
-// Node that places the result reads the names from the value at the path
-// where the caller puts it. It writes each key as the document spells it.
-// When line 3 of app.yaml holds 0x10: 0 after an indent of four spaces, the
-// bound error thus reads "app.yaml:3:11: $.request.ports.0x10: 0 is less
-// than 1".
+// decoder does, such as 16 for a key that the document spells 0x10. A Node
+// that places the result writes each key as the document spells it.
 //
 // # Rejected Data
 //
-// ValidateValue rejects some data before it checks anything. For a map,
-// slice, or pointer that contains itself, it returns an error that wraps
-// [ErrValidate]. For a typed value that the encoder does not write, such as
-// a channel, ValidateValue returns an error that wraps ErrValidate and has
-// the error of the encoder in its chain. A string that is not UTF-8 is such
-// a value too. ValidateValue also returns an error that wraps ErrValidate
-// when the text that the encoder writes does not decode. One example is the
-// text of a marshaler that writes a merge key of a scalar. The text of that
-// error names the problem.
+// ValidateValue rejects some data before it checks anything. It returns an
+// error that wraps [ErrValidate] for each of these values:
 //
-// Go-yaml's encoder panics on some values, such as a struct that embeds an
-// unexported named slice. For such a value, ValidateValue returns an error
-// that wraps ErrValidate and holds the [*niceyaml.PanicError] of the panic.
-// ValidateValue returns such an error too when a MarshalYAML or MarshalText
-// method of the value or of a part of it panics.
+//   - A map, slice, or pointer that contains itself.
+//   - A typed value that the encoder does not write, such as a channel or a
+//     string that is not UTF-8. The chain holds the error of the encoder.
+//   - A typed value whose encoded text does not decode.
+//   - A typed value for which the encoder or one of its MarshalYAML or
+//     MarshalText methods panics. The chain holds the [*niceyaml.PanicError]
+//     of the panic.
+//   - A typed value whose MarshalYAML calls nest more than 1000 deep.
 //
-// YAML aliases make a decode share maps, slices, and byte slices. A typed
-// value can share pointers, maps, slices, and byte slices too, and the
-// encoder writes each use of one in full. For a value whose shared parts
-// expand past the alias limit, ValidateValue returns an error that matches
-// [ErrExcessiveAliasing]. The value is at fault for that error, so
-// [niceyaml.IsInvalid] reports it, and it does not wrap [ErrValidate].
+// A MarshalYAML method that returns a value runs twice, before the encode
+// and during it.
 //
-// Both checks follow a typed value as the encoder does, before the encode.
-// They skip each struct field that the encoder does not write. They stop
-// at a value that the encoder writes through a MarshalText method or a
-// MarshalYAML method that returns text. For a MarshalYAML method that
-// returns a value, they call the method and follow what it returns. So the
-// encode calls that method a second time. For a chain of more than 1000
-// such calls, each inside the value that the one before it returned,
-// ValidateValue returns an error that wraps ErrValidate. The encoder does
-// not call a function that [yaml.RegisterCustomMarshaler] registers. So the
-// checks follow the fields of its type as they follow those of any other
-// type.
-//
-// A [*niceyaml.Node] or a [*niceyaml.Source] writes its decoded value.
-// That value shares the value of each anchor among its aliases, so the
-// limit applies to it before the encode. The text that a MarshalYAML
-// method or a registered function writes can hold aliases too. The encoder
-// applies the limit to that text, and ValidateValue returns an error that
-// matches ErrExcessiveAliasing for text past the limit.
-//
-// A Node or a Source that is not behind a pointer fails the encode, except
-// a zero one, which encodes as null, as [encoder.Encoder.Encode] describes.
-// ValidateValue returns the error of that encode.
-//
-// The limit follows the rule that gopkg.in/yaml.v3 applies to the share of
-// aliased nodes in a document. The yaml.v3 decoder applies the rule to
-// each node during its decode, but ValidateValue applies it once to the
-// whole value. It counts each use of an aliased scalar other than a
-// !!binary as an unaliased node, so it accepts some documents that yaml.v3
-// rejects. ValidateValue does not take a source. So it applies the limit
-// to every value, even one decoded from a source that
-// [niceyaml.WithAliasLimit] turned the limit off for.
-//
-// The limit counts a []byte as one node per character of its base64 text.
-// It counts the bytes of a !!binary in the value of a Node the same way,
-// because the encoder writes them as that text. It counts every other
-// value that the encoder writes through a MarshalText method or a
-// MarshalYAML method that returns text as one node, such as a [net.IP].
+// A value can share pointers, maps, slices, and byte slices, as the aliases
+// of a document make its decode share them. ValidateValue reads each use of
+// a shared part in full. For a value whose shared parts expand past the
+// alias limit, it returns an error that matches [ErrExcessiveAliasing]. It
+// returns the same error when the aliases in the text of a MarshalYAML
+// method expand past the limit. The value is at fault for that error, so
+// [niceyaml.IsInvalid] reports it, and it does not wrap ErrValidate.
+// ValidateValue does not take a source. So it applies the limit to every
+// value, even one decoded from a source that [niceyaml.WithAliasLimit]
+// turned the limit off for.
 //
 // # Context
 //
@@ -1721,7 +1607,9 @@ func stringText(node ast.Node) (string, bool) {
 // [expansionWalker.marshaled] describes. It returns one that matches
 // [ErrExcessiveAliasing] when aliases make up too much of the data that the
 // validator reads. The data is at fault for that error, so it comes from
-// [niceyaml.Invalid] and does not wrap ErrValidate.
+// [niceyaml.Invalid] and does not wrap ErrValidate. The gopkg.in/yaml.v3
+// decoder applies the rule of [aliaslimit.Excessive] to each node during
+// its decode, but checkExpansion applies it once to the whole value.
 func checkExpansion(ctx context.Context, data any) error {
 	w := expansionWalker{ctx: ctx, sizes: map[sharedKey]int{}, onPath: map[sharedKey]bool{}}
 
@@ -2048,13 +1936,14 @@ func (w *expansionWalker) elemsSize(v reflect.Value) (int, error) {
 
 // marshaled returns the size of v and true when the encoder writes v
 // through a method of its type, and false when it does not. It looks for
-// each method as go-yaml's encoder does, in the same order. A MarshalYAML
-// method that returns text, a MarshalText method, and a [time.Duration]
-// each write one scalar, which has the size that
-// [expansionWalker.scalarSize] gives it. For a MarshalYAML method that
-// returns a value, marshaled calls the method and returns the size of that
-// value. A method that returns an error counts as one node, because the
-// encode calls it again and returns its error.
+// each method as go-yaml's encoder does, in the same order. The encoder
+// does not call a function that [yaml.RegisterCustomMarshaler] registers,
+// so marshaled does not look for one. A MarshalYAML method that returns
+// text, a MarshalText method, and a [time.Duration] each write one scalar,
+// which has the size that [expansionWalker.scalarSize] gives it. For a
+// MarshalYAML method that returns a value, marshaled calls the method and
+// returns the size of that value. A method that returns an error counts as
+// one node, because the encode calls it again and returns its error.
 //
 // For a MarshalYAML call nested inside [maxMarshalerDepth] others,
 // marshaled returns an error that wraps [ErrValidate]. For a MarshalYAML
