@@ -642,6 +642,15 @@ func TestAsErrors(t *testing.T) {
 			),
 			wrapper: true,
 		},
+		"a wrapper whose first warning reads as the start of its second loses both labels": {
+			// The text of the first stands in the text of the second too.
+			// That place belongs to the second, so the first still has one
+			// place of its own.
+			err: fmt.Errorf("%w; %w",
+				doc.Bind(niceyaml.NewWarning("old")), doc.Bind(niceyaml.NewWarning("old menu"))),
+			want:    "cafe.yaml: old; cafe.yaml: old menu",
+			wrapper: true,
+		},
 		"a wrapper type of a caller's own around a join of bound warnings marks each warning": {
 			err: &yamltest.CheckError{Err: errors.Join(doc.Bind(legacy), doc.Bind(open))},
 			want: stringtest.JoinLF(

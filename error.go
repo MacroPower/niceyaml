@@ -189,8 +189,9 @@ var (
 	// ErrOverflow indicates a number outside the range of the integer type
 	// that reads it, such as 300 for an int8. The problem reads "expected
 	// integer from -128 to 127, got 300". An infinity for an integer
-	// matches too. A float field does not report an overflow, so `1e400`
-	// there reads "expected float, got string" and matches [ErrWrongKind].
+	// matches too. A float field does not report an overflow. A float32
+	// reads 1e300 as infinity, and a number past the range of a float64,
+	// such as 1e400, matches [ErrWrongKind] instead.
 	//
 	// ErrOverflow is a label on a problem that matches [ErrDecode], as
 	// [ErrUnknownField] describes. [ErrOutOfRange] is about a location
@@ -216,14 +217,13 @@ var (
 	// does not match [ErrDecode].
 	//
 	// For a value that reads text, a decode writes the text of the aliases
-	// of the document. Such a decode also fails when that text passes the
-	// document byte limit of the Source. So does [NewSourceFromLayers].
-	// They fail as well when that text nests past the depth limit. Either
-	// error matches [ErrLimit] too, and it binds at the outermost alias
-	// whose text passed the bound, as ErrLimit describes. WithAliasLimit
-	// disables those bounds along with the limit. The alias limit does not
-	// have a size, so the error of that limit alone does not match
-	// ErrLimit, as ErrLimit describes.
+	// of the document, and so does [NewSourceFromLayers] for its layers.
+	// Both fail when that text passes the document byte limit or the depth
+	// limit of the Source, as the Limits section of the package
+	// documentation describes. That error matches [ErrLimit] too, and
+	// WithAliasLimit disables its bounds along with the limit. The alias
+	// limit does not have a size, so the error of that limit alone does
+	// not match ErrLimit.
 	//
 	// [Node.Nodes] returns ErrExcessiveAliasing too, bound to its receiver
 	// with no location, when aliases lead a selector of the path to far
@@ -242,65 +242,18 @@ var (
 	// decode of a [Source] that reads it returns the error of that
 	// document.
 	//
-	// ErrSyntax also indicates a token that go-yaml reads but YAML refuses:
-	//
-	//   - A "-" right after a tag on its line, as in "a: !t - 1".
-	//   - A "-" that starts an entry inside a flow collection, as in
-	//     "[- 1]".
-	//   - A "-" in a flow collection right before a flow indicator, as in
-	//     "[-]".
-	//   - A plain scalar in a flow collection that holds a flow indicator,
-	//     as in "[a}]".
-	//   - A "?" in a flow collection right before a ",", a "]", or a "}",
-	//     as in "[?]" and "{x: ?}".
-	//   - The name of an anchor or an alias that holds a flow indicator, as
-	//     in "[&x} 1]" and "a: &x, 1".
-	//   - A "&" or a "*" without a name, as in "a: & 1" and "[*]".
-	//   - A "%" that opens a plain scalar, as in "a:\n  b: %x" and
-	//     "a:\n  - [%x]".
-	//   - A block scalar in a flow collection, as in "[x, |\n  a\n]".
-	//   - A line of a flow collection that does not pass the indent of the
-	//     block node that holds the collection, as in "key: [a\n]".
-	//   - A quoted scalar with a line that does not pass the indent of the
-	//     block node that holds the scalar, as in "key: 'a\nb'".
-	//   - A block scalar header that does not pass the indent of the block
-	//     node that holds the scalar, as in "key:\n|\n x".
-	//   - A "#" that no white space precedes outside a plain scalar, as in
-	//     "[a,#c]" and "key: \"v\"#c".
-	//   - A verbatim tag that does not match the production "!<"
-	//     ns-uri-char+ ">" of YAML, as in "a: !<a b" and "a: !<a>x b".
-	//   - A verbatim tag that names neither a local tag nor a URI, as in
-	//     "- !<!> a" and "a: !<$:?> b".
-	//   - A tag shorthand that does not match the production
-	//     c-ns-shorthand-tag of YAML, as in "a: !café 1" and "a: !e!a!b 1".
-	//
-	// The tokenizer reports each such token as an invalid token, so the
-	// parse of a Source fails the document with a syntax error at the first
-	// of them. The error binds there also when the parser refuses an
-	// earlier token of the document. That error matches ErrSyntax, as the
-	// errors of the parser do.
-	//
-	// The parser refuses a key on the line below a single pair of a flow
-	// sequence without a "," before it, as in "[a: b\n c: d]". YAML holds
-	// one key in such a pair.
-	//
-	// ErrSyntax also indicates a character that YAML does not allow.
-	// Outside a quoted scalar, YAML refuses each character outside its
-	// printable set, such as U+0001 in "k: x\x01y" or U+007F in a comment.
-	// Inside a single-quoted or a double-quoted scalar, it refuses only a
-	// C0 control character other than the tab, LF, and CR. Go-yaml's
-	// parser reads such a character. So the parse of a Source fails the
-	// document with a syntax error that names the character, as in "found
-	// character U+0001 that YAML does not allow". That error binds at the
-	// character, not at its token. The text is UTF-8, so the error does
-	// not match [ErrEncoding].
+	// ErrSyntax also indicates text that go-yaml reads but YAML does not
+	// allow. Examples are the "}" in the plain scalar of "[a}]", the
+	// anchor without a name in "a: & 1", and a control character such as
+	// U+0001. Such a character is valid UTF-8, so its error does not match
+	// [ErrEncoding].
 	//
 	// A document past the depth limit of [WithDepthLimit] or the byte
 	// limit of [WithDocumentByteLimit] does not parse either. Neither does
 	// the one document of a text past the byte limit of [WithByteLimit].
 	// The errors of each match [ErrLimit] instead. The one document of a
 	// text that is not UTF-8 does not parse either, and its error matches
-	// [ErrEncoding] instead.
+	// ErrEncoding instead.
 	//
 	// Each of these calls returns the error bound as a [SourceError] at
 	// the offending token, or at the offending character. A file with
@@ -315,11 +268,7 @@ var (
 	//
 	// A panic in the parser does not match. The same calls return the
 	// panic as a [PanicError], bound at the first token with a position
-	// among the tokens the parser was reading. When a document holds a "-"
-	// right after an anchor or a tag on its line, the calls return the
-	// syntax error of that "-" in place of the panic. They do the same for
-	// a "-" that starts an entry inside a flow collection or a line of
-	// such a collection. That error matches ErrSyntax.
+	// among the tokens the parser was reading.
 	//
 	// [errors.Is] reports whether any problem of an error matches
 	// ErrSyntax, so an error that matches can hold a problem of another
@@ -381,21 +330,13 @@ var (
 	// ErrLimit and not [ErrSyntax]. The document is at fault for each, as
 	// [IsInvalid] describes.
 	//
-	// The same limits bound the text that the aliases of a document expand
-	// to, where a decode writes the text of a value that reads text and
-	// where [NewSourceFromLayers] writes a layer. Such a decode or merge
-	// fails when the text that it writes for aliases passes the document
-	// byte limit. It also fails when that text nests more levels than the
-	// depth limit allows. Either error also matches [ErrExcessiveAliasing]
-	// and binds at the outermost alias whose text passed the bound, as in
-	// "aliases repeat more than 256 KiB of text". The Limits section of
-	// the package documentation describes the bounds.
-	//
-	// A decode into a type that reads text also fails when the document
-	// passes its byte limit with each tag prefix written out, and
-	// NewSourceFromLayers fails when a layer does. That error does not
-	// match ErrExcessiveAliasing. It binds at the first tag that takes the
-	// document past the limit.
+	// The same limits bound the text that a decode writes for a value that
+	// reads text, and the text that [NewSourceFromLayers] writes for a
+	// layer. That text holds each alias and each tag prefix written out in
+	// full, so a short document can pass a limit there. An error about the
+	// aliases also matches [ErrExcessiveAliasing], as in "aliases repeat
+	// more than 256 KiB of text". The Limits section of the package
+	// documentation describes the bounds.
 	//
 	// Errors that match ErrLimit name a limit that the caller sets as a
 	// size, and a larger limit lets the same text pass. Each holds a
@@ -695,9 +636,9 @@ func NewError(msg string, opts ...ErrorOption) *Error {
 //
 // The join does not have a line of its own, so the location shows only on
 // the lines of the problems that take it. An err that is one located
-// [*Error] keeps its location as well, as [Locate] describes. The Errors
-// section of the package documentation describes a location on a heading.
-// [Locate] describes the location that an err that is bound already keeps.
+// [*Error] keeps its location as well. [Locate] describes that rule and
+// the location of an err that is bound already. The Errors section of the
+// package documentation describes a location on a heading.
 func Invalid(err error, opts ...ErrorOption) error {
 	if isNothing(err) {
 		return nil
@@ -778,27 +719,41 @@ func Unchecked(err error, opts ...ErrorOption) error {
 //
 // The location of the options reaches the error of the helper only when
 // that error does not carry a location of its own. A located [*Error] on
-// the cause chain of err lies nearer the problem. Its location wins whole,
-// as the location of each problem of a join does. A [Rebase] on that chain
-// lies nearer the problem too. A problem below it without a location takes
-// its base, as it does in a join.
-//
-// A path of the options thus never joins a range of err. A caller that
-// wants the path beside that range calls [Error.With] on the Error of the
-// helper. With replaces the location of each located Error on the cause
-// chain of that Error, down to the first heading. A binding below whose
-// location resolved keeps its location. With keeps the range of the Error
-// itself:
+// the cause chain of err lies nearer the problem, so its location wins
+// whole. So does the base of a [Rebase] on that chain. A path of the
+// options thus never joins a range of err. A caller that wants the path
+// beside that range calls [Error.With] on the Error of the helper. With
+// replaces the location of that Error and keeps its range:
 //
 //	var e *niceyaml.Error
 //	if errors.As(err, &e) {
 //		return e.With(niceyaml.AtPath(paths.Current().Child("name")))
 //	}
 //
-// With a location or details, the result binds and prints as one from
-// [Invalid] or [Unchecked] with the same options does. A result with
-// neither reads as err does in a wrapper with several %w verbs. A result
-// around a plain error thus reads as a sentinel there.
+// An err that is a join remains a list of problems, as Invalid describes.
+// The options give their location to each problem of the join that no
+// source bound and that does not carry a location of its own. To move the
+// `@` paths of an error under the path of a value, use [Rebase].
+//
+// An err that is bound already, such as an error of a [Node] method, keeps
+// the location of its binding when that location resolved in the source
+// that binds the result. The location of the options then does not show,
+// and the details still do. Any other binding takes the location of the
+// options, such as one whose location did not resolve or one of an
+// included file. The message then holds the path or the line of that
+// binding, as in "main.yaml:1:10: $.include: inc.yaml:2:9: $.y.deep: bad
+// deep". Each bound problem of a join keeps its own place. [Invalid] and
+// [Unchecked] treat a bound err the same way.
+//
+// When the location of a binding inside the result resolved, the result
+// reads as that binding until a source binds the result, whatever the
+// source of that binding. A program that reports a problem of an included
+// file at the place of the include thus binds the result to the including
+// source, as [Node.Validate] does.
+//
+// A result with neither a location nor details reads as err does in a
+// wrapper with several %w verbs. A result around a plain error thus reads
+// as a sentinel there.
 //
 // [IsInvalid] reports the result only when it reports err. Niceyaml
 // presumes a fault for the result of a check exactly when it presumes one
@@ -810,81 +765,7 @@ func Unchecked(err error, opts ...ErrorOption) error {
 //
 // Locate returns nil for a nil err, and for a nil [*Error] or
 // [*SourceError] pointer, whatever the options. It returns an error rather
-// than an [*Error] for the reason Invalid gives. An err that is a join
-// remains a list of problems, as Invalid describes. The options give their
-// location to each problem of the join that no source bound and that does
-// not carry a location of its own. To move the `@` paths of an error under
-// the path of a value, use [Rebase].
-//
-// An err that is bound already, such as an error of a [Node] method, keeps
-// the location of its binding when that location resolved in the source
-// that binds the result. The binding names the value at fault, and its
-// excerpt marks that value. The location of the options thus does not
-// show, and the details still do.
-//
-// The options give their location to any other binding outside a join,
-// such as one whose location did not resolve or one of an included file.
-// The line of that binding then follows the location in the message. It
-// keeps the path of the binding, as in the message "$.license.owner: no
-// owner" of a result located at $.license. [Invalid] and [Unchecked] treat
-// a bound err the same way.
-//
-// The line of that binding leaves out the "warning:" label, because the
-// row shows the severity of the result. A warning of an included file thus
-// reads "main.yaml:1:10: warning: $.include: inc.yaml:2:9: $.y.deep:
-// old deep". When the source of that binding binds the result, the line
-// leaves out the name of that source too, because the location names that
-// source already. The line leaves out the document of the binding when the
-// result is bound to that same document. It leaves out the path of the
-// binding when the row of the result shows that path and the line does not
-// name a document.
-//
-// When a source binds a result with a location, each binding in err that
-// [Detach] detached from that source counts as a binding of that source.
-// Err holds such a binding when err leads to it through wrappers, joins,
-// and errors that no source bound, as [Bindings] finds it. Such bindings
-// include err itself, a problem of a join or a summary in err, and a
-// detail of an [*Error] in err. Each binding below it that the same call
-// of Detach detached from that source counts as one too, such as a detail.
-// Their lines read as the lines of live bindings do, as in "m.yaml:4:4:
-// $.c: plain".
-//
-// These bindings share an excerpt with the other bindings of that source,
-// and [Annotate] marks them on a view of the source. When err is such a
-// binding and its location resolved, the bound result keeps that location
-// and binds in that source again, as it does for a live binding. For each
-// binding that binds in the source again, [SourceError.Node] reports the
-// Node at the path of the Node that its detached copy was bound to, as
-// [Node.At] returns it. A detached detail of the options and a detached
-// binding below a live binding in err each render as a binding of a source
-// of their own, as Detach describes.
-//
-// A problem of a join that a source bound keeps its own place, whether the
-// source bound the whole join or that problem alone. The location of the
-// options does not show on it. A join of "a" and "b" that main.yaml binds
-// thus reads "main.yaml: a" and "main.yaml: b" inside Locate too. So does
-// a join of main.Bind(a) and main.Bind(b).
-//
-// Before a source binds the result, the result reads as the binding inside
-// it when the location of that binding resolved, whatever its source. It
-// reads as that binding too when the options name the path of the binding
-// and its location did not resolve. The line of the binding shows that
-// path already. The message of the result, [Problems], [NewErrorTree], and
-// [FormatError] show that binding at its own location.
-//
-// Other located results can sit between the binding and the result, as
-// when a helper locates the error at a parent value and its caller at the
-// path of the binding. The located result nearest the binding wins, before
-// the bind and after it, as it does above any other located error. The
-// result thus reads as the result of the helper alone, and the location of
-// its caller does not show.
-//
-// [Error.Path] of the result reports the path of a binding whose location
-// resolved, before and after the bind. For a binding of another source,
-// [SourceError.Path] of the bound result reports the location of the
-// options. A program that reports one problem of an included file at the
-// place of the include thus binds the result to the including source, as
-// [Node.Validate] does.
+// than an [*Error] for the reason Invalid gives.
 func Locate(err error, opts ...ErrorOption) error {
 	if isNothing(err) {
 		return nil
@@ -971,8 +852,8 @@ func relocated(err error, opts ...ErrorOption) *Error {
 // join. A validator's summary above violations without a location thus
 // binds each violation at the value it checked. A location that
 // [Error.With] puts on a summary stands in front of the line of the
-// summary. Each of errs that does not carry a location takes that location
-// in place of the base of a Rebase or a scoped Node.Bind.
+// summary and reaches each of errs that does not carry one. The Errors
+// section of the package documentation describes a location on a heading.
 //
 // NewSummary skips a nil error in errs. When errs is empty or holds only
 // nil errors, it returns nil. When one error is left, it returns that
@@ -982,13 +863,6 @@ func relocated(err error, opts ...ErrorOption) *Error {
 // validator therefore returns the result for any number of violations:
 //
 //	return niceyaml.NewSummary(fmt.Sprintf("%d violations", len(errs)), errs...)
-//
-// A location around the result does not move a lone violation that no
-// source bound and that carries a location of its own, as [Locate]
-// describes. Such a violation thus binds at the same place for one
-// violation as for several. A lone binding of another source, or one whose
-// location did not resolve, takes the location around the result instead,
-// as Locate describes for a binding outside a join.
 //
 // [errors.Join] lists several problems without a heading. An error built
 // with [WithDetails] is one problem, with the errors that explain it below
@@ -1016,24 +890,8 @@ func NewSummary(msg string, errs ...error) error {
 // fault for and the [Error] declares that fault. The module keeps the mark
 // internal, so the method does not match any target that a caller can
 // name. A caller asks [IsInvalid] or [ErrorTree.IsInvalid] instead of
-// [errors.Is].
-//
-// An Error from [NewError] or [Invalid] declares the fault, with a
-// location or without. So does the Error that niceyaml puts around the
-// result of a check it runs, such as a [Validator], a [SelfValidator], a
-// [SelfValidatorContext], or a function from [WithValueCheck], with three
-// exceptions. That Error does not declare the fault when an Error from
-// [Unchecked] sits on the cause chain of the result. It does not declare
-// the fault either when any branch of the result matches
-// [context.Canceled] or [context.DeadlineExceeded]. The Cancellation
-// section of the package documentation describes that rule. Nor does it
-// declare the fault when any branch of the result holds a [PanicError].
-//
-// An Error from Unchecked, [Locate], or [Rebase], a summary from
-// [NewSummary], and the Error a scoped [Node.Bind] puts around an error do
-// not declare a fault. Neither does an Error from Invalid around the error
-// of a context that ended. Any other target matches through the errors the
-// Error wraps, as [Error.Unwrap] returns them.
+// [errors.Is]. Any other target matches through the errors the Error
+// wraps, as [Error.Unwrap] returns them.
 func (e *Error) Is(target error) bool {
 	return target == errInvalid && e != nil && e.fault.invalid()
 }
@@ -1087,21 +945,11 @@ func IsInvalid(err error) bool {
 // A location in the options replaces the location of the receiver, and a
 // path joins a range that the receiver carries. The location of the copy
 // also replaces the location of each located Error on the cause chain of
-// the receiver. The first heading on that chain ends it. Such a heading is
-// a join, a summary, or an Error from [Invalid] around a join. Each
-// problem of the heading keeps its own location or takes the location of
-// the copy. With thus moves the single problem that the receiver wraps,
-// and it moves the problems of a heading the same way.
-//
-// A located heading below a [Rebase] on the chain keeps its location, on
-// its own line and on the lines of its problems, because the Rebase moves
-// that location, as Rebase describes. An Error that niceyaml places at a
-// value that no path selects replaces the location of such a heading too,
-// and so does each copy of that Error. An error of an edit below an entry
-// that a later entry of its key hides is one. When the receiver is the
-// Error from Rebase, the copy replaces the location of a heading below it,
-// and the Rebase moves the location of the copy. A binding below whose
-// location resolved keeps its location too, as [Locate] describes.
+// the receiver, down to the first heading. Each problem of that heading
+// keeps its own location or takes the location of the copy. A binding
+// whose location resolved keeps its location, as [Locate] describes. The
+// Errors section of the package documentation describes a location on a
+// heading.
 //
 // A caller can thus find the Error of one problem with [errors.As] and
 // move it to a coarser place:
@@ -1110,9 +958,6 @@ func IsInvalid(err error) bool {
 //	if errors.As(err, &e) {
 //		return e.With(niceyaml.AtPath(sectionPath))
 //	}
-//
-// A location on a summary from [NewSummary] reaches each problem it heads
-// that does not carry one, as NewSummary describes.
 func (e *Error) With(opts ...ErrorOption) *Error {
 	if e == nil {
 		return nil
@@ -1147,10 +992,10 @@ func (e *Error) With(opts ...ErrorOption) *Error {
 //
 // Each problem that does not carry a location points at base itself, and a
 // heading or a detail does not gain a location. A heading inside err that
-// carries a location gives that location, in place of base, to each
-// problem below it that does not carry one. Rebases compose, and a `$`
-// base stops the bases above it from moving the paths below it. The Errors
-// section of the package documentation describes rebasing.
+// carries a location keeps it, and its problems take that location in
+// place of base. Rebases compose, and a `$` base stops the bases above it
+// from moving the paths below it. The Errors section of the package
+// documentation describes rebasing.
 //
 // A check written for a type writes `@` paths from the value it checks. A
 // caller that runs it on a value inside a document rebases the result
@@ -1414,10 +1259,9 @@ func AtPosition(p position.Position) ErrorOption {
 // bytes that an UnmarshalYAML method decodes again and the text of
 // [Node.Text] are such parts.
 //
-// The lexer of go-yaml can also count the whole text another way than the
-// Source does. For example, it counts one line more for each comment line
-// that ends in CRLF, and it can count a column fewer after a tab. A caller
-// can decode the whole text of the Source with go-yaml, through a
+// Go-yaml can also count the whole text another way than the Source does,
+// for example when the text holds CRLF line breaks or tabs. A caller can
+// decode the whole text of the Source with go-yaml, through a
 // [yaml.Decoder] for a stream of several documents. It converts a go-yaml
 // error of that decode only when it knows that go-yaml counts that text as
 // the Source does:
@@ -1861,25 +1705,14 @@ func (e *Error) location() locus {
 // nearest the problem, as [Locate] describes. An Error built with
 // [Invalid] around a located Error thus reports the location of the inner
 // Error, with the base of every [Rebase] on the way joined in front. A
-// location that [Error.With] set replaces the location of each located
-// Error below it. The Error that With returns thus reports its own
-// location, unless a binding below it resolved its location.
-// [Error.Position] and [Error.Range] read the same Error, so the path of
-// one Error never stands beside the position of another.
+// location that [Error.With] set replaces those below it. [Error.Position]
+// and [Error.Range] read the same Error, so the path of one Error never
+// stands beside the position of another.
 //
-// Before a [*Node] binds the Error, the names of [AtData] show as an `@`
-// path, and the path of [AtDataKey] ends in `~`. So AtDataKey("ports",
-// "16") reports `@.ports.16~`, and a Rebase onto `$.cfg` reports
-// `$.cfg.ports.16~`. A binding writes the names as the document spells
-// them, as AtData describes.
-//
-// A [*SourceError] along the chain ends the walk. The Error then reports
-// the path [SourceError.Path] reports for that binding, without the base
-// of a Rebase above the binding. A binding whose location resolved reports
-// that location even below an Error with a location of its own. [Locate]
-// describes the location that such an Error takes when a source binds it.
-// An Error that carries a position or a range beside the path reports
-// both. A nil Error does not have a path.
+// An Error around a [*SourceError] whose location resolved reports the
+// path that [SourceError.Path] reports for that binding, even when the
+// Error has a location of its own. An Error that carries a position or a
+// range beside the path reports both. A nil Error does not have a path.
 func (e *Error) Path() (paths.Path, bool) {
 	l := e.location()
 
@@ -2084,14 +1917,11 @@ func locateMerged(b binder, node *Node, at position.Position, l locus) (location
 // tree.
 //
 // A problem that does not carry a location binds at the location of the
-// nearest heading above it that carries one, unless a [Rebase] lies
-// between them. A path that the document does not hold binds at the
-// nearest node above it, as [SourceError.Nearest] describes. Any other
-// location that does not resolve leaves the SourceError without a
-// position, for the reason [SourceError.Unresolved] returns. A location
-// that resolves in a Source with positions off, as [WithPositions] sets
-// them, does not have a position either. The Errors section of the package
-// documentation describes these cases.
+// nearest heading above it that carries one, as the Errors section of the
+// package documentation describes. A path that the document does not hold
+// binds at the nearest node above it, as [SourceError.Nearest] describes.
+// Any other location that does not resolve leaves the SourceError without
+// a position, for the reason [SourceError.Unresolved] returns.
 //
 // [FormatError] prints the tree and the excerpts as plain text, however a
 // caller wrapped or joined the error:
@@ -2177,9 +2007,7 @@ type boundChild struct {
 
 // DefaultContextLines is the number of context lines the %+v verb of an
 // [*Error] or a [*SourceError] shows on either side of each marked line.
-// [Detach] keeps that many by default. A binding that Detach detached
-// shows the context lines of the options Detach received in place of the
-// default, and at most those.
+// [Detach] keeps that many by default.
 const DefaultContextLines = 2
 
 // DefaultExcerptWidth is the number of columns an error excerpt shows
@@ -2206,8 +2034,7 @@ const DefaultExcerptMarks = ErrorListLimit
 // and with bounded rows in a log.
 //
 // Given to Detach, the options set what a detached error renders with when
-// the renderer does not set them. The context lines that Detach keeps also
-// bound those that any renderer shows, as [Detach] describes.
+// the renderer does not set them, as [Detach] describes.
 //
 // [WithProblemLimit] cuts the whole report instead, the tree and the
 // excerpts together. [FormatError] and [NewErrorReport] apply it.
@@ -4320,12 +4147,8 @@ func sameDocument(a, b *SourceError) bool {
 // document. It does not bind an error with a path to a Node either when
 // the source holds several documents or has a YAML syntax error.
 //
-// The parse binds a YAML syntax error to the root of the document whose
-// span holds its location. When the location lies past the documents that
-// the error fails, the error binds to the last of those documents that
-// starts before it. The "---" of a quoted scalar that does not close lies
-// there, on the header line of the next document. A syntax error that does
-// not have a location in the source binds to the first document it fails.
+// The parse binds a YAML syntax error to the root of the document that it
+// fails.
 //
 // An error that wraps a binding keeps the Node of that binding. An error
 // bound in a merged [Source] is bound to the Node of the layer its
@@ -4438,28 +4261,20 @@ func (e *SourceError) DocumentSpan() (position.Span, bool) {
 // The errors [SourceError.Error] lists below the message are not part of
 // it, so the message of a summary is its heading alone. A binding of a
 // join does not have a line of its own. Its message holds the message of
-// each problem of the join, one per line, in the order of the join. A
-// heading inside the join, such as a summary, adds its own message above
-// the messages of its problems. A nil SourceError has an empty message.
+// each problem of the join, one per line, in the order of the join. A nil
+// SourceError has an empty message.
 //
 // A binding that wraps another binding leaves out the location of the
-// inner one, unless the inner one takes the location of a [Locate],
-// [Invalid], or [Unchecked] result. So the binding of a wrapper from
-// [fmt.Errorf] that adds "decode price:" to an error of [Node.DecodeAt]
-// has the message "decode price: not found". A wrapper whose text does not
-// hold the line of the inner binding, such as one that rewrites it, has
-// the message of the inner binding. A wrapper around the binding of a join
-// keeps its own text, because the join does not have a line.
+// inner one. So the binding of a wrapper from [fmt.Errorf] that adds
+// "decode price:" to an error of [Node.DecodeAt] has the message "decode
+// price: not found".
 //
-// [Locate] describes when its result gives its location to the binding
-// inside it. The binding of a Locate, [Invalid], or [Unchecked] result
-// that does so keeps the path of the inner binding in its message, as in
-// "$.license.owner: no owner". The message leaves that path out when the
-// row of the result shows it and the message does not name a document. It
-// names the document of the inner binding when the result is not bound to
-// that same document, as in "document 2: no owner". For an inner binding
-// of another source, the message holds the line of that binding without
-// the "warning:" label, as in "inc.yaml:1:6: $.key: bad key".
+// A [Locate], [Invalid], or [Unchecked] result can give its location to
+// the binding inside it, as Locate describes. The message of the result
+// then keeps what that location does not tell about the inner binding,
+// such as the path in "$.license.owner: no owner". For an inner binding of
+// another source, the message holds the line of that binding, as in
+// "inc.yaml:1:6: $.key: bad key".
 func (e *SourceError) Message() string {
 	return e.text()
 }
@@ -4475,11 +4290,8 @@ func (e *SourceError) Message() string {
 // of the go-yaml decoder that report the path where the document writes
 // the value. That path might lie outside the scope of the Node, as the
 // Scoped Nodes section describes. An error that binds at a range or a
-// position beside its path reports that path, resolved or not. An error
-// that binds at a range or a position without a path, in a [Source] with
-// positions off as [WithPositions] sets them, reports the path of the
-// value there. A binding that wraps another reports the path of the one it
-// wraps, and a nil SourceError does not have a path.
+// position beside its path reports that path, resolved or not. A nil
+// SourceError does not have a path.
 func (e *SourceError) Path() (paths.Path, bool) {
 	if e == nil {
 		return paths.Path{}, false
@@ -4516,10 +4328,8 @@ func (e *SourceError) Unwrap() error {
 // The text a wrapper added to the bound error sits behind the path. A
 // binding that wraps another binding reads the same way. Its line takes
 // the position and the path of the inner binding, and the text of the
-// wrapper follows them. The line thus reads
-// "cfg.yaml:4:3: $.price: decode price: not found" for a wrapper that adds
-// "decode price:". A first line that a wrapper rewrote around a binding of
-// the same source does not gain a second position.
+// wrapper follows them. The line thus reads "cfg.yaml:4:3: $.price: decode
+// price: not found" for a wrapper that adds "decode price:".
 //
 // The message holds one line per problem and leaves out the details. A
 // heading is a summary, a join, or a wrapper around either. It lists the
@@ -4530,14 +4340,12 @@ func (e *SourceError) Unwrap() error {
 //	cafe.yaml:6:8: $.spec.sla: string does not match pattern
 //	cafe.yaml:22:11: $.spec.hours.days: expected "array", got "string"
 //
-// Each problem of a join that does not carry a location takes the location
-// that [Invalid], [Unchecked], or [Locate] gives the join. The join thus
-// does not have a line of its own, even with a location. Any other error
-// that unwraps to several errors keeps its own message. Each branch
-// follows as a line unless that message holds its text already, as a
-// message that lists the texts of its branches does. A branch located from
-// an [*Error] follows either way, because its line names a position the
-// message lacks.
+// A join does not have a line of its own, even with a location from
+// [Invalid], [Unchecked], or [Locate]. Each problem of the join that does
+// not carry a location takes that location instead. Any other error that
+// unwraps to several errors keeps its own message. Each branch that is a
+// located [*Error] follows as a line, and so does each other branch whose
+// text that message lacks.
 //
 // The name, each path, and the text of a decode rejection reach the
 // message with their control characters drawn or escaped. Error does not
@@ -4836,12 +4644,12 @@ func wrapLine(own string, inner *SourceError, msg string) (*SourceError, string)
 // unnamedLine returns the line of e with the message msg, without the name
 // of its source and without the "warning:" label. Outer is a binding of
 // the same source that gives e its location. It writes this line behind
-// that location with the [SourceError.text] of e as msg, as [Locate]
-// describes. The line leaves out the document of e when outer is bound to
-// that same document, because the location of outer names it already. The
-// line leaves out the path of e when the row of outer shows that path and
-// the line does not name a document. A document label sets the two paths
-// apart, so the line keeps the path behind it.
+// that location with the [SourceError.text] of e as msg. The line leaves
+// out the document of e when outer is bound to that same document, because
+// the location of outer names it already. The line leaves out the path of
+// e when the row of outer shows that path and the line does not name a
+// document. A document label sets the two paths apart, so the line keeps
+// the path behind it.
 func (e *SourceError) unnamedLine(outer *SourceError, msg string) string {
 	rows := e.lineRows()
 
@@ -5478,10 +5286,9 @@ func allBindings(err error) iter.Seq[*SourceError] {
 // [FormatError] renders for the error at [DefaultContextLines] lines of
 // context, [DefaultExcerptWidth] columns, and [DefaultExcerptMarks] marks
 // on one line. The tree shows at most [ErrorListLimit] problems and a last
-// row that counts the rest. A binding that [Detach] detached renders at
-// the options Detach received instead. Every other verb formats
-// [SourceError.Error] as it formats a string, with the width, precision,
-// and flags given, so %q quotes the message.
+// row that counts the rest. Every other verb formats [SourceError.Error]
+// as it formats a string, with the width, precision, and flags given, so
+// %q quotes the message.
 //
 // A wrapper such as [fmt.Errorf] around a SourceError formats as its own
 // message under every verb. A program that holds any error thus calls
@@ -5519,22 +5326,15 @@ func (e *SourceError) LogValue() slog.Value {
 // name of its source when err touches several. Each excerpt shows the
 // marked lines with context lines on either side, carets under each
 // location, and the message of each error below a binding beside its
-// caret. A source whose every mark repeats a warning that another excerpt
-// marks does not get an excerpt, as [ErrorReport.Tree] describes. The
-// context lines, the width of long lines, and the number of problems an
-// excerpt marks on one line come from opts, as [ExcerptOption] describes.
-// An excerpt of a binding that [Detach] detached takes each one that opts
-// does not set from the options Detach received. It shows at most the
-// context lines that Detach kept.
+// caret. The context lines, the width of long lines, and the number of
+// problems an excerpt marks on one line come from opts, as [ExcerptOption]
+// describes.
 //
-// A line starting "no excerpt:" follows the excerpts for each binding
-// [Bindings] yields whose tree does not resolve any location, with the
-// reason [SourceError.Unresolved] returns for it. A binding without a
-// reason, and one whose reason wraps
-// [go.jacobcolvin.com/niceyaml/paths.ErrNoDocument], does not get such a
-// line. A source with excerpts off, as [WithExcerpts] sets it, does not
-// add an excerpt or a line in its place. Neither does a source with
-// positions off, as [WithPositions] sets it.
+// A line starting "no excerpt:" follows the excerpts for each binding in
+// [ErrorReport.Unresolved], with the reason [SourceError.Unresolved]
+// returns for it. A source with excerpts off, as [WithExcerpts] sets it,
+// does not add an excerpt or a line in its place. Neither does a source
+// with positions off, as [WithPositions] sets it.
 //
 // FormatError looks through the wrappers and joins around a [SourceError]
 // and renders every problem in the tree, however many err holds. With
@@ -5731,9 +5531,7 @@ func (e *SourceError) Position() (position.Position, bool) {
 // wraps [go.jacobcolvin.com/niceyaml/paths.ErrAlias], so a caller can
 // distinguish that position from one at the value itself. For an alias
 // that reads a reference document of [WithReferences], the reason wraps
-// [go.jacobcolvin.com/niceyaml/paths.ErrReferenceAlias] too. So does the
-// reason of a path through a key that a `<<` merge key brings in from such
-// a document, which binds at the alias of the merge key. Unresolved
+// [go.jacobcolvin.com/niceyaml/paths.ErrReferenceAlias] too. Unresolved
 // returns nil for a nil SourceError.
 func (e *SourceError) Unresolved() error {
 	if e == nil || errors.Is(e.locErr, errUnlocated) || errors.Is(e.locErr, errPositionsOff) {
@@ -5764,34 +5562,24 @@ func (e *SourceError) Unresolved() error {
 //     enters. The range covers the key of a mapping, a sequence, or a
 //     null, or the token [AtPath] describes for one without a key. It
 //     covers the text of a scalar, and the alias where the document writes
-//     one, whatever the content of its anchor. [SourceError.Unresolved]
-//     returns nil.
+//     one. [SourceError.Unresolved] returns nil.
 //   - An alias on the path that the document cannot follow, such as one to
 //     an anchor of a reference document from [WithReferences]. The range
 //     covers the `*` of the alias, and SourceError.Unresolved returns a
-//     reason that wraps [go.jacobcolvin.com/niceyaml/paths.ErrAlias].
-//   - The mapping that holds a `<<` merge key, for a path through a key
-//     that the merge key brings in from a reference document. The range
-//     covers the `*` of the alias of the merge key, and
-//     SourceError.Unresolved returns a reason that wraps
-//     [go.jacobcolvin.com/niceyaml/paths.ErrReferenceAlias].
+//     reason that wraps [go.jacobcolvin.com/niceyaml/paths.ErrAlias]. The
+//     References section of the package documentation describes a `<<`
+//     merge key that reads such an alias.
 //   - A value that decodes itself, for an error a [SelfValidator] or a
 //     [SelfValidatorContext] returns at or below it, because its fields do
 //     not have to mirror the document. The range covers the text of the
-//     value. Every error below a slice, an array, or a map that decodes
-//     itself binds at it. An error below any other such value binds at the
-//     longest part of its path that the document holds, as for any path.
-//     It binds at the value only when its path does not have such a part.
+//     value. The Validation section of the package documentation describes
+//     which errors bind there.
 //
 // An error about a required field thus binds at the key of the mapping
 // that lacks the field:
 //
 //	niceyaml.NewError("name is required", niceyaml.AtPath(paths.Doc().Child("server", "name")))
 //	// cfg.yaml:3:1: $.server.name: name is required
-//
-// A `<<` merge key might also set a key from an alias that does not
-// resolve. The document does not show which line holds the value of such a
-// key, so the key does not have a position.
 func (e *SourceError) Nearest() (paths.Path, bool) {
 	if e == nil || e.locErr != nil || e.loc.near == nil {
 		return paths.Path{}, false
@@ -5827,28 +5615,20 @@ func (e *SourceError) Annotate(view *line.View) bool {
 // same columns with an annotation in
 // [go.jacobcolvin.com/niceyaml/style/kind.TextError] below each line the
 // highlight covers. A renderer draws a caret run under the columns of each
-// annotation. The first annotation on the line of the location carries the
-// message that the row of the binding shows, with each tab as four spaces.
-// The other annotations do not carry a message. That message is the
-// [SourceError.Message] of the binding, with the text that a wrapper
-// around the binding added. An error without a message thus gets caret
-// runs alone.
+// annotation. The first annotation of a binding carries the message that
+// the row of the binding shows. An error without a message gets caret runs
+// alone.
 //
 // Problems whose node is a warning highlight in
 // [go.jacobcolvin.com/niceyaml/style/kind.GenericWarn] and annotate in
 // [go.jacobcolvin.com/niceyaml/style/kind.TextWarn] instead, and so do
 // their details. [ErrorTree.Warning] reports whether a node is a warning.
-// A warning that [AsErrors] marks above a wrapper around its binding thus
-// draws as an error, as its row does.
 //
-// A location whose highlight leaves out its own line, such as a position
-// past the end of a line, gets a zero-width annotation at its column. The
-// annotation makes [line.View.Hunks] keep the line. A column past the end
-// of its line moves to the column after its last rune. A binding whose
-// location did not resolve does not add a mark. Each problem of a join
-// that does not carry a location marks the location of the join. The
-// binding of the join does not have a line of its own, so it does not add
-// a mark even with a location.
+// A location without text, such as a position past the end of a line,
+// still gets an annotation, so [line.View.Hunks] keeps its line. A binding
+// whose location did not resolve does not add a mark. The binding of a
+// join does not add one either, because each problem of the join marks its
+// own location.
 //
 // Annotate finds each line by identity, so the view can be the whole
 // source, a slice of it, or a diff against another revision. A binding
@@ -5916,9 +5696,7 @@ func Annotate(err error, view *line.View) bool {
 // location fails to resolve in the source.
 //
 // A binding that [Detach] detached builds its excerpt from the lines it
-// kept. It takes the context lines, the width, and the marks that opts
-// does not set from the options Detach received. It shows at most the
-// context lines that Detach kept. The view holds those lines alone, so its
+// kept, as Detach describes. The view holds those lines alone, so its
 // indices differ from those of [Source.Lines]. Each line keeps its number
 // in the file.
 func (e *SourceError) Excerpt(opts ...ExcerptOption) (*line.View, bool) {
@@ -6154,12 +5932,9 @@ func checkInRange(loc location, lines line.Lines) error {
 // not match [ErrDecode], [ErrSyntax], or a decode label such as
 // [ErrWrongKind], and [IsInvalid] does not report it.
 //
-// Each step whose panic a call recovers owns the code that it runs, so the
-// call recovers a panic in that code too. For example, a
-// [go.jacobcolvin.com/niceyaml/schema.Registry] raises a panic of its
-// schema loader again in the caller of Check. A decode that runs that
-// Registry as a Validator thus returns such a panic as "validator
-// panicked: ...".
+// The call also recovers a panic in the code that such a step runs, such
+// as the schema loader of a [go.jacobcolvin.com/niceyaml/schema.Registry]
+// that a decode runs as a Validator.
 //
 // A panic anywhere else reaches the caller, such as a panic in one of
 // these:
@@ -6170,11 +5945,8 @@ func checkInRange(loc location, lines line.Lines) error {
 //   - A call that reports a misuse with a panic, such as [WithValueCheck]
 //     for a pointer type.
 //
-// The self-validation walk, [MultiValidator], and [Each] return the error
-// of a context that ended in place of the errors that they found, as the
-// Cancellation section of the package documentation describes. The error
-// of a panic is one of those errors, so the error of the context replaces
-// it too.
+// The error of a context that ended can replace the error of a panic, as
+// the Cancellation section of the package documentation describes.
 //
 // A program that wants the crash calls panic(p) with the PanicError p.
 type PanicError struct {
@@ -6208,11 +5980,9 @@ const (
 	// sets it.
 	LimitBytes LimitKind = iota + 1
 	// LimitDocumentBytes names the document byte limit of a [Source], as
-	// [WithDocumentByteLimit] sets it. The text that the aliases of a
-	// document repeat passes the bound of this limit. So does a document
-	// that passes the limit only with each tag prefix written out, in a
-	// decode into a type that reads text and as a layer of
-	// [NewSourceFromLayers].
+	// [WithDocumentByteLimit] sets it. The text that a decode or a merge
+	// writes for the aliases and the tag prefixes of a document can pass
+	// this limit too, as [ErrLimit] describes.
 	LimitDocumentBytes
 	// LimitDepth names the depth limit of a [Source], as [WithDepthLimit]
 	// sets it. The levels that the aliases of a document nest pass the
@@ -6237,8 +6007,9 @@ const (
 //		return fmt.Errorf("%w (raise --depth-limit above %d)", err, le.Max)
 //	}
 //
-// Each limit binds as ErrLimit describes. The error of a [Source] limit
-// comes inside a [SourceError]. The error of a load limit comes inside a
+// The error of a [Source] limit comes inside a [SourceError], which binds
+// where the Limits section of the package documentation describes. The
+// error of a load limit comes inside a
 // [go.jacobcolvin.com/niceyaml/schema.FetchError] or the error of a schema
 // read. The error of YAML text that a compile refuses for its size, from
 // [go.jacobcolvin.com/niceyaml/schema.Compile] or from a registry, comes
@@ -6249,13 +6020,8 @@ const (
 type LimitError struct {
 	// Kind names the setting that the text passes.
 	Kind LimitKind
-	// Max is the value of the setting, in bytes or in levels. For an error
-	// of the aliases of a document, the text of the document passes the
-	// setting only with each alias written out. Max is then the setting,
-	// not the size of that text, which the decoder or the merge counts as
-	// the Limits section of the package documentation describes. The same
-	// holds for a document that passes the setting only with each tag
-	// prefix written out.
+	// Max is the value of the setting, in bytes or in levels. It is not
+	// the size of the text that passed the setting.
 	Max int
 	// Aliases reports that the aliases of the document, written out in
 	// full, take the text past the bound of the setting. The error then

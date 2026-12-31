@@ -213,36 +213,21 @@ func (t ErrorTree) Label() string {
 //
 // An [errors.Join] error is a node that does not have text. So is any
 // other error that unwraps to several and whose message is theirs one per
-// line. The children of such a node take its place in the tree above it.
-// An [*Error] from [Invalid], [Unchecked], or [Locate] around such an
-// error does not add text either, even with a location. Each problem below
-// it that does not carry a location takes that location.
+// line. The children of such a node take its place in the tree above it. A
+// location on such an error shows on the problems that take it, as the
+// Errors section of the package documentation describes.
 //
 // Any other error that unwraps to several keeps its text and has a child
 // per branch. A wrapper that [fmt.Errorf] builds with several %w verbs is
 // the exception. It has a child for each branch that is a problem and
-// skips each branch that is a sentinel, as the Errors section of the
-// package documentation defines them. With one such branch, the wrapper
-// reads as a wrapper with one %w verb around that branch.
+// skips each branch that is a sentinel, as the Errors section defines
+// them. With one such branch, the wrapper reads as a wrapper with one %w
+// verb around that branch.
 //
 // Each node holds its error in Err and its binding in Bound. The node of a
 // wrapper around a binding holds the wrapper in Err and the binding in
-// Bound. So does the node of a located [*Error] above a binding whose
-// location resolved, because the binding keeps its own location, as
-// [Locate] describes. The node of a located Error that names the path of a
-// binding whose location did not resolve holds that binding too. The line
-// of the binding shows that path already. A located Error between the two
-// lies nearer the binding, so its location wins instead. Above any other
-// binding, the Error names a location that a source never resolved, so
-// Bound is nil for its node.
-//
-// Until a source binds the Error, the binding below it keeps its location
-// whatever its source. The node of a located Error around an error of an
-// included file thus holds the binding of that error and reads as it. A
-// program that reports one such problem at the place of the include binds
-// the Error to the including source first, as [Node.Validate] does. Each
-// bound problem of a join keeps its own place after that bind too, as
-// [Locate] describes.
+// Bound. So does the node of a located [*Error] above a binding that keeps
+// its own location, as [Locate] describes.
 func NewErrorTree(err error) ErrorTree {
 	t := buildTree(err)
 	inheritContext(&t, wrapperText{})
@@ -498,37 +483,17 @@ func declaresInvalid(err error) bool {
 //   - For an error that holds neither an Error nor a binding, the message
 //     is [ErrorTree.Label], which holds the whole text of the error.
 //
-// A wrapper whose text does not hold the text of the error it wraps leaves
-// the message as it is too. Context returns the whole text of that
-// wrapper.
-//
 // A [Locate], [Invalid], or [Unchecked] result can give its location to a
 // binding inside it. The result is then the problem, and its message holds
-// the path, the document, or the whole line of that binding, as
-// [SourceError.Message] describes. The node of a result that no source
-// bound reads the same way. When the source of the binding inside the
-// result later binds the result, the message leaves out the name of that
-// source. The node message "main.yaml: $.other.deep: bad deep" thus
-// becomes "$.other.deep: bad deep".
-//
-// The line of that binding holds the message of its problem alone. It
-// leaves out the "warning:" label of the binding, whether or not a source
-// bound the result. The Warning field of the node reports the severity.
-// The line also leaves out the text of each wrapper that the binding
-// binds. Context returns that text, as it does for a wrapper above the
-// binding. Take a check of an included file that wraps its error with
-// "check:". The result then has the message "inc.yaml:1:6: $.key: bad key"
-// and the context "check". A binding without a message, such as the
-// binding of a wrapper around a join, gives the result an empty message.
+// the path or the line of that binding, as [SourceError.Message]
+// describes. For an error of an included file, the message is thus
+// "inc.yaml:1:6: $.key: bad key".
 //
 // A heading reports its own message, as "2 violations" for a summary from
-// [NewSummary]. So does any other error that heads several problems and
-// keeps a text of its own, such as a wrapper that [fmt.Errorf] builds with
-// several %w verbs around several problems. A heading that a wrapper makes
-// of a join does not have a message, because all of its text is context.
-// Neither does a node without a label, such as the root of a join. A
-// detail answers like any other node, so a report that lists the related
-// locations of a problem reads the message of each detail.
+// [NewSummary]. A join does not have a message, and neither does a wrapper
+// around a join, because all of its text is context. A detail answers like
+// any other node, so a report that lists the related locations of a
+// problem reads the message of each detail.
 func (t ErrorTree) Message() string {
 	_, core := problemOf(t.Err)
 	inner := asBinding(core)
@@ -573,64 +538,29 @@ func (t ErrorTree) Message() string {
 // The context is the text that the wrappers put in front of the message,
 // then the text that they put behind it. Each part leaves out the white
 // space and the colon that joined it to the message. A wrapper from
-// [fmt.Errorf]("item %w is bad", err) thus adds "item is bad". A problem
-// below a heading reads as it does when each wrapper of the heading wraps
-// that problem alone. The text of those wrappers thus stands around the
-// text of the wrappers of the problem itself, as in "load cfg.yaml: decode
-// price".
+// [fmt.Errorf]("item %w is bad", err) thus adds "item is bad".
 //
 // A wrapper does not record where it wrote the text of the error that it
-// wraps. Context thus finds that text in the text of the wrapper. The
-// words of a wrapper can repeat the message of a lone problem. Context
-// then reads the problem at the end of the text of the wrapper, where most
-// wrappers write it, or else at the start. White space and a colon can
-// stand between the problem and that end. Take a wrapper from
-// [fmt.Errorf]("%w: not found in registry", err) around the message "not
-// found". It adds "not found in registry".
-//
-// A wrapper with several %w verbs holds the text of each of its errors in
-// order. Context thus reads the problem in the part between the errors
-// beside it, at the end of that part or else at its start.
-//
-// That rule has a limit. Some wrappers write text behind the problem and
-// repeat the message of the problem in the rest of their text. Such a
-// wrapper might add one context around a lone problem and another around
-// several problems. Take a wrapper from [fmt.Errorf]("item %w was not
-// found", err). Around a lone "not found", it adds "item not found was".
-// Around several problems, it adds "item was not found". When the text of
-// such a wrapper holds the message in several places and at neither end,
-// the whole text of the wrapper is the context of a lone problem.
+// wraps, so Context searches the text of the wrapper for it. When the
+// words of a wrapper repeat the message of the problem, Context can split
+// the text at another place than the wrapper did. A wrapper that does not
+// hold the text of the error adds its whole text.
 //
 // The problem is an [*Error] or a binding, as [ErrorTree.Message] finds
-// it. An error that holds neither is the exception to the rule that a
-// wrapper reads the same around one problem and around several. Such an
-// error keeps the text of each wrapper that shares its row in its message.
-// Its context holds the text of the headings above it alone. A wrapper
-// from [fmt.Errorf]("load: %w", err) around a lone [io.ErrUnexpectedEOF]
-// thus gives the message "load: unexpected EOF" and an empty context.
-// Below a heading from that wrapper, the same error has the message
-// "unexpected EOF" and the context "load".
-//
-// A binding below a [Locate], [Invalid], or [Unchecked] result that keeps
-// its location adds the text of the wrappers that it binds, as Message
-// describes.
+// it. An error that holds neither keeps the text of each wrapper that
+// shares its row in its message. Its context holds the text of the
+// headings above it alone. A wrapper from [fmt.Errorf]("load: %w", err)
+// around a lone [io.ErrUnexpectedEOF] thus gives the message "load:
+// unexpected EOF" and an empty context.
 //
 // A heading does not add its own message to the context of the problems
-// below it. A summary from [NewSummary] and a heading that counts its
-// problems thus do not add any context. Each of them reports the text of
-// the wrappers above itself as its own context. A detail has the context
-// of the wrappers around the detail alone, without that of the problem it
-// explains.
+// below it. It reports the text of the wrappers above itself as its own
+// context. A detail has the context of the wrappers around the detail
+// alone, without that of the problem it explains.
 //
-// [NewErrorTree] gives each node the context of the headings above it. A
-// [Warnings] lists each problem without the headings that stood above it.
-// Each problem of [Warnings.Report], [Warnings.Err], and [Warnings.All]
-// keeps the context that it had below those headings.
-//
-// A node that a program builds by hand has the context of the wrappers in
-// its own Err. When that Err does not hold the Bound of the node, the node
-// has the [SourceError.Message] of Bound as its message and does not have
-// a context.
+// A [Warnings] lists each problem without the headings that stood above
+// it. Each problem of [Warnings.Report], [Warnings.Err], and
+// [Warnings.All] keeps the context that it had below those headings.
 func (t ErrorTree) Context() string {
 	return t.wrapperText().under(t.above).context()
 }
@@ -1082,14 +1012,12 @@ func wrapperMessage(err error, bound *SourceError) string {
 // Path and false when the node does not name one.
 //
 //   - For a node with a binding, it is the [SourceError.Path] of Bound.
-//   - For a node that is not bound to a source, it is the path of the
-//     located [*Error] nearest the problem along the cause chain of Err,
-//     as [Locate] describes. Path puts the base of every [Rebase] on the
-//     way in front of that path. A problem that does not carry a location
-//     takes the path of the nearest heading above it that carries one,
-//     unless a [Rebase] lies between them. The Errors section of the
-//     package documentation describes a location on a heading. The label
-//     of the node puts the same path in front of the message.
+//   - For a node that is not bound to a source, it is the path that
+//     [Error.Path] reports for the outermost [*Error] in Err. A problem
+//     that does not carry a location takes the path of the nearest heading
+//     above it that carries one, as the Errors section of the package
+//     documentation describes. The label of the node puts the same path in
+//     front of the message.
 //
 // The source and the position come from Bound, which resolved them, and
 // [ErrorTree.Source] and [ErrorTree.Position] read them for any node. An
@@ -2522,42 +2450,22 @@ type ErrorReport struct {
 	// get an excerpt.
 	Excerpts []ErrorExcerpt
 	// Unresolved holds the bindings that get a reason in place of an
-	// excerpt, in the order that [Bindings] yields them. Each is a binding
-	// that Bindings finds whose tree does not resolve a location and whose
-	// own location did not resolve. Its reason is the one that
-	// [SourceError.Unresolved] returns. A binding that the error reaches
-	// twice comes twice, as Bindings yields it.
+	// excerpt, in the order that [Bindings] yields them. Neither the
+	// location of such a binding nor any location below it resolved, and
+	// [SourceError.Unresolved] returns the reason.
 	//
-	// Unresolved leaves out each binding that does not carry a location of
-	// its own, because [SourceError.Unresolved] returns nil for it. It
-	// also leaves out each binding whose reason wraps
-	// [paths.ErrNoDocument], because a path resolves only in a document
-	// with content, and the tree names the path already. With
+	// Unresolved leaves out each binding that does not carry a location.
+	// It also leaves out each binding whose reason wraps
+	// [paths.ErrNoDocument], because the tree names the path already. With
 	// [WithProblemLimit], it leaves out the bindings of the problems that
 	// Tree leaves out.
 	Unresolved []*SourceError
 	// Tree is the [ErrorTree] of the error. Under one heading, a warning
 	// whose message and details match those of an earlier warning keeps
-	// its row and loses its details. The message is that of its binding,
-	// without the text that a wrapper above the binding added, such as the
-	// name of a file. The comparison also leaves out that text when a
-	// source binds the wrapper again. Fifteen files with one deprecated
+	// its row and loses its details. Fifteen files with one deprecated
 	// version thus print fifteen rows and one set of details, and so do
-	// fifteen documents of one file.
-	//
-	// A repeat does not mark an excerpt that nothing else in the tree
-	// marks, when an earlier copy marks an excerpt already. A source whose
-	// every mark is such a repeat thus does not get an excerpt. Every
-	// other excerpt marks each problem of its source, up to the number
-	// that [WithExcerptMarks] sets for one line. Each node that is not a
-	// repeat is the node that [NewErrorTree] builds, which keeps every
-	// detail.
-	//
-	// The tree does not have a row for an error that holds only nil
-	// errors, such as a bound join of typed-nil errors. When Excerpts and
-	// Unresolved are then empty too, Tree is one node with the message of
-	// the error as the Text of its Row and a nil Err. A renderer then
-	// draws that message in place of an empty report.
+	// fifteen documents of one file. A source whose every mark repeats a
+	// warning that another excerpt marks does not get an excerpt.
 	//
 	// With [WithProblemLimit], Tree holds the first problems of the error
 	// and the headings above them, and Omitted counts the rest. Tree
@@ -2603,12 +2511,9 @@ type ErrorExcerpt struct {
 
 // NewErrorReport creates a new [ErrorReport] from err. Each excerpt keeps
 // the context lines, the width, and the marks on one line that the options
-// set, as [ExcerptOption] describes. An excerpt of a detached binding
-// takes each one that the options do not set from the options [Detach]
-// received. It shows at most the context lines that Detach kept.
-// [WithProblemLimit] cuts the tree to its first problems, and the report
-// then ignores the bindings of the rest, so it shows what the tree shows.
-// The limit holds for the detached bindings too. A nil err yields the zero
+// set, as [ExcerptOption] describes. [WithProblemLimit] cuts the tree to
+// its first problems, and the report then ignores the bindings of the
+// rest, so it shows what the tree shows. A nil err yields the zero
 // ErrorReport.
 func NewErrorReport(err error, opts ...ExcerptOption) ErrorReport {
 	if err == nil {

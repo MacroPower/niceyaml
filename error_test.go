@@ -3683,6 +3683,9 @@ func TestAtToken(t *testing.T) {
 	const (
 		text   = "name: app\nport: eighty\n"
 		stream = "name: a\n---\nname: b\nport: eighty\n"
+
+		commented = "# ports\r\nport: eighty\r\nseats: 4\r\n"
+		tabbed    = "port:\teighty\n"
 	)
 
 	// The helper returns the token of src whose value is value.
@@ -3799,6 +3802,40 @@ func TestAtToken(t *testing.T) {
 				}
 			},
 			want: "f.yaml:4:7: cannot unmarshal string into Go struct field .Port of type int",
+		},
+		"go-yaml error below a comment that ends in CRLF": {
+			// Go-yaml counts the comment line twice, so the error binds one
+			// line below the value.
+			text: commented,
+			err: func(t *testing.T, _ *niceyaml.Source) error {
+				t.Helper()
+
+				var cfg map[string]int
+
+				var ye yaml.Error
+
+				require.ErrorAs(t, yaml.Unmarshal([]byte(commented), &cfg), &ye)
+
+				return niceyaml.NewError("not a number", niceyaml.AtToken(ye.GetToken()))
+			},
+			want: "f.yaml:3:7: not a number",
+		},
+		"go-yaml error behind a tab": {
+			// Go-yaml does not count the tab, so the error binds one column
+			// in front of the value.
+			text: tabbed,
+			err: func(t *testing.T, _ *niceyaml.Source) error {
+				t.Helper()
+
+				var cfg map[string]int
+
+				var ye yaml.Error
+
+				require.ErrorAs(t, yaml.Unmarshal([]byte(tabbed), &cfg), &ye)
+
+				return niceyaml.NewError("not a number", niceyaml.AtToken(ye.GetToken()))
+			},
+			want: "f.yaml:1:6: not a number",
 		},
 	}
 
@@ -8343,6 +8380,14 @@ func TestSourceError_Document(t *testing.T) {
 		2,
 	)
 
+	unclosed := niceyaml.NewSourceFromString(stringtest.LinesLF(`a: "x`, "---", "b: 2"))
+	unclosedDocs := yamltest.AllDocuments(t, unclosed, 2)
+	unclosedTogether := yamltest.AllDocuments(
+		t,
+		niceyaml.NewSourceFromString(stringtest.LinesLF("---", "%YAML 1.2", "---", `a: "x`, "---", "b: 2")),
+		3,
+	)
+
 	tcs := map[string]struct {
 		err error
 		// The document of the binding, or nil for a binding to none.
@@ -8394,6 +8439,17 @@ func TestSourceError_Document(t *testing.T) {
 		"syntax error from the document that holds it": {
 			err:   brokenDocs[1].Validate(t.Context(), niceyaml.NoValidator()),
 			want:  brokenDocs[1],
+			index: 1,
+		},
+		"syntax error at the header of the next document": {
+			// The quote does not close, so its error lies at the "---" below
+			// the document that it fails.
+			err:  errOf(unclosed.File()),
+			want: unclosedDocs[0],
+		},
+		"syntax error at the header below documents that parsed together": {
+			err:   unclosedTogether[0].Err(),
+			want:  unclosedTogether[1],
 			index: 1,
 		},
 		"syntax error from the document that parsed together with its own": {

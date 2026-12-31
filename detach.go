@@ -95,7 +95,7 @@ import (
 // collector keeps the Source of each warning it holds alive until the
 // program drops the collector. A detached binding in the error of a
 // [Locate] result with a location reads as a live binding when its Source
-// binds the result, as Locate describes.
+// binds the result.
 //
 // Detach rebuilds the errors that this package builds around bindings, the
 // joins of [errors.Join], and the wrappers of [fmt.Errorf], each with the

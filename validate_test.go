@@ -8321,6 +8321,20 @@ func TestChainValidator(t *testing.T) {
 		assert.Same(t, want, doc.Validate(t.Context(), niceyaml.ChainValidator(rejectingValidator(want))))
 	})
 
+	t.Run("takes the warning out of a bound error", func(t *testing.T) {
+		t.Parallel()
+
+		bound := doc.Bind(errors.Join(
+			niceyaml.Invalid(errFirst, niceyaml.AtPath(namePath)),
+			niceyaml.NewWarning("short name", niceyaml.AtPath(namePath)),
+		))
+		warnings := niceyaml.NewWarnings()
+
+		err := doc.Validate(warnings.Context(t.Context()), niceyaml.ChainValidator(&fieldValidator{err: bound}))
+		require.EqualError(t, err, "x.yaml:3:7: $.name: first rule")
+		require.EqualError(t, warnings.Err(), "x.yaml:3:7: warning: $.name: short name")
+	})
+
 	t.Run("a decode runs repeated WithValidator options the same way", func(t *testing.T) {
 		t.Parallel()
 

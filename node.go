@@ -237,35 +237,8 @@ func (n *Node) DocumentAST() *ast.DocumentNode {
 
 // Err returns the error of a document that did not parse, or nil for a
 // document that parsed and for a nil Node. The error matches [ErrSyntax]
-// for text that the parser rejects, and for a character that YAML does not
-// allow. It matches ErrSyntax as well for each of these:
-//
-//   - A "-" right after a tag on its line.
-//   - A "-" in a flow collection that starts an entry or that comes right
-//     before a flow indicator.
-//   - A "?" in a flow collection right before a ",", a "]", or a "}", as
-//     in "[?]" and "{x: ?}".
-//   - A plain scalar in a flow collection that holds a flow indicator.
-//   - A line of a flow collection that does not pass the indent of the
-//     block node that holds the collection.
-//   - A quoted scalar with a line that does not pass the indent of the
-//     block node that holds the scalar.
-//   - A block scalar header that does not pass the indent of the block
-//     node that holds the scalar.
-//   - The name of an anchor or an alias that holds a flow indicator.
-//   - A block scalar in a flow collection.
-//   - A "&" or a "*" without a name, as in "a: & 1".
-//   - A "%" that opens a plain scalar, as in "a: %x" and "[%x]".
-//   - A "#" that no white space precedes outside a plain scalar, as in
-//     "[a,#c]".
-//   - A verbatim tag that does not match the production "!<" ns-uri-char+
-//     ">" of YAML, as in "a: !<a b".
-//   - A verbatim tag that names neither a local tag nor a URI, such as the
-//     tag in "- !<!> a".
-//   - A tag shorthand that does not match the production
-//     c-ns-shorthand-tag of YAML, as in "a: !café 1".
-//   - A key on the line below a single pair of a flow sequence without a
-//     "," before it, as ErrSyntax describes.
+// for text that the parser rejects or that YAML does not allow, as
+// ErrSyntax describes.
 //
 // The error matches [ErrLimit] for a document past the depth limit or the
 // document byte limit, and for a text past the byte limit of the [Source].
@@ -299,10 +272,7 @@ func (n *Node) DocumentAST() *ast.DocumentNode {
 // Err then returns an error that holds a [PanicError] and does not match
 // ErrSyntax. A document that a directive follows, without a "..." marker
 // that ends the document first, parses together with the document after
-// the directive. Both documents then return the same error, bound to the
-// one that holds its location. When the location lies past both, as the
-// "---" of a quoted scalar that does not close does, the error binds to
-// the later of the two.
+// the directive. Both documents then return the same error.
 func (n *Node) Err() error {
 	if n == nil {
 		return nil

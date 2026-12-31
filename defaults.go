@@ -52,12 +52,10 @@ import (
 // Validate method. Both see the defaults wherever they come from.
 //
 // A decode calls fn for each value it creates, so a map or a pointer that
-// fn sets belongs to that value alone. A place at an alias can hold the
-// value of its anchor when it starts from the value that the place of the
-// anchor started from. The place then holds that map or pointer too, as
-// the Defaults section of the package documentation describes. A place
-// that starts from another value decodes the anchor again. A panic in fn
-// makes the decode return an error that holds a [PanicError].
+// fn sets belongs to that value alone. A place at an alias can share that
+// map or pointer with the place of its anchor, as the Defaults section of
+// the package documentation describes. A panic in fn makes the decode
+// return an error that holds a [PanicError].
 func TypeDefaults[T any](fn func(*T)) TypeRule {
 	t := reflect.TypeFor[T]()
 
@@ -97,11 +95,9 @@ func TypeDefaults[T any](fn func(*T)) TypeRule {
 //
 // A decode into a pointer to a nil pointer also starts from the defaults,
 // because DecodeInto sets the nil pointer to a new value built from them.
-// But an empty document leaves that pointer nil. So does a null document,
-// unless an unmarshaler of T reads the null or the pointer gets the node
-// of the null. The Decoding section of the package documentation describes
-// both cases. For a document that leaves the pointer nil, Decode returns
-// the defaults.
+// But an empty document and most null documents leave that pointer nil, as
+// the Decoding section of the package documentation describes. For a
+// document that leaves the pointer nil, Decode returns the defaults.
 //
 // A panic in a function of TypeDefaults reaches the caller.
 func Defaults[T any](rules ...TypeRule) T {

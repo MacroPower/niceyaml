@@ -720,7 +720,7 @@
 // of one source go through separate calls of Detach, they render as
 // bindings of separate sources, each under an excerpt of its own. Such a
 // binding in the error of a [Locate] result with a location reads as a
-// live binding when its source binds the result, as Locate describes. A
+// live binding when its source binds the result, as Detach describes. A
 // collector keeps the Source of each warning it holds alive until the
 // program drops the collector.
 //

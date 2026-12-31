@@ -717,6 +717,13 @@ func TestAtData_Scope(t *testing.T) {
 	err := niceyaml.NewError("x", niceyaml.AtData("ports", "16", "name"))
 	assert.Equal(t, "@.ports.16.name", yamltest.PathOf(t, err).String())
 
+	// The path of AtDataKey ends in `~`, also below the base of a Rebase.
+	rebased, ok := errors.AsType[*niceyaml.Error](niceyaml.Rebase(
+		niceyaml.NewError("x", niceyaml.AtDataKey("ports", "16")), paths.Doc().Child("cfg"),
+	))
+	require.True(t, ok)
+	assert.Equal(t, "$.cfg.ports.16~", yamltest.PathOf(t, rebased).String())
+
 	const want = "f.yaml:5:15: $[1].spec.ports.0x10.name: x"
 
 	// The names read from the Node that binds the error.

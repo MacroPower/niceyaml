@@ -117,17 +117,11 @@ func (n *Node) selfValidate(ctx context.Context, v any, cfg decodeConfig) error 
 // the document spells another way, such as 0x10 for 16, thus binds at that
 // entry.
 //
-// The names that a check writes with AtData follow the names of its value,
-// at any depth. A check can put them under an `@` base of [Rebase] that
-// holds `.name` and `[n]` selectors alone. The document then reads that
-// base as a path between the two lists of names, as a decode reads it.
-// Below a value that decodes itself, the names read as Decode[any] of the
-// document gives them, as AtData describes. Every error below a slice, an
-// array, or a map that decodes itself binds at that value. So the names
-// end there, and the steps below it remain a path. The names that a check
-// of such a value or of a value below it writes with AtData remain a path
-// too. Several keys of one map that share a text, such as 1 and "1", bind
-// without a position, as [ErrAmbiguousPath] describes.
+// The names that a check writes with AtData follow the names of its value.
+// AtData describes how the names read under the base of a [Rebase] and
+// below a value that decodes itself. Several keys of one map that share a
+// text, such as 1 and "1", bind without a position, as [ErrAmbiguousPath]
+// describes.
 //
 // SelfValidateValue runs each function of [WithValueCheck] in opts on the
 // values of its type, as Node.SelfValidate does. A server thus checks the
@@ -167,9 +161,7 @@ func (n *Node) selfValidate(ctx context.Context, v any, cfg decodeConfig) error 
 //	return niceyaml.Rebase(errors.Join(err, warnings.Err()), paths.Current().Child("upstreams"))
 //
 // A ValidateContext method can derive its collector from its own context
-// instead. That collector hands each warning to the walk as well, as
-// [Warnings.Context] describes. The walk reports each warning that the
-// method also returns once, at the path of the result.
+// instead, as [Warnings.Context] describes.
 //
 // A method must not pass its own receiver to SelfValidateValue, because
 // the call then runs that method again without end. A method that passes a
@@ -2093,11 +2085,9 @@ type ValidatorFunc func(ctx context.Context, n *Node) error
 // them, as Validator describes. It returns nil when f returns warnings
 // alone or a nil [*Error] or [*SourceError] pointer. The [Warnings]
 // collector of ctx gets the warnings that f returns and the warnings that
-// f hands to its context, bound the same way. An error that f bound itself
-// comes back as it is, unless it also holds a warning. The Warnings
-// section of the package documentation describes a failure that holds
-// both. For a document that did not parse, Check returns the error that
-// [Node.Err] returns without calling f.
+// f hands to its context, bound the same way. For a document that did not
+// parse, Check returns the error that [Node.Err] returns without calling
+// f.
 func (f ValidatorFunc) Check(ctx context.Context, n *Node) error {
 	if n.doc.err != nil {
 		return n.doc.err
@@ -2142,14 +2132,12 @@ func mustValidators(fn string, validators []Validator) {
 //
 // Each validator sees the node whatever the ones before it reported. When
 // every validator passes, the run returns nil. A lone failure comes back
-// as the [Node] binds the failure of its validator alone. A failure that
-// its validator bound itself comes back as it is, unless it also holds a
-// warning, as the Warnings section of the package documentation describes.
-// Two or more failures come back as one error, and [errors.Is] matches any
-// one of them. Each failure binds at its own location in the Node that the
-// MultiValidator got, as [Node.Bind] describes. The message lists the
-// failures in the order of their positions, whatever the order of their
-// validators:
+// bound at the [Node], as [ValidatorFunc.Check] returns the failure of one
+// function. Two or more failures come back as one error, and [errors.Is]
+// matches any one of them. Each failure binds at its own location in the
+// Node that the MultiValidator got, as [Node.Bind] describes. The message
+// lists the failures in the order of their positions, whatever the order
+// of their validators:
 //
 //	svc.yaml:1:7: $.name: reserved name
 //	svc.yaml:2:7: $.port: 0 is less than 1
@@ -2208,12 +2196,10 @@ func MultiValidator(validators ...Validator) Validator {
 // every [Node]. A decode runs the validators of repeated [WithValidator]
 // options the same way.
 //
-// The failure comes back as the Node binds the failure of that validator
-// alone. A failure that its validator bound itself comes back as it is,
-// unless it also holds a warning. The Warnings section of the package
-// documentation describes a failure that holds a warning. ChainValidator
-// copies the validators it gets, so a caller that edits the slice it
-// passed does not change the Validator.
+// The failure comes back bound at the Node, as [ValidatorFunc.Check]
+// returns the failure of one function. ChainValidator copies the
+// validators it gets, so a caller that edits the slice it passed does not
+// change the Validator.
 //
 // ChainValidator panics if a validator is nil, including one that holds a
 // nil pointer or func. [NoValidator] returns the validator that passes
@@ -2285,15 +2271,13 @@ func SkipEmpty(v Validator) Validator {
 //	err := doc.Validate(ctx, niceyaml.Each(keys, camelCase))
 //
 // Where path selects an alias that reads a reference document of
-// [WithReferences], Each hands v the Node of that alias, as Node.Nodes
-// scopes it. A v that decodes the Node it gets reads the anchor through
-// the reference documents. An error at a path below the Node binds at the
-// alias. A v that calls [Node.DecodeAt] with a path below the Node, such
-// as @.price, gets an error that wraps [paths.ErrReferenceAlias] instead.
-// A path of Each that reads below such an alias, such as @.items[*].price,
-// returns that error before v runs on any Node. A rule for a value inside
-// each element thus selects the element and reads below it in v, as the
-// References section of the package documentation describes.
+// [WithReferences], a v that decodes the Node it gets reads the anchor
+// through the reference documents. A path of Each that reads below such an
+// alias, such as @.items[*].price, returns an error that wraps
+// [paths.ErrReferenceAlias] instead. So does a [Node.DecodeAt] in v with a
+// path below the Node. A rule for a value inside each element thus selects
+// the element and decodes it in v, as the References section of the
+// package documentation describes.
 //
 // Each reports every failure in document order, as [MultiValidator]
 // reports the failures of its validators. It hands the warnings of v to
