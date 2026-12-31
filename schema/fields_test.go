@@ -660,3 +660,242 @@ func TestCheckTypePointerLoop(t *testing.T) {
 	require.ErrorContains(t, err, "$.loops: required, so its default [0x")
 	require.ErrorContains(t, err, "$.seats: required, so its default 20 never applies")
 }
+
+// sliceLoop is a slice type whose elements have its own type.
+type sliceLoop []sliceLoop
+
+func TestCheckTypeValueLoop(t *testing.T) {
+	t.Parallel()
+
+	type config struct {
+		P any `json:"p"`
+	}
+
+	type mapConfig struct {
+		P map[string]any `json:"p"`
+	}
+
+	type sliceConfig struct {
+		P sliceLoop `json:"p"`
+	}
+
+	// Each of these types holds a value in one field. Encoding a box or an
+	// embedded box reads that field. The other types hold the value in a
+	// field that json.Marshal skips and fmt.Sprint reads.
+	//
+	//nolint:unused // json.Marshal and fmt.Sprint read the fields.
+	type (
+		box             struct{ V any }
+		embedded        struct{ box }
+		embeddedPointer struct{ *box }
+		hidden          struct {
+			Encodes any
+			v       any
+		}
+		skipped struct {
+			Encodes any
+			V       any `json:"-"`
+		}
+		anyLoop     any
+		embeddedAny struct {
+			anyLoop
+
+			Encodes any
+		}
+	)
+
+	loopMap := func() map[string]any {
+		m := map[string]any{}
+		m["self"] = m
+
+		return m
+	}
+
+	loopSlice := func() sliceLoop {
+		s := make(sliceLoop, 1)
+		s[0] = s
+
+		return s
+	}
+
+	loopPointer := func() any {
+		var loop pointerLoop
+
+		loop = &loop
+
+		return loop
+	}
+
+	loopAny := func() any {
+		var loop any
+
+		loop = &loop
+
+		return loop
+	}
+
+	schemaOf := func(t *testing.T) *schema.Schema {
+		t.Helper()
+
+		s, err := schema.Compile(t.Context(), []byte(`{"required": ["p"]}`))
+		require.NoError(t, err)
+
+		return s
+	}
+
+	// Each want is the text of the default. It ends at the first digits of
+	// the address when the text is a pointer.
+	tcs := map[string]struct {
+		value func() any
+		want  string
+	}{
+		"pointer that points to itself": {
+			value: loopPointer,
+			want:  "0x",
+		},
+		"pointer to an interface that holds it": {
+			value: loopAny,
+			want:  "0x",
+		},
+		"pointer that ends in null": {
+			value: func() any { return pointerLoop(new(pointerLoop)) },
+			want:  "null never applies",
+		},
+		"map that holds itself": {
+			value: func() any { return loopMap() },
+			want:  "map[string]interface {}(...) never applies",
+		},
+		"pointer to a map that holds itself": {
+			value: func() any {
+				m := loopMap()
+
+				return &m
+			},
+			want: "*map[string]interface {}(...) never applies",
+		},
+		"slice that holds itself": {
+			value: func() any { return loopSlice() },
+			want:  "schema_test.sliceLoop(...) never applies",
+		},
+		"pointer loop in a map": {
+			value: func() any { return map[string]any{"a": loopPointer()} },
+			want:  "map[a:0x",
+		},
+		"pointer loop in a struct": {
+			value: func() any { return box{V: []any{loopAny()}} },
+			want:  "{[0x",
+		},
+		"pointer loop beside a map that holds itself": {
+			value: func() any { return []any{loopPointer(), loopMap()} },
+			want:  "[]interface {}(...) never applies",
+		},
+		"struct that points to itself": {
+			value: func() any {
+				b := &box{}
+				b.V = b
+
+				return b
+			},
+			want: "&{0x",
+		},
+		"loop in an unexported field": {
+			value: func() any { return hidden{Encodes: 20, v: loopPointer()} },
+			want:  `{"Encodes":20} never applies`,
+		},
+		"loop in a field with the tag -": {
+			value: func() any { return skipped{Encodes: 20, V: loopPointer()} },
+			want:  `{"Encodes":20} never applies`,
+		},
+		"loop in an embedded interface of an unexported type": {
+			value: func() any { return embeddedAny{Encodes: 20, anyLoop: loopPointer()} },
+			want:  `{"Encodes":20} never applies`,
+		},
+		"loop in an embedded struct of an unexported type": {
+			value: func() any { return embedded{box{V: loopPointer()}} },
+			want:  "{{0x",
+		},
+		"loop in an embedded pointer to a struct of an unexported type": {
+			value: func() any { return embeddedPointer{&box{V: loopPointer()}} },
+			want:  "{0x",
+		},
+		"loop in an array": {
+			value: func() any { return [1]any{loopPointer()} },
+			want:  "[0x",
+		},
+		"loop in a map key": {
+			value: func() any { return map[any]int{loopPointer(): 1} },
+			want:  "map[0x",
+		},
+		"slice that holds a part of itself": {
+			value: func() any {
+				s := []any{func() {}, nil}
+				s[1] = s[:1]
+
+				return s
+			},
+			want: "[0x",
+		},
+		"map loop in an unexported field beside a function": {
+			value: func() any { return hidden{Encodes: func() {}, v: loopMap()} },
+			want:  "schema_test.hidden(...) never applies",
+		},
+		"map that repeats without a loop": {
+			value: func() any {
+				m := map[string]any{"a": 1}
+
+				return []any{m, m}
+			},
+			want: `[{"a":1},{"a":1}] never applies`,
+		},
+		"map that repeats without a loop beside a function": {
+			value: func() any {
+				m := map[string]any{"a": 1}
+
+				return []any{m, m, func() {}}
+			},
+			want: "[map[a:1] map[a:1] 0x",
+		},
+		"pointer that repeats without a loop": {
+			value: func() any {
+				n := new(20)
+
+				return []any{n, n}
+			},
+			want: "[20,20] never applies",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := schema.CheckType[config](schemaOf(t), niceyaml.TypeDefaults(func(c *config) {
+				c.P = tc.value()
+			}))
+			require.ErrorIs(t, err, schema.ErrUnusedDefault)
+			require.ErrorContains(t, err, "$.p: required, so its default "+tc.want)
+		})
+	}
+
+	t.Run("map field", func(t *testing.T) {
+		t.Parallel()
+
+		err := schema.CheckType[mapConfig](schemaOf(t), niceyaml.TypeDefaults(func(c *mapConfig) {
+			c.P = loopMap()
+		}))
+		require.ErrorIs(t, err, schema.ErrUnusedDefault)
+		require.EqualError(t, err,
+			"$.p: required, so its default map[string]interface {}(...) never applies")
+	})
+
+	t.Run("slice field", func(t *testing.T) {
+		t.Parallel()
+
+		err := schema.CheckType[sliceConfig](schemaOf(t), niceyaml.TypeDefaults(func(c *sliceConfig) {
+			c.P = loopSlice()
+		}))
+		require.ErrorIs(t, err, schema.ErrUnusedDefault)
+		require.EqualError(t, err,
+			"$.p: required, so its default schema_test.sliceLoop(...) never applies")
+	})
+}

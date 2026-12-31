@@ -1,7 +1,6 @@
 package schemalint
 
 import (
-	"encoding/json"
 	"fmt"
 	"reflect"
 
@@ -244,25 +243,4 @@ func replacedWhole(t reflect.Type) bool {
 	base := unmarshaler.Base(t)
 
 	return base.Kind() != reflect.Struct || unmarshaler.DecodesItself(base)
-}
-
-// valueText returns v as the JSON text that a schema holds, such as 20 or
-// "SEK". For a value that does not encode as JSON, it returns the text that
-// [fmt.Sprint] writes. It also returns that text when the type of v reaches
-// a pointer type that points to itself, because [json.Marshal] can follow
-// such a pointer forever.
-func valueText(v reflect.Value) string {
-	loops := yamlfield.Reaches(v.Type(), func(t reflect.Type) (bool, bool) {
-		return unmarshaler.Base(t).Kind() == reflect.Pointer, false
-	})
-	if loops {
-		return fmt.Sprint(v.Interface())
-	}
-
-	text, err := json.Marshal(v.Interface())
-	if err != nil {
-		return fmt.Sprint(v.Interface())
-	}
-
-	return string(text)
 }
