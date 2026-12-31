@@ -1124,6 +1124,14 @@ func TestNode_Set(t *testing.T) {
 			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
 				"edit_test.yamlMarshaler writes a malformed tag at 1:1 of that YAML, which YAML does not allow",
 		},
+		"YAML marshaler that writes a verbatim tag without a tag name": {
+			// The tag names neither a local tag nor a URI.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("!<!> a"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes a malformed tag at 1:1 of that YAML, which YAML does not allow",
+		},
 		"YAML marshaler that writes a malformed tag shorthand": {
 			// Go-yaml's parser reads the local tag "!e!café", but YAML
 			// does not allow a rune of the suffix, so the problem is the
@@ -3487,6 +3495,14 @@ func TestNode_Set(t *testing.T) {
 			value:  2,
 			want:   stringtest.LinesLF("base: &b", "  k: 1", "soy:", "  <<: *b", "  price: 2", "x: 1"),
 		},
+		"new key before a merge key of a reference document": {
+			before: stringtest.LinesLF("svc:", "  <<: *r", "  x: 1"),
+			ref:    "r: &r {port: 80}\n",
+			path:   paths.MustParse("$.svc.host"),
+			value:  "h",
+			opts:   []edit.SetOption{edit.First()},
+			want:   stringtest.LinesLF("svc:", "  host: h", "  <<: *r", "  x: 1"),
+		},
 		"key that an earlier merge key also brings in": {
 			before: stringtest.LinesLF("d: &d", "  port: 80", "svc:", "  <<: *d", "  port: 8080"),
 			path:   paths.MustParse("$.svc.port"),
@@ -4097,6 +4113,20 @@ func TestNode_Set(t *testing.T) {
 			"str tag on a tilde in a flow sequence": {
 				yaml: "[!!str ~]",
 				want: "a: [!!str \"~\"]\n",
+			},
+			"tilde": {
+				yaml: "~",
+				want: "a: null\n",
+			},
+			"capitalized null": {
+				yaml: "Null",
+				want: "a: null\n",
+			},
+			"escape in a double-quoted scalar": {
+				// The encoder writes the character that the escape stands
+				// for.
+				yaml: `"\x41"`,
+				want: "a: \"A\"\n",
 			},
 			"block scalar whose last line ends with a space under strip chomping": {
 				// Go-yaml reads the block as "x". The encoder reads it as
@@ -5391,6 +5421,14 @@ func TestNode_Set_Placement(t *testing.T) {
 			opts:   []edit.SetOption{edit.First()},
 			want:   stringtest.LinesLF("m:", "  x: 0", "a: 1", "b: 2"),
 		},
+		"first with the sequence that the Set creates": {
+			// The option places the entry that holds the sequence.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("s").Index(0),
+			value:  0,
+			opts:   []edit.SetOption{edit.First()},
+			want:   stringtest.LinesLF("s:", "  - 0", "a: 1", "b: 2"),
+		},
 		"first of a Set that replaces a value": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
@@ -5474,6 +5512,22 @@ func TestNode_Set_Placement(t *testing.T) {
 			value:  0,
 			opts:   []edit.SetOption{edit.Before("q")},
 			err:    `test.yaml:1:1: $: cafe.jacobcolvin.com/v1 sets $.z before "q", but the document holds no $.q`,
+		},
+		"before a key below a null": {
+			// The mapping that takes the place of the null does not hold
+			// another entry.
+			before: stringtest.LinesLF("a: 1", "m:"),
+			path:   paths.Doc().Child("m").Child("z"),
+			value:  0,
+			opts:   []edit.SetOption{edit.Before("a")},
+			err:    `cafe.jacobcolvin.com/v1 sets $.m.z before "a", but the document holds no $.m.a`,
+		},
+		"before a key with the mapping that the Set creates below a null": {
+			before: stringtest.LinesLF("a: 1", "m:"),
+			path:   paths.Doc().Child("m").Child("k").Child("j"),
+			value:  0,
+			opts:   []edit.SetOption{edit.Before("a")},
+			err:    `cafe.jacobcolvin.com/v1 sets $.m.k.j before "a", but the document holds no $.m.a`,
 		},
 		"before a key that a merge key brings in": {
 			before: stringtest.LinesLF("s: &s {k: 1}", "m:", "  <<: *s", "  a: 1"),

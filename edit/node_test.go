@@ -2933,6 +2933,20 @@ func TestNode_MarshalYAML(t *testing.T) {
 		requireEdit(t, d, err, "", stringtest.LinesLF("a: 1", "b: [x]", "dst:", "  - 1", "  - - x", "  - null"))
 	})
 
+	t.Run("Set of the root of an empty document", func(t *testing.T) {
+		t.Parallel()
+
+		d := newDoc(t, "dst: old\n")
+		empty := newDoc(t, "# c\n", niceyaml.WithName("empty.yaml"))
+
+		err := empty.Apply(t.Context(), paths.Doc(), func(ctx context.Context, from *edit.Node) error {
+			return d.Apply(ctx, paths.Doc().Child("dst"), func(ctx context.Context, n *edit.Node) error {
+				return n.Set(ctx, from)
+			})
+		})
+		requireEdit(t, d, err, "", "dst: null\n")
+	})
+
 	t.Run("Set of a pointer to a zero Node", func(t *testing.T) {
 		t.Parallel()
 

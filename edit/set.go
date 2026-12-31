@@ -99,396 +99,80 @@ type payload struct {
 }
 
 // Set replaces the value with v, or creates it and the values above it
-// that the document lacks. It replaces the value whole. So it drops the
-// tag of the old value, and the comments, the blank lines, the key order,
-// and the quotes inside it. It keeps the comments of the entry.
-// [Node.Update] writes v and keeps the text inside the value where v keeps
-// its value. Set encodes v once, as
-// [go.jacobcolvin.com/niceyaml/encoder.Marshal] does, and writes that
-// encode. A Set at an anchored value keeps the anchor and writes the new
-// value after it. So each alias reads the new value, as the package
-// documentation describes.
+// that the document lacks. It writes v as
+// [go.jacobcolvin.com/niceyaml/encoder.Marshal] encodes it under the
+// marshalers of [WithMarshalers]. A [Node] or a [Doc] as v, or inside v,
+// gives a copy of its value, as [Node.MarshalYAML] describes.
 //
-// A call of Set at the index past the last item of a sequence appends an
-// item. [Node.Insert] puts an item before another. Set puts an entry that
-// it creates after the last entry of its mapping, unless [First],
-// [Before], or [After] in opts places the entry. A Set that replaces a
-// value ignores those options. A Set that appends an item fails with one
-// of them, because the option places an entry.
+// Set replaces the value whole. So it drops the tag of the old value, and
+// the comments, the blank lines, the key order, and the quotes inside it.
+// It keeps the comments of the entry. It also keeps the anchor of the old
+// value, so each alias reads the new value. A [Func] that writes a decoded
+// value back and keeps the text inside it uses [Node.Update].
 //
-// A value that replaces an empty value takes the place of the spaces and
-// tabs after its ":" or "-", unless a comment follows them. A Set of 3 at
-// a thus turns "{a: , b: 1}" into "{a: 3, b: 1}". A key of a flow mapping
-// without a ":", as in "{a, b: 1}", holds null, and Set writes the ":"
-// right after the key. The lines after the indicator of a block scalar
-// hold its text. So Set moves the comment at the end of the line of the
-// old value to the line of the indicator, as in "a: |- # note". Set keeps
-// the comment on the line of the indicator of an old block scalar in its
-// place, or writes it after a new value of one line. The blank lines after
-// an old block scalar with a keep indicator, as in "|+", belong to its
-// text, so Set deletes them with it.
+// Set creates each value that its path lacks. A name creates a mapping,
+// and an index creates a sequence. A null on the path, as in "a:" or
+// "a: null", becomes such a mapping or sequence too. A Func that must keep
+// an explicit null reads the place with [Node.Exists] and [Node.Decode]
+// first. Set fails below any other scalar, and below a collection of the
+// other kind.
 //
-// A Set over a mapping pairs its entries with the entries of v by the key
-// that a decode reads, at any depth of mappings. [Doc.Removals] lists each
-// entry of the user's text that v drops. A mapping that v replaces with a
-// value of another kind drops each of its entries. The [Removal] of an
-// entry stands for everything inside the entry. The Removal of a Set does
-// not have a reason.
+// A Set at the index past the last item of a sequence appends an item, and
+// a larger index fails. So a sequence that Set creates takes the index 0
+// alone. [Node.Insert] puts an item before another. Set puts an entry that
+// it creates after the last entry of its mapping, unless a [SetOption]
+// places it.
 //
-// A dropped entry that an edit created records nothing. But the Set
-// records each entry of the user's text that a move put in a mapping that
-// an edit created.
-//
-// A sequence is one value. So a Set records nothing for the items of a
-// sequence that it replaces, at its place or inside a mapping, or for
-// anything inside those items. A `<<` merge entry of a mapping that the
-// Set replaces records nothing. An alias that the Set replaces at its
-// place or at a paired key records nothing for the value that the alias
-// reads. A Set whose place is an item compares the mapping there as at any
-// other place. So does a Set whose path leads through an alias or a merge
-// key.
-//
-// A Set that changes the text writes each entry of v anew. So a later
-// Remove, Set, or Update records nothing for an entry inside the value. A
-// Set that leaves the text as it found it is not an edit. A [Func] that
-// writes a decoded value back and keeps its entries uses [Node.Update].
-// For a field that the program renames or relocates, the Func calls
-// [Node.SetKey] or [Node.Move] before the Set. For a field that the
-// program drops on purpose, it calls [Node.Remove] with [WithReason]
-// before the Set.
-//
-// Set creates each value that its path lacks below the nearest value that
-// holds content. A name there creates a mapping, and an index creates a
-// sequence. A sequence that Set creates starts empty, so it takes the
-// index 0 alone, and another index fails.
-//
-// A null is a place that a decode reads as nil, as for "a:", "a: ~", and
-// "a: !!null". It does not hold content. So the next selector of the path
-// turns a null on the path into a mapping or a sequence. The text then
-// reads as after a Set of an empty collection at the null and a Set of v
-// below it. The collection keeps the key, the anchor, the comment of the
-// entry, and the comment lines below the entry. A path that reads the null
-// through an alias creates the collection at the anchor, so each alias
-// reads it. The scalar "!!str ~" reads "~", not null, so Set fails below
-// it, as below any other scalar or a collection of the other kind. A
-// [Func] that must keep an explicit null reads the place with
-// [Node.Exists] and [Node.Decode] first.
-//
-// Set writes a mapping or a sequence on block lines, below its key or
-// after the "-" of its item, whether it creates the value or replaces one.
-// When the old value sits on the line of its key, Set keeps the comment at
-// the end of that line there, as in "resources: # todo". When the old
-// value sits on the line of the "-" of an item, such a comment keeps that
-// line. Set then writes every line of the item below that line. When the
-// old value starts below its key or its "-", Set moves the comment at the
-// end of its line to the end of the first line of the new value.
-//
-// Block lines indent by the indent step of the mapping that holds the
-// value. A block sequence under a key indents its "-" as the first such
-// sequence of the user's document does, or one step when the document does
-// not have one.
+// Each key that Set creates for a name of its path is a string key, so the
+// name 404 writes the key "404". To write a key of another kind, a Func
+// calls [Node.SetKey] after the Set on a Node at the path of that key, as
+// in SetKey(404). A parent that the Set created takes another kind through
+// a Node at its own path.
 //
 // A Set of the root fails with [ErrUsage], because it replaces the root.
-// An empty document does not hold a value at its root. In such a document,
-// a Set of `$` or of a path below it writes the first value instead. Set
-// writes the value inside the collections that the path gives, on block
-// lines at the end of the text, as the Empty Documents section of the
-// package documentation describes. [First] places the one entry of the
-// root. [Before] and [After] fail there, because the root does not hold
-// another entry. Each option fails at a path that starts with an index,
-// because the option places an entry. A Set of `$` does not place an
-// entry, so it ignores those options.
+// In an empty document, a Set of `$` or of a path below it writes the
+// first value instead, as the Empty Documents section of the package
+// documentation describes.
 //
-// The value takes flow style on one line inside a flow collection, in
-// place of a flow collection that holds an entry or an item, and with the
-// [Flow] option. Inside the value, a `yaml:",flow"` struct tag or the YAML
-// of a MarshalYAML method decides the style. So a MarshalYAML method that
-// returns "{x: 1}" writes a flow mapping. A collection inside a flow
-// collection of the value takes flow style, whatever style the YAML of its
-// marshaler gives it.
+// Set writes a mapping or a sequence on block lines. The value takes flow
+// style on one line inside a flow collection, in place of a flow
+// collection that holds an entry or an item, and with the [Flow] option.
+// Inside the value, a `yaml:",flow"` struct tag or the YAML of a
+// MarshalYAML method decides the style. A Go string keeps the quotes of
+// the scalar that it replaces.
 //
-// An empty flow collection, such as "{}", "[]", or "{ }", does not give a
-// style. So the first entry or item that a call adds to one outside a flow
-// collection opens it to block lines, whoever wrote it. At the root and in
-// an item of a block sequence, an anchor or a tag on the line of the
-// collection keeps it in flow style, as in "- &x {}". A collection on a
-// line of its own gives that line to the block lines. So they start below
-// its key, its "-", or an anchor or a tag on a line above it. A comment
-// after the collection keeps its line, and the block lines start below the
-// comment. The "---" of a document header before a collection at the root
-// keeps its line too, and the block lines start below it.
+// A Set over a mapping pairs its entries with the entries of v by key, at
+// any depth of mappings. [Doc.Removals] lists each entry of the user's
+// text that v drops. It does not list a `<<` merge entry. It also does not
+// list the items of a sequence that the Set replaces, or the values inside
+// those items. A Set that changes the text writes each entry of v anew, so
+// a later call that removes one of them does not record it. For a field
+// that the program renames or relocates, a Func calls [Node.SetKey] or
+// [Node.Move] before the Set. For a field that the program drops on
+// purpose, it calls [Node.Remove] with [WithReason] before the Set.
 //
-// Block lines below a key take the place of the blanks after its ":". When
-// a comment follows the old value, the comment moves to the line of the
-// key after one space, or after a tab that comes right after the ":". Set
-// keeps the blanks before the comment of an empty value as the user wrote
-// them.
+// Set fails with [ErrValue] for a value that the engine cannot write. The
+// YAML that a MarshalYAML method returns must be valid YAML of one node,
+// without directives. Other text fails the Set with ErrValue or
+// [ErrEngine], as ErrValue describes. Set can call a marshaler more than
+// once.
 //
-// A [Node] as v, or inside v, encodes as the value that it decodes to in
-// the current text, as [Node.MarshalYAML] describes. A Set thus copies the
-// value of another place. The copy does not hold the comments, the quotes,
-// or the block and flow styles of that value. Of its tags, the copy holds
-// only !!binary and !!timestamp. A [Doc] as v, or inside v, encodes the
-// same way as the value of its document, as [Doc.MarshalYAML] describes.
-// A Node or a Doc that is not behind a pointer fails the Set, except a zero
-// one, which writes null, as
-// [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode] describes.
-//
-// Set writes a value of a type by the MarshalYAML or MarshalText method of
-// the type, or by the marshalers that [WithMarshalers] gives the Doc.
-// Without any of them, Set writes the value field by field. Set thus
-// writes the exported fields of a type with a MarshalJSON method alone,
-// unless [go.jacobcolvin.com/niceyaml/encoder.JSONMarshalers] among the
-// marshalers enables that method.
-//
-// A `<<` merge key that reads a reference document of
-// [go.jacobcolvin.com/niceyaml.WithReferences] brings in the names of the
-// mapping of its anchor. A Set of a name whose entry such a merge key
-// brings in fails with a problem that matches [paths.ErrReferenceAlias],
-// as [Node.At] describes. A new entry of the mapping wins over the merge
-// key. So a Set with [First], [Before], or [After] can put it before the
-// merge key.
-//
-// A Go string keeps the quotes of the scalar that it replaces, in block
-// and in flow style, even when it holds a line break. A single-quoted
-// scalar does not have escapes. So there, a string with a line break or a
-// character that YAML does not allow in a text takes double quotes. Every
-// other string takes the text of the encoder of the
-// [go.jacobcolvin.com/niceyaml/encoder] package, in flow style inside a
-// flow collection. That text puts a string that holds a character that
-// YAML does not allow in a text, such as U+0001, in double quotes, with an
-// escape for the character. YAML allows U+0085, so a string writes that
-// character without an escape.
-//
-// YAML cannot hold a string that is not UTF-8, so the encoder refuses such
-// a string in v, as a value or as a key. A Set of such a value fails with
-// [ErrValue], and the error matches
-// [go.jacobcolvin.com/niceyaml/encoder.ErrEncode] too. The YAML of a
-// marshaler of v can hold a construct that the engine does not write. The
-// Set then fails with that construct after its reach instead, as the
-// paragraph on such constructs describes.
+// Set fails with [ErrUnsupported] when the YAML of v holds a construct
+// that the engine does not write, such as an anchor, an alias, or a merge
+// key. The InValue field of the [*UnsupportedError] is true for it. The
+// Supported YAML section of the package documentation lists those
+// constructs. Set fails with ErrEngine for a value that go-yaml cannot
+// write so that it reads back, such as a map whose keys are structs.
 //
 // The encode of v follows the alias limit of the [niceyaml.Source] of the
 // user's document, which [go.jacobcolvin.com/niceyaml.WithAliasLimit]
-// sets. The anchor and alias options of the yaml tags of the fields of v
-// can write aliases that expand the text of the encode past that limit.
-// With the limit on, the encode refuses such a value, and the Set fails
-// with [ErrValue]. The error matches
-// [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing] too. With the limit
-// off, the encode writes the aliases, and the Set fails with
-// [ErrUnsupported] for the anchors and the aliases of its text.
+// sets. A value whose aliases expand past that limit fails the Set with
+// ErrValue, and the error matches
+// [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing] too.
 //
-// Each key that Set creates for a name of its path is a string key, so the
-// name 404 writes the key "404". YAML does not have an escape for a byte
-// that is not UTF-8, so a key with such a byte keeps the byte as it is in
-// double quotes. A Set that creates such a key fails with [ErrEngine],
-// because YAML does not allow that byte in a text. To write a key of
-// another kind, a [Func] calls [Node.SetKey] after the Set on a Node at
-// the path of that key. SetKey(404) on the same Node renames the last key
-// of the path. A parent that the Set created takes another kind through a
-// Node at its own path. After a Set of the path 8080.name below a Node n,
-// the call n.At(paths.Current().Child("8080")).SetKey(8080) writes the
-// plain key 8080.
-//
-// A path names a key by its text. Set fails before it writes when a
-// mapping of v holds two keys of one text, such as the int 1 and the
-// string "1" of a map[any]any. The problem matches [ErrValue]. The user's
-// text does not hold the key. So the problem binds at the site of the
-// place of the Set, as every problem of a call does by the Errors section
-// of the package documentation. Set makes this check after the checks of
-// the encode, and before it checks the constructs of the text that it
-// reaches.
-//
-// The model of the Apply holds the node that the encoder makes for v. The
-// text holds what niceyaml's parse of the encode reads. Set fails with
-// [ErrEngine] at its place when the parse reads a scalar of v as a value
-// of another kind. The encode writes a decimal point in each float that
-// has an exponent. So it writes the float 1000000 as 1.0e+06, which reads
-// back as the float.
-//
-// Go-yaml's encoder writes a key whose node is a collection, such as an
-// array, a struct, or a go-yaml MapItem, as an explicit key. Such a key
-// does not read back as the key, so it fails the Set the same way, before
-// the encode. A key whose encode fails, such as a key whose MarshalYAML
-// method returns an error, fails the encode with that error, which matches
-// ErrValue.
-//
-// A text of the encode that the tokenizer or the parser of niceyaml
-// refuses fails the Set with ErrEngine. So does one that go-yaml's decoder
-// refuses. The message names the reader that refuses the text. The message
-// of each other ErrEngine problem of the encode names go-yaml. The encoder
-// quotes a string key that YAML reads as a << merge key or as an explicit
-// key. So the parse reads such a key as the string.
-//
-// Set does not recover a panic, such as a panic of a marshaler of v or of
-// go-yaml's encoder. The panic unwinds through the [Func], and [Doc.Apply]
-// fails with it at the place of the call.
-//
-// Before the encode, Set reads v as go-yaml's encoder reads it. It calls
-// each MarshalYAML method of v that the encoder calls, and reads what the
-// method returns. Those are the methods of [yaml.BytesMarshaler],
-// [yaml.BytesMarshalerContext], [yaml.InterfaceMarshaler], and
-// [yaml.InterfaceMarshalerContext], and each such method runs twice. Set
-// also calls each function of the marshalers of the Doc that the encoder
-// calls, and reads the value that it returns. Each such function thus runs
-// twice too. Under JSON marshalers, Set calls each MarshalJSON method that
-// the encoder calls. It reads the value that the encoder decodes from the
-// JSON of that method as the value of a MarshalYAML method. So the method
-// runs twice as well.
-//
-// The encoder alone calls the MarshalText method of an
-// [encoding.TextMarshaler], so that method runs once. Set also asks the
-// encoder for the node of each key of a map of v alone, under the same
-// marshalers. Each method or function of a key thus runs once more.
-//
-// A value that holds itself through a map, a slice, or a pointer fails the
-// Set. So does an AST node that holds itself. So does a value whose
-// marshaler returns a value that holds it, or a value equal to one that a
-// marshaler on the way marshals. A chain of MarshalYAML methods and
-// marshaler functions, in which each returns the value that the next
-// marshals, holds at most 1,000 marshalers. A longer chain fails the Set
-// too, and its message names the type of the first. A value of a type that
-// go-yaml's encoder does not encode, such as a channel or a function,
-// fails the Set too. So does a value that holds one. Each of these
-// problems matches [ErrValue].
-//
-// The problem of a marshaler that fails keeps the error of the marshaler.
-// So [errors.Is] and [errors.As] find that error, also when it is the
-// error of a context. The problem binds and declares its fault as ErrValue
-// describes, so [errors.As] does not find a [*niceyaml.Error], a
-// [*niceyaml.SourceError], or a [*niceyaml.PanicError] of the marshaler. A
-// marshaler that returns a problem of the user's document, such as the
-// error of a [Node] of the same Doc, fails the Set with the fault of that
-// problem.
-//
-// The YAML text that a MarshalYAML method returns must be YAML of one
-// node. Each of these breaks that rule, so it fails the Set:
-//
-//   - More than one document.
-//   - A mapping that repeats a key, as go-yaml's decoder reads each key.
-//   - A "-" right after an anchor or a tag on its line.
-//   - In a flow collection, a "-" that starts an entry, or a "-" right
-//     before a flow indicator, as in "[-]".
-//   - In a flow collection, a plain scalar that holds a flow indicator, as
-//     in "[a}]".
-//   - The name of an anchor or an alias that holds a flow indicator, as in
-//     "[&x} 1]".
-//   - A "&" or a "*" without a name, as in "x: & 1".
-//   - A block scalar in a flow collection, as in "[x, |\n  a\n]".
-//   - A "?" in a flow collection right before a ",", a "]", or a "}", as
-//     in "{x: [1, ?]}". YAML reads such a "?" neither as a key indicator
-//     nor as the start of a plain scalar.
-//   - A line of a flow collection that does not pass the indent of the
-//     block node that holds the collection, as in "x: [y\n]".
-//   - A line of a quoted scalar that does not pass the indent of the block
-//     node that holds the scalar, as in "x: 'y\nz'".
-//   - A block scalar header that does not pass the indent of the block
-//     node that holds the scalar, as in "x:\n|\n y".
-//   - A plain implicit key of a flow sequence on a line below its tag or
-//     anchor, as in "[&x\na: b]".
-//   - A leading blank line of a block scalar with more spaces than its
-//     first content line, as in "|\n   \n  foo\n".
-//   - A "#" that no white space precedes outside a plain scalar, as in
-//     "[a,#c]". YAML opens a comment only after white space.
-//   - A verbatim tag that does not match the production "!<" ns-uri-char+
-//     ">" of YAML, as in "!<a b" and "[!<a>x, y]", or that names neither a
-//     local tag nor a URI, as in "!<!> a".
-//   - A key on a line that continues a plain scalar in a flow collection,
-//     as in "{x: y\n    z: w}" and "[x\n y: z]". The parse refuses that
-//     key. YAML ends the scalar at the ":" of such a key, so the entries
-//     lack a ",".
-//   - A plain implicit key of a flow sequence on a line above its ":", as
-//     in "[1\n: b]" and "[a\n: b]". YAML keeps such a key and its ":" on
-//     one line.
-//   - A key in the value of a flow mapping entry, as in "{x: a: b, y: c}",
-//     "{x: \"a\": b, y: c}", "{x: a\n: b}", and "{x: ? \"a\" : b, y: c}".
-//     YAML does not let the value hold a key.
-//   - A ":" after the plain value of a pair in a flow sequence, as in
-//     "[a: b:]". YAML does not let the value hold a key.
-//   - A key on the line below a single pair of a flow sequence, as in
-//     "[a: 'b'\n c: d]", which the parser refuses. YAML holds one key in
-//     such a pair, so the entries lack a ",".
-//   - An entry right of the key of a single pair of a flow sequence on the
-//     line below the value of the pair, as in "[a: 'b'\n   c: d]". YAML
-//     holds one value in the pair, so the entries lack a ",".
-//   - An entry of a flow collection right after a whole node, as in
-//     "[x # c\n y]" and "[[a]\n b]". A quoted scalar, a flow collection,
-//     an alias, and a plain scalar that a comment ends are such whole
-//     nodes, because YAML does not fold the entry into them. So the
-//     entries lack a ",".
-//   - Outside every flow collection, a line below a whole node, right of
-//     the key or the "-" that holds the node, as in "a: 'b'\n c" and
-//     "a: [b]\n c". YAML does not continue a whole node onto the next
-//     line.
-//   - A "%" that opens a plain scalar, as in "[%x]" and "x: %y".
-//
-// The problem of such a text names the path of the Set and the marshaler,
-// and it matches ErrValue.
-//
-// The check of the text parses it as the encoder does, with the scanner
-// and the parser of a decode of niceyaml. So the parse of the check
-// refuses the text exactly when the parse of the encoder refuses it. Every
-// other refusal of the text is the engine's, and it fails the Set with
-// ErrEngine at its place. The scanner and the parser refuse some text that
-// YAML allows, and that text fails the Set with ErrEngine. Text without a
-// value, such as a comment alone, fails the Set with ErrEngine too. The
-// encoder refuses text with a directive line, such as a %YAML or %TAG
-// line, before or after its value. Such text fails the Set with ErrEngine.
-//
-// The message names the problem, with its place in that text. It names the
-// tokenizer of niceyaml, the scanner of the parse, for a token that the
-// scanner refuses, as [go.jacobcolvin.com/niceyaml/tokens.Tokenize]
-// reports it. It names the encoder for a directive and the parser of
-// niceyaml for each other problem, because go-yaml's own parser can take
-// the text. For a directive, the detail tells the author of the program to
-// return the YAML without directives.
-//
-// The checks of the text of the encode can fail the Set with ErrEngine for
-// text that the encoder takes. The encoder writes a tag alone, as in "!t",
-// as a tag on an empty value, which go-yaml reads back as "".
-//
-// The text is text of the program. The Set writes the text as the encoder
-// reads it, with the scanner and the parser of a decode of niceyaml,
-// indented for its place. Go-yaml's encoder writes each scalar of the text
-// again, as go-yaml's own Marshal writes it. Most scalars keep the form
-// that the text gives them, so the encoder does not change "!!int 017".
-// The encoder writes a null as null, so ~ and Null become null. After a
-// "!!str" or "!!binary" tag, a null reads as its text, so the encoder
-// writes that text as a double-quoted string, as in "!!str \"~\"". It
-// writes a double-quoted string with its escapes resolved, so "\x41"
-// becomes "A".
-//
-// A block scalar at a place in a flow collection becomes a double-quoted
-// string. The place then reads what the encoder reads from the text. YAML
-// drops a tab that opens a line of a plain scalar in a flow collection,
-// and so does the encoder. So the Set writes "{x: y\n \tz}" as {x: y z}.
-// The encoder quotes a plain string that YAML reads as another value, as
-// [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode] describes. An
-// indent that makes go-yaml read the text otherwise fails the Set with
-// ErrEngine.
-//
-// The text can write the tag of a block collection alone on its first
-// line, as in "!t\na: 1". Set writes such a value with the tag on the line
-// of the key or the "-", and the collection below it. Set keeps a tag on a
-// collection of the text, as in "!t [1]", on the value.
-//
-// After those checks and the reach of the Set, Set fails with
-// [ErrUnsupported] when the YAML of v holds a construct that the engine
-// does not write. The YAML of each marshaler and the text of the encode
-// must not hold an anchor or an alias, as the anchor and alias options of
-// a yaml struct tag write them. [ConstructValueAlias] names such a
-// construct. They must not hold a << merge key, an explicit key, a comment
-// inside a flow collection, or a pair without braces in a flow sequence
-// either. They must not hold a construct that [New] refuses, or a key that
-// reads as another value than its text. An example is the float key 1.0 of
-// a map[any]any, which reads as 1.
-//
-// The error binds at the place of the Set, its InValue is true, and
-// [niceyaml.IsInvalid] reports false for it, because the program wrote the
-// construct. Such a construct can fail the encode, as an alias whose
-// anchor the YAML lacks does, because the encoder refuses it. The Set then
-// fails with the construct. A scalar that go-yaml reads as a value of
-// another kind fails the Set with ErrEngine before such a construct does.
+// A Set of a name that a reference document decides fails with a problem
+// that matches [paths.ErrReferenceAlias], as [Node.At] describes. A panic
+// of a marshaler fails the Apply, as [Doc.Apply] describes.
 func (n *Node) Set(ctx context.Context, v any, opts ...SetOption) error {
 	if s, ok := n.d.queues(n, v, opts); ok {
 		return n.d.queueSet(ctx, n, v, s)
@@ -509,9 +193,16 @@ func (n *Node) Set(ctx context.Context, v any, opts ...SetOption) error {
 }
 
 // SetOption configures one call of [Node.Set], or the target of one call
-// of [Node.Move]. The placement options [First], [Before], and [After]
-// place an entry of a mapping. So a call that creates an item of a
-// sequence fails with one. [Flow] sets the style of the value of a Set.
+// of [Node.Move].
+//
+// The placement options [First], [Before], and [After] place the entry
+// that the call creates in a mapping. The last placement option of a call
+// wins. When the call creates collections above the value too, the option
+// places the entry that holds them. That entry lies in the nearest mapping
+// that the text holds, or in the mapping that takes the place of a null on
+// the path. A Set that replaces a value ignores the placement options. A
+// call that adds an item to a sequence that the text holds, to a null, or
+// at the root of an empty document fails with one.
 //
 // Options:
 //   - [First]
@@ -588,17 +279,7 @@ func (p placement) words() string {
 // First is a [SetOption] that puts the entry that the call creates before
 // the first entry of its mapping. The call puts it after the comment lines
 // at the top of the document, and before the comment lines that belong to
-// the first entry. A [Node.Move] to the path of its own entry puts that
-// entry there, and the entry keeps the text of its key. A Set that
-// replaces a value leaves the value where it is. A call that creates an
-// item of a sequence fails with the option, because the option places an
-// entry.
-//
-// When the call creates collections above the value too, it places the
-// entry that it creates in the nearest mapping that the text holds. That
-// entry holds the created collections. A null that the call turns into a
-// mapping, as [Node.Set] describes, does not hold another entry. The last
-// placement option of a call wins.
+// the first entry.
 func First() SetOption {
 	return setOption(func(c *setConfig) {
 		c.at = placement{kind: placeFirst}
@@ -606,14 +287,11 @@ func First() SetOption {
 }
 
 // Before is a [SetOption] that puts the entry that the call creates before
-// the entry of key in its mapping, as [First] places an entry before the
-// first entry. A path names the key by its text, and the key selects the
-// entry that a path of the key selects. A Set that replaces a value does
-// not read key, and it leaves the value where it is, as [First] describes.
-// A call that creates an item fails, as it does with First. When the call
-// places an entry, it fails when the mapping does not write key, also when
-// a `<<` merge key brings key in. The last placement option of a call
-// wins.
+// the entry of key in its mapping, and before the comment lines that
+// belong to that entry. A path names the key by its text, and the key
+// selects the entry that a path of the key selects. When the call places
+// an entry, it fails when the mapping does not write key, also when a `<<`
+// merge key brings key in.
 func Before(key string) SetOption {
 	return setOption(func(c *setConfig) {
 		c.at = placement{kind: placeBefore, key: key}
@@ -623,8 +301,7 @@ func Before(key string) SetOption {
 // After is a [SetOption] that puts the entry that the call creates after
 // the entry of key in its mapping, after the comment lines that belong to
 // that entry. The key names the entry as [Before] names it, and the call
-// fails the same way when the mapping does not write key. The last
-// placement option of a call wins.
+// fails the same way when the mapping does not write key.
 func After(key string) SetOption {
 	return setOption(func(c *setConfig) {
 		c.at = placement{kind: placeAfter, key: key}
@@ -1178,12 +855,12 @@ func (d *Doc) ownProblem(err error) bool {
 // of v that holds two keys that a decode reads as one fails the call of h
 // before it writes, as [Doc.ownRepeat] describes.
 //
-// The checks of a Set run in the order that [Node.Set] describes. The
-// checks of the value before the encode come first. Among them are
-// go-yaml's reads of the YAML of each marshaler and of each key of a map
-// alone. The encode of the value follows, then go-yaml's checks of the
-// text of the encode, then the reach of the Set. The finder on the YAML of
-// the value runs last.
+// The checks of a Set run in one order. The checks of the value before the
+// encode come first. Among them are the reads of the YAML of each
+// marshaler and of each key of a map alone. The encode of the value
+// follows, then the checks of the text of the encode, then the check of
+// the keys that repeat, then the reach of the Set. The finder on the YAML
+// of the value runs last.
 //
 // The encode refuses a string that is not UTF-8, as a value, as a key, or
 // in an AST node, before go-yaml's encoder writes any text, as

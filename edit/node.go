@@ -1355,14 +1355,9 @@ func (n *Node) DecodeInto(ctx context.Context, v any, opts ...niceyaml.DecodeOpt
 // !!timestamp. A scalar with one of those tags thus decodes to the same
 // bytes or the same time in the copy.
 //
-// A Set of a node at a place that does not hold a value fails. So does a
-// Set of a node that lost its place to an earlier edit. The document
-// decides such a problem for a node of the [Doc] of the Set. So the error
-// of the Set keeps the fault that the error of the decode declares, as
-// [ErrValue] describes. A node of another Doc fails the Set with ErrValue.
-// The root of an empty document encodes as null, because its Decode
-// returns the zero value. Set calls each MarshalYAML method twice, so a
-// Set of a node decodes its value twice.
+// A Set of a node fails when the place of the node does not hold a value,
+// or when the node lost its place to an earlier edit. [ErrValue] tells
+// when the user's document is at fault for that problem.
 //
 // A nil Node and a pointer to a zero Node each encode as null. A Node that
 // is not behind a pointer encodes by the rule that

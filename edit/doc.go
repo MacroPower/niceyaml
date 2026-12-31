@@ -81,9 +81,9 @@
 //
 //	return root.At(to).Set(ctx, root.At(from))
 //
-// The copy is the decoded value, so it does not hold the comments, the
-// quotes, the style, or most tags of the value, as [Node.MarshalYAML]
-// describes. [Node.Set] lists the values that a Set refuses.
+// The copy does not hold the comments, the quotes, or the style of the
+// value, as [Node.MarshalYAML] describes. [ErrValue] lists the values that
+// a Set refuses.
 //
 // A Set replaces its value whole, so it drops the comments inside the old
 // value. [Node.Update] writes a value as a Set does, but it rewrites only
@@ -423,10 +423,9 @@
 //
 // The edited text must hold only the characters that YAML 1.2 allows in a
 // text. A Set writes a Go string with another character as an escape in
-// double quotes, as [Node.Set] describes. A Set or an Insert of a Go
-// string that is not UTF-8 fails with [ErrValue]. A call that writes
-// another character that YAML does not allow, such as a byte that is not
-// UTF-8 in a key, fails with ErrEngine.
+// double quotes. A Set or an Insert of a Go string that is not UTF-8 fails
+// with [ErrValue]. A call that writes another character that YAML does not
+// allow, such as a byte that is not UTF-8 in a key, fails with ErrEngine.
 //
 // Apply returns the first problem and stops there. A failed Apply leaves
 // the Doc as it found it, so the Doc does not keep any of the edits of

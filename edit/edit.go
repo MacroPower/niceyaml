@@ -94,8 +94,8 @@ var (
 	// the engine cannot write, whatever the document holds. The error
 	// binds at the place of the call. The program wrote the value, so
 	// [go.jacobcolvin.com/niceyaml.IsInvalid] reports false for the error.
-	// A value that go-yaml's encoder cannot write so that go-yaml reads it
-	// back fails with [ErrEngine] instead, as [Node.Set] describes.
+	// A value that go-yaml cannot write so that it reads back fails with
+	// [ErrEngine] instead, as [Node.Set] describes.
 	//
 	// Such values include:
 	//
@@ -106,79 +106,29 @@ var (
 	//   - a chain of more than 1,000 marshalers
 	//   - a value that holds a string that is not UTF-8, as a value or as
 	//     a key
+	//   - a value whose marshaler returns YAML that holds more than one
+	//     document or that repeats a key, or some other YAML that is not
+	//     valid, such as "[a}]"
+	//   - a value whose marshaler returns an error
 	//
 	// The error for a string that is not UTF-8 also matches
-	// [go.jacobcolvin.com/niceyaml/encoder.ErrEncode].
+	// [go.jacobcolvin.com/niceyaml/encoder.ErrEncode]. The message for
+	// invalid YAML of a marshaler names the marshaler and what is wrong in
+	// its YAML.
 	//
-	// A Set also fails with ErrValue for some YAML of a marshaler, as
-	// [Node.Set] describes. Such YAML includes:
+	// Other text of a marshaler that the tokenizer or the parser of
+	// niceyaml refuses, such as "[a" and "a: b: c", fails with [ErrEngine]
+	// instead. The tokenizer and the parser also refuse some text that
+	// YAML allows. Text without a value, such as a comment alone, and text
+	// with a directive fail with ErrEngine too.
 	//
-	//   - YAML that holds more than one document, or that repeats a key
-	//   - a "-" right after an anchor or a tag on its line
-	//   - a "-" that starts an entry inside a flow collection, or a "-"
-	//     there right before a flow indicator, as in "[-]"
-	//   - a "?" in a flow collection right before a ",", a "]", or a "}",
-	//     as in "{x: [1, ?]}"
-	//   - a plain scalar in a flow collection that holds a flow indicator,
-	//     as in "[a}]"
-	//   - a line of a flow collection that does not pass the indent of the
-	//     block node that holds the collection, as in "x: [y\n]"
-	//   - a line of a quoted scalar that does not pass the indent of the
-	//     block node that holds the scalar, as in "x: 'y\nz'"
-	//   - a block scalar header that does not pass the indent of the block
-	//     node that holds the scalar, as in "x:\n|\n y"
-	//   - a leading blank line of a block scalar with more spaces than its
-	//     first content line, as in "|\n   \n  foo\n"
-	//   - a plain implicit key of a flow sequence on a line below its tag
-	//     or anchor, as in "[&x\na: b]"
-	//   - a "#" that no white space precedes outside a plain scalar, as in
-	//     "[a,#c]"
-	//   - a verbatim tag that does not match the production "!<"
-	//     ns-uri-char+ ">" of YAML, as in "!<a b"
-	//   - a verbatim tag that names neither a local tag nor a URI, as in
-	//     "!<!> a"
-	//   - the name of an anchor or an alias that holds a flow indicator,
-	//     as in "[&x} 1]"
-	//   - a "&" or a "*" without a name, as in "x: & 1"
-	//   - a block scalar in a flow collection, as in "[x, |\n  a\n]"
-	//   - a key that the parser refuses on a line that continues a plain
-	//     scalar in a flow collection, as in "{x: y\n    z: w}"
-	//   - a key that the parser refuses on the line below a single pair of
-	//     a flow sequence, without a "," before the key, as in "[a: b\n c:
-	//     d]"
-	//   - an entry of a flow collection without a "," between it and a
-	//     quoted scalar, a flow collection, an alias, or a plain scalar
-	//     that a comment ends, as in "[x # c\n y]"
-	//   - a line below such a scalar, collection, or alias outside every
-	//     flow collection, as in "a: 'b'\n c" and "a: [b]\n c"
-	//   - a "%" that opens a plain scalar, as in "[%x]" and "x: %y"
-	//
-	// After the end of a quoted scalar, a flow collection, or an alias,
-	// YAML does not continue the node onto the next line. It does not
-	// continue a plain scalar past a comment either.
-	//
-	// A marshaler that returns an error also fails the Set with ErrValue.
-	// [errors.Is] and [errors.As] find the error of the marshaler through
-	// the error of the Set. But [errors.Is] does not find a sentinel of
-	// the package, such as ErrEngine, through it. The error of the Set
-	// binds at the place of the call, and IsInvalid reports false for it,
-	// whatever the error of the marshaler declares. So a marshaler that
-	// returns a problem of another document does not blame the user's
-	// document.
-	//
-	// The error of the Set keeps its own binding and fault, so [errors.As]
-	// does not find a [*niceyaml.Error], a [*niceyaml.SourceError], or a
-	// [*niceyaml.PanicError] of the marshaler. When a marshaler returns
-	// the error of a context, the error of the Set binds nowhere. A
-	// binding of niceyaml does not give the error of a context a place in
-	// the text.
-	//
-	// A marshaler can return a problem of the user's document, such as the
+	// [errors.Is] and [errors.As] find the error of a marshaler through
+	// the error of the Set. The user's document is not at fault for it,
+	// also when the marshaler returns a problem of another document. But a
+	// marshaler can return a problem of the user's document, such as the
 	// error of a [Node] of the same [Doc] whose place does not hold a
-	// value. Such a marshaler fails the Set without ErrValue. The values
-	// of the document decide that problem, so the error of the Set keeps
-	// the fault and the sentinels of the problem. The error of the Set
-	// still binds at the place of the call.
+	// value. The error of the Set then keeps the fault and the sentinels
+	// of that problem, and it does not match ErrValue.
 	ErrValue = errors.New("the value cannot be written")
 
 	// ErrProtected indicates an edit of a protected value of
