@@ -5141,6 +5141,10 @@ func TestMarshal_blockSpaceLineAST(t *testing.T) {
 			input: "a: |\n  x\n   \n",
 			want:  "a: \"x\\n \\n\"\n",
 		},
+		"indentation indicator without a text": {
+			input: "r:\n    a: |2-\n      \n",
+			want:  "r:\n    a: \"\"\n",
+		},
 		"only spaces": {
 			input: "a: |2-\n    \n",
 			want:  "a: \"  \"\n",
@@ -5323,6 +5327,24 @@ func TestMarshal_blockReplacedValueAST(t *testing.T) {
 			origin: "  x ",
 			want:   "a: \" z\"\n",
 		},
+		"text of another origin": {
+			input:  "a: |-\n  x\n",
+			value:  "new",
+			origin: "  x\n",
+			want:   "a: new\n",
+		},
+		"origin in quotes": {
+			input:  "a: |-\n  x\n",
+			value:  "new",
+			origin: ` "new"`,
+			want:   "a: new\n",
+		},
+		"origin that is not UTF-8": {
+			input:  "a: |-\n  x\n",
+			value:  "x",
+			origin: "  x\xff\n",
+			want:   "a: x\n",
+		},
 		"text that ends in a space and the text of the origin": {
 			input:  "a: |2-\n   x \n",
 			value:  " a x",
@@ -5339,7 +5361,7 @@ func TestMarshal_blockReplacedValueAST(t *testing.T) {
 			input:  "a: |2-\n    \n",
 			value:  "x",
 			origin: "    \n",
-			want:   "a: \"x\"\n",
+			want:   "a: x\n",
 		},
 		"line break in place of spaces": {
 			input:  "a: |2-\n    \n",
@@ -5396,6 +5418,206 @@ func TestMarshal_blockReplacedValueAST(t *testing.T) {
 			lit.Value = ast.String(token.New(tc.value, tc.origin, lit.Value.Token.Position))
 
 			assert.Equal(t, tc.want, mustEncode(t, body))
+		})
+	}
+}
+
+// TestMarshal_blockChangedValueAST checks an encode of a literal or folded
+// block after a program set the Value of its string node. The token of the
+// node keeps the old text, and the output holds the new value.
+func TestMarshal_blockChangedValueAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		value string
+		want  string
+	}{
+		"literal": {
+			input: "a: |-\n  old\n",
+			value: "new",
+			want:  "a: new\n",
+		},
+		"folded": {
+			input: "a: >-\n  old\n  text\n",
+			value: "new",
+			want:  "a: new\n",
+		},
+		"more lines": {
+			input: "a: |-\n  old\n",
+			value: "new\n\n  text",
+			want:  "a: |-\n  new\n  \n    text\n",
+		},
+		"line breaks of a folded block": {
+			input: "a: >-\n  old\n  text\n",
+			value: "old\ntext",
+			want:  "a: |-\n  old\n  text\n",
+		},
+		"final line break": {
+			input: "a: |-\n  old\nb: 1\n",
+			value: "new\n",
+			want:  "a: |\n  new\nb: 1\n",
+		},
+		"final line breaks": {
+			input: "a: |-\n  old\nb: 1\n",
+			value: "new\n\n",
+			want:  "a: |+\n  new\n\nb: 1\n",
+		},
+		"without the final line break": {
+			input: "a: |\n  old\nb: 1\n",
+			value: "old",
+			want:  "a: old\nb: 1\n",
+		},
+		"leading space": {
+			input: "a: |-\n  old\n",
+			value: " new",
+			want:  "a: \" new\"\n",
+		},
+		"without the leading space": {
+			input: "a: |2-\n   old\n",
+			value: "old",
+			want:  "a: old\n",
+		},
+		"carriage return": {
+			input: "a: |-\n  old\n",
+			value: "a\r\nb",
+			want:  "a: \"a\\r\\nb\"\n",
+		},
+		"indicator characters": {
+			input: "a: |-\n  old\n",
+			value: "b: 1 # c",
+			want:  "a: \"b: 1 # c\"\n",
+		},
+		"empty": {
+			input: "a: |-\n  old\n",
+			value: "",
+			want:  "a: \"\"\n",
+		},
+		"text of an empty block": {
+			input: "a: |-\nb: 1\n",
+			value: "new\ntext",
+			want:  "a: |-\n  new\n  text\nb: 1\n",
+		},
+		"root": {
+			input: "|-\n  old\n",
+			value: "a: 1\nb: 2",
+			want:  "|-\n  a: 1\n  b: 2\n",
+		},
+		"document marker in a block without indentation": {
+			input: "--- |-\nold\n",
+			value: "new\n---\ntext",
+			want:  "|-\n  new\n  ---\n  text\n",
+		},
+		"nested sequence entry": {
+			input: "- - |-\n    old\n  - 1\n",
+			value: "new\ntext",
+			want:  "- - |-\n    new\n    text\n  - 1\n",
+		},
+		"key": {
+			input: "? |-\n  old\n: 1\n",
+			value: "new",
+			want:  "new: 1\n",
+		},
+		"tag and anchor": {
+			input: "a: !!str &x |-\n  old\nb: *x\n",
+			value: "new",
+			want:  "a: !!str &x new\nb: *x\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			bodies := map[string]ast.Node{
+				"go-yaml":  goYAMLBody(t, tc.input),
+				"niceyaml": yamltest.FirstDocument(t, tc.input).AST(),
+			}
+			for parser, body := range bodies {
+				setBlockValue(t, body, tc.value)
+				assert.Equal(t, tc.want, mustEncode(t, body), parser)
+			}
+		})
+	}
+}
+
+// TestMarshal_blockTrimmedValueAST checks an encode of a block that niceyaml
+// parsed after a program removed the spaces at the end of its value. The
+// go-yaml parser drops those spaces, so the value is then the one that
+// go-yaml reads from the origin of the block.
+func TestMarshal_blockTrimmedValueAST(t *testing.T) {
+	t.Parallel()
+
+	body := yamltest.FirstDocument(t, "a: |-\n  x \n").AST()
+	assert.Equal(t, "a: \"x \"\n", mustEncode(t, body))
+
+	setBlockValue(t, body, "x")
+	assert.Equal(t, "a: x\n", mustEncode(t, body))
+}
+
+// setBlockValue sets the Value of the string node of the first literal or
+// folded block in root, as a program does. It does not change the token of
+// the node.
+func setBlockValue(t *testing.T, root ast.Node, value string) {
+	t.Helper()
+
+	for _, n := range ast.Filter(ast.LiteralType, root) {
+		lit, ok := n.(*ast.LiteralNode)
+		require.True(t, ok)
+
+		lit.Value.Value = value
+
+		return
+	}
+
+	require.Fail(t, "no literal or folded block")
+}
+
+// TestMarshal_blockMisreadAST checks an encode of a block whose value the
+// go-yaml parser misreads. The output holds the text that the source of the
+// block holds.
+func TestMarshal_blockMisreadAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"folded without a final line break": {
+			input: "a: >-\n  x\n  y",
+			want:  "a: x y\n",
+		},
+		"space below a tab": {
+			input: "a: |-\n  \tx\n    y\n",
+			want:  "a: \"\\tx\\n  y\"\n",
+		},
+		"tab without a final line break": {
+			input: "a: |-\n  \t",
+			want:  "a: \"\\t\"\n",
+		},
+		"indentation indicator above an empty line": {
+			input: "k:\n  - >2-\n    x \n\n  - 1\n",
+			want:  "k:\n  - \"x \"\n  - 1\n",
+		},
+		"space at the end without indentation": {
+			input: "--- |-\nx \n",
+			want:  "\"x \"\n",
+		},
+		"folded without indentation": {
+			input: "--- >-\nx\ny",
+			want:  "x y\n",
+		},
+		"line of spaces without indentation": {
+			input: "--- |-\nx\n \n...\n",
+			want:  "\"x\\n \"\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, mustEncode(t, goYAMLBody(t, tc.input)))
 		})
 	}
 }
@@ -8101,11 +8323,6 @@ func TestEncoder_Encode_errors(t *testing.T) {
 		},
 		"AST literal block with a value that is not UTF-8": {
 			input: map[string]any{"k": blockNode("x\xff", "  x")},
-			errs:  []error{encoder.ErrEncode},
-			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
-		},
-		"AST literal block with an origin that is not UTF-8": {
-			input: map[string]any{"k": blockNode("x", "  x\xff")},
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
 		},

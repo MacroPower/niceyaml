@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/goccy/go-yaml/ast"
+	"github.com/goccy/go-yaml/lexer"
 	"github.com/goccy/go-yaml/token"
 
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
@@ -618,12 +619,13 @@ func spaceAlias(key ast.MapKeyNode) {
 // text, or it reads an explicit key "? *a: c" as the alias of "a:". The
 // printer also writes the value of an explicit key on the line of the key,
 // as in "? [a]: c", and the parse reads such a line as a key that holds
-// the mapping {[a]: c}. It drops line breaks at the end of a literal or
-// folded block, as [blockLines] describes. It writes the line breaks of a
-// single-quoted string as they are, and the parse folds them, as
-// [foldsBreaks] describes. It writes a plain string with a line break as a
-// literal block, which the parse refuses in a flow collection. It writes
-// some comments where they change what the text holds, as [uncommented]
+// the mapping {[a]: c}. It writes the source text of a literal or folded
+// block in place of its value, without the line breaks at the end, as
+// [blockLines] describes. It writes the line breaks of a single-quoted
+// string as they are, and the parse folds them, as [foldsBreaks]
+// describes. It writes a plain string with a line break as a literal
+// block, which the parse refuses in a flow collection. It writes some
+// comments where they change what the text holds, as [uncommented]
 // describes. The options name each type of node in [astNodeTypes]. The
 // encoder calls their functions for a node in a slot of the type of the
 // node and for a node inside an interface, such as an entry of a
@@ -693,10 +695,9 @@ func printedYAML(node ast.Node) ([]byte, error) {
 
 // invalidString returns the first byte that is not UTF-8 in the strings of
 // node, and reports whether it found one. It reads the name of each anchor
-// and each alias as a string. For a literal or folded block, it reads the
-// origin of the text too, because a [blockLines] prints the origin. It does
-// not read comments, because [uncommented] drops most of them and the parse
-// of the printed text drops the rest. Node must not contain itself.
+// and each alias as a string. It does not read comments, because
+// [uncommented] drops most of them and the parse of the printed text drops
+// the rest. Node must not contain itself.
 func invalidString(node ast.Node) (byte, bool) {
 	var (
 		b     byte
@@ -708,13 +709,8 @@ func invalidString(node ast.Node) (byte, bool) {
 			return false
 		}
 
-		switch n := n.(type) {
-		case *ast.StringNode:
-			b, found = invalidUTF8(n.Value)
-		case *ast.LiteralNode:
-			if tk := astnode.Token(n.Value); tk != nil {
-				b, found = invalidUTF8(tk.Origin)
-			}
+		if s, ok := n.(*ast.StringNode); ok {
+			b, found = invalidUTF8(s.Value)
 		}
 
 		return !found
@@ -824,11 +820,16 @@ func uncommentedAll[T ast.Node](nodes []T, flow bool) []T {
 	return all
 }
 
-// blockLines is a literal or folded block that prints as a block that
-// reads back as the value of the block, as [blockValue] returns it. It
+// blockLines is a literal or folded block that prints as a literal block
+// that reads back as the value of the block, as [blockValue] returns it. It
 // keeps the token and the value of the block. The header line holds one
 // comment, so a blockLines writes only the first comment of the comment
 // group of the block after the header.
+//
+// The go-yaml printer writes the lines of the token origin of a block. A
+// program can change the value of the block, and the origin then holds the
+// old text. So a blockLines prints the lines of the value. It takes only
+// the indentation of the lines from the origin.
 //
 // The go-yaml printer trims every space and line break from the end of the
 // text of a block. It keeps the chomping indicator of the header. So the
@@ -851,24 +852,22 @@ func uncommentedAll[T ast.Node](nodes []T, flow bool) []T {
 // change of the digit. Without a digit, a parser takes the indentation from
 // the first line with content, so the value reads back at any column.
 //
-// A value that starts with a space after its leading line breaks prints in
-// double quotes, because a block of such a value needs a digit. A value
-// that holds only spaces and line breaks prints in double quotes too,
-// because a block of it does not show its indentation.
+// A value that [blockSafe] refuses prints in double quotes.
 type blockLines struct {
 	*ast.LiteralNode
+
+	// Holds the value that [blockValue] returns for the block.
+	value string
 }
 
 // String implements [ast.Node].
 func (n blockLines) String() string {
-	value := blockValue(n.LiteralNode)
-	text := strings.TrimRight(value, "\n")
-	breaks := len(value) - len(text)
-
-	lines, ok := blockText(n.Value.GetToken().Origin, value)
-	if !ok {
-		return strconv.Quote(value)
+	if !blockSafe(n.value) {
+		return strconv.Quote(n.value)
 	}
+
+	text := strings.TrimRight(n.value, "\n")
+	breaks := len(n.value) - len(text)
 
 	chomp := ""
 
@@ -879,125 +878,135 @@ func (n blockLines) String() string {
 		chomp = "+"
 	}
 
-	header := n.Start.Value[:1] + chomp
+	header := "|" + chomp
 	if n.Comment != nil && len(n.Comment.Comments) > 0 {
 		header += " " + n.Comment.Comments[0].String()
 	}
 
-	return header + "\n" + lines + strings.Repeat("\n", max(breaks-1, 0))
+	indent, _ := blockIndent(n.Value.GetToken().Origin, n.value)
+	if indent == 0 {
+		// A program can build an origin without indentation, and the origin
+		// of an empty block does not have a line with content.
+		indent = 2
+	}
+
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if line != "" {
+			lines[i] = strings.Repeat(" ", indent) + line
+		}
+	}
+
+	return header + "\n" + strings.Join(lines, "\n") + strings.Repeat("\n", max(breaks-1, 0))
 }
 
 // keeps reports whether n prints as a block with the "+" indicator.
 func (n blockLines) keeps() bool {
-	value := blockValue(n.LiteralNode)
-	if !strings.HasSuffix(value, "\n\n") {
-		return false
-	}
-
-	_, ok := blockText(n.Value.GetToken().Origin, value)
-
-	return ok
+	return strings.HasSuffix(n.value, "\n\n") && blockSafe(n.value)
 }
 
-// blockText returns the lines of origin, the text of a literal or folded
-// block, up to the end of its last line with content, as [contentLines]
-// finds it. Value is the value of the block. BlockText reports false for a
-// value that starts with a space after its leading line breaks, because a
-// block of such a value needs an indentation indicator. It also reports
-// false for a value that holds only line breaks.
-func blockText(origin, value string) (string, bool) {
+// blockSafe reports whether a [blockLines] of value reads back as value. It
+// reports false for a value that starts with a space after its leading line
+// breaks, because a block of such a value needs an indentation indicator.
+// It also reports false for a value that holds only line breaks, because a
+// block of it does not show its indentation. A block reads every line break
+// back as "\n", so blockSafe reports false for a value that holds "\r" too.
+func blockSafe(value string) bool {
 	body := strings.TrimLeft(value, "\n")
-	if body == "" || body[0] == ' ' {
-		return "", false
-	}
 
-	lines, _ := contentLines(origin, value)
-
-	return strings.Join(lines, "\n"), len(lines) > 0
+	return body != "" && body[0] != ' ' && !strings.ContainsRune(value, '\r')
 }
 
-// contentLines returns the lines of origin, the text of a literal or
-// folded block, up to its last line with content. It also returns the
-// number of spaces that indent the block. A line with content holds a
-// character other than a space, or more spaces than the indentation.
-//
-// Value is the value of the block, whose lines do not have the
-// indentation. So contentLines compares the first line of origin that
-// holds a character other than a space with that of value. The indentation
-// is the difference between the spaces that they start with. ContentLines
-// returns nil when origin does not have such a line.
-func contentLines(origin, value string) ([]string, int) {
-	hasText := func(l string) bool { return strings.Trim(l, " \r") != "" }
-	spaces := func(l string) int { return len(l) - len(strings.TrimLeft(l, " ")) }
-
-	lines := strings.Split(origin, "\n")
-
-	first := slices.IndexFunc(lines, hasText)
-	if first < 0 {
-		return nil, 0
-	}
-
-	indent := spaces(lines[first])
-
-	for l := range strings.SplitSeq(value, "\n") {
-		if hasText(l) {
-			// A program can give the block another value, whose first line
-			// can start with more spaces than that of origin.
-			indent = max(indent-spaces(l), 0)
-
-			break
+// blockIndent returns the number of spaces that indent the lines of origin,
+// the text of a literal or folded block with the given value. The lines of
+// value do not have the indentation. So blockIndent compares the first line
+// of origin that holds a character other than a space with that of value.
+// The indentation is the difference between the spaces that they start
+// with. BlockIndent reports false when origin does not have such a line.
+func blockIndent(origin, value string) (int, bool) {
+	spaces := func(text string) (int, bool) {
+		for l := range strings.SplitSeq(text, "\n") {
+			if strings.Trim(l, " \r") != "" {
+				return len(l) - len(strings.TrimLeft(l, " ")), true
+			}
 		}
+
+		return 0, false
 	}
 
-	last := len(lines) - 1
-	for last > first && !hasText(lines[last]) && len(strings.TrimRight(lines[last], "\r")) <= indent {
-		last--
-	}
+	indent, ok := spaces(origin)
+	own, _ := spaces(value)
 
-	return lines[:last+1], indent
+	// A program can give the block another value, whose first line can
+	// start with more spaces than that of origin.
+	return max(indent-own, 0), ok
 }
 
-// blockValue returns the value of lit with the spaces at the end of its
-// last line. The go-yaml parser drops those spaces from the value of a
-// block with the "-" indicator, such as "|-\n  x ", but the origin of the
-// token holds them. A [blockLines] prints the origin, so it keeps them too.
-// The last line of such a block can hold only spaces, as in "|-\n  x\n   ".
-// The value from the parser then ends with the line break before that line,
-// and blockValue adds the spaces to the right of the indentation. A block
-// that holds only spaces, as in "|2-\n   ", does not show its indentation
-// in the origin. So blockValue takes the value of such a block from
+// blockValue returns the text that lit holds. The go-yaml parser misreads
+// some blocks. It drops the spaces at the end of a block with the "-"
+// indicator, such as "|-\n  x ". It keeps the line break of a folded block
+// before a last line without a line break, as in ">-\n  x\n  y". It drops
+// a space from the lines below a first line that starts with a tab. The
+// origin of the token still holds the source of such a block. When the
+// value of lit is the one that go-yaml reads from the origin, blockValue
+// returns the text that niceyaml reads from the origin. The origin of a
+// block that holds only spaces and line breaks does not show its
+// indentation, so blockValue takes the value of such a block from
 // [blankBlockValue].
 //
-// A value that ends in a space, as niceyaml parses it, already holds the
-// spaces, so blockValue returns it as it is. A program can also give the
-// block a value that does not come from the origin. When the last line of
-// that value does not match the origin, as [endsInLine] compares them,
-// blockValue returns the value as it is.
+// BlockValue returns every other value of lit, such as one that a program
+// gave the block. A program that sets the Value of the string node does not
+// change the token of the node. So blockValue also returns each value that
+// differs from the value of the token.
 func blockValue(lit *ast.LiteralNode) string {
 	value := lit.Value.Value
-	if strings.HasSuffix(value, " ") {
+
+	tk := lit.Value.GetToken()
+	if value != tk.Value {
 		return value
 	}
 
-	lines, indent := contentLines(lit.Value.GetToken().Origin, value)
-	if len(lines) == 0 {
+	indent, ok := blockIndent(tk.Origin, value)
+	if !ok {
 		return blankBlockValue(lit)
 	}
 
-	last := strings.TrimRight(lines[len(lines)-1], "\r")
-	text := strings.TrimRight(last, " ")
+	// The digit of an indentation indicator counts from the column of the
+	// parent of the block, so the block needs a key at that column.
+	column := max(indent-1, 0)
+	if i := strings.IndexAny(lit.Start.Value, "123456789"); i >= 0 {
+		column = max(indent-int(lit.Start.Value[i]-'0'), 0)
+	}
 
-	head, broken := strings.CutSuffix(value, "\n")
-	folded := strings.HasPrefix(lit.Start.Value, ">")
+	key := strings.Repeat(" ", column) + "k: "
+	if indent == 0 {
+		// Only a block at the root of a document can have lines without
+		// indentation, and a key cannot hold such a block.
+		key = "--- "
+	}
 
-	switch {
-	case text != "" && !broken && endsInLine(value, text, indent, folded):
-		return value + last[len(text):]
-	case text == "" && broken && strings.Contains(lit.Start.Value, "-"):
-		// The first line with text stands above a line of spaces, so the
-		// index is not negative.
-		if endsInLine(head, strings.TrimRight(lines[len(lines)-2], "\r"), indent, folded) {
-			return value + last[indent:]
+	src := key + lit.Start.Value + "\n" + tk.Origin
+
+	// The parsers read some blocks at the end of a text differently from
+	// the same blocks above another node. The origin of a block above
+	// another node can lack the last line break.
+	above := src + "\n" + key
+	if strings.HasSuffix(src, "\n") {
+		above = src + key
+	}
+
+	for _, src := range []string{src, above} {
+		read, ok := blockContent(yamlscan.Tokenize(src))
+		if !ok {
+			continue
+		}
+
+		if read == value {
+			return value
+		}
+
+		if misread, ok := blockContent(lexer.Tokenize(src)); ok && misread == value {
+			return read
 		}
 	}
 
@@ -1016,12 +1025,10 @@ func blockValue(lit *ast.LiteralNode) string {
 // The origin is empty when another token follows the block on a line below.
 // The origin of that token then starts with the lines of the block.
 //
-// A program can give the block another value. A parser builds the node from
-// its token, so a value that differs from the value of the token comes from
-// a program. BlankBlockValue returns such a value as it is. A program can
-// also replace the token. When [readsBlank] reports that the go-yaml parser
-// does not read the value from those lines, blankBlockValue returns the
-// value as it is too. When the parser read "", blankBlockValue cannot tell
+// The value of lit must be the value of its token, as [blockValue] checks. A
+// program can replace the token. When [readsBlank] reports that the go-yaml
+// parser does not read the value from those lines, blankBlockValue returns
+// the value as it is. When the parser read "", blankBlockValue cannot tell
 // that value from a "" that a program wrote to the node. It then adds the
 // spaces to both.
 func blankBlockValue(lit *ast.LiteralNode) string {
@@ -1033,10 +1040,6 @@ func blankBlockValue(lit *ast.LiteralNode) string {
 	}
 
 	tk := lit.Value.GetToken()
-	if value != tk.Value {
-		return value
-	}
-
 	breaks := strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
 	origin := breaks.Replace(tk.Origin)
@@ -1169,21 +1172,17 @@ func parentIndent(header *token.Token) (int, bool) {
 	return first.Position.IndentNum + parent.Position.Offset - first.Position.Offset, true
 }
 
-// endsInLine reports whether the last line of value is line, a line of the
-// origin of a block that indent spaces indent. Folded reports whether the
-// block is a folded one. Such a block joins its lines with a space, so the
-// last line of value can also end in a space and the text of line.
-func endsInLine(value, line string, indent int, folded bool) bool {
-	end := value[strings.LastIndexByte(value, '\n')+1:]
-	line = line[min(indent, len(line)):]
-
-	if end == line {
-		return true
+// blockContent returns the text of the first literal or folded block in
+// tks, and reports whether tks holds one with a text.
+func blockContent(tks token.Tokens) (string, bool) {
+	header := slices.IndexFunc(tks, func(tk *token.Token) bool {
+		return tk.Type == token.LiteralType || tk.Type == token.FoldedType
+	})
+	if header < 0 || header+1 >= len(tks) || tks[header+1].Type != token.StringType {
+		return "", false
 	}
 
-	text := strings.TrimLeft(line, " ")
-
-	return folded && text != "" && strings.HasSuffix(end, " "+text)
+	return tks[header+1].Value, true
 }
 
 // flowBelowProperties sets flow style on node, the node of an explicit key
@@ -1654,7 +1653,7 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 			return quoter{flow: flow, tagged: true}.keySafe(&c), true
 		}
 
-		lines := blockLines{LiteralNode: n}
+		lines := blockLines{LiteralNode: n, value: blockValue(n)}
 		*keep = lines.keeps()
 
 		return lines, true
