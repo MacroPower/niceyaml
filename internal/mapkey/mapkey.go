@@ -17,17 +17,8 @@
 // document. An alias inside the value of the anchor that it reads gives
 // null.
 //
-// The binding of an alias does not depend on where a decode reads the key.
-// A key that a `<<` merge key brings in therefore reads the same anchors as
-// at its own place. The decoder of go-yaml binds the aliases in such a key
-// again at the merge key. In this document, niceyaml names the key of m
-// "null", and go-yaml names it "map[null:1]":
-//
-//	b: &b {*b : 1}
-//	m: {<<: *b}
-//
-// The decoder of go-yaml also binds some reused anchor names differently,
-// as the documentation of the paths package describes.
+// A key that a `<<` merge key brings in reads the same anchors as at its
+// own place.
 //
 // A [Keys] has the decoder ask a [Resolver] for the node that each alias of
 // a key reads, as niceyaml's decode does. A `<<` merge key can bring in a
