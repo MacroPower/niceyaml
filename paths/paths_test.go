@@ -1482,6 +1482,8 @@ func TestPath_YAMLPath(t *testing.T) {
 		  don't: 1
 		  a\.b: 2
 		  a.b'c: 3
+		  $x: 7
+		  l[0]: 8
 		'':
 		  a'.b: 4
 		  a'*b: 5
@@ -1537,6 +1539,16 @@ func TestPath_YAMLPath(t *testing.T) {
 			path:       paths.Current().Child("", "a.b"),
 			wantString: "$..'a.b'",
 			want:       "6",
+		},
+		"name with a dollar sign": {
+			path:       paths.Doc().Child("a", "$x"),
+			wantString: "$.a.$x",
+			want:       "7",
+		},
+		"name with brackets": {
+			path:       paths.Doc().Child("a", "l[0]"),
+			wantString: "$.a.l[0]",
+			want:       "8",
 		},
 		"value of a key path": {
 			path:       paths.Doc().Child("a", "don't").Key().Value(),

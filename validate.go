@@ -1591,7 +1591,11 @@ func (w *selfWalker) validate(v reflect.Value, at place) {
 }
 
 // nodeAt returns the [*Node] that a function of [WithNodeCheck] gets for
-// the value at the place at, or nil in each case that WithNodeCheck lists.
+// the value at the place at. It returns nil when the walk does not have a
+// document, when the document did not parse, when the path of the place
+// names the entries of several keys, when the value lies below one that
+// decodes itself, and when [Node.At] fails for the path.
+//
 // It scopes the Node as [Node.At] scopes the path of that place, from the
 // node that [selfWalker.nodeOf] resolved.
 func (w *selfWalker) nodeAt(at place) *Node {

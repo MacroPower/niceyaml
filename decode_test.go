@@ -6923,6 +6923,42 @@ func TestWithValueCheck(t *testing.T) {
 		assert.Equal(t, []bool{true, false, true}, invalid)
 	})
 
+	t.Run("a timeout in a join turns the presumption off for its problems", func(t *testing.T) {
+		t.Parallel()
+
+		problems := func(declared error) niceyaml.DecodeOption {
+			return niceyaml.WithValueCheck(func(context.Context, *netip.Addr) error {
+				return errors.Join(declared, fmt.Errorf("probe: %w", context.DeadlineExceeded))
+			})
+		}
+
+		tcs := map[string]struct {
+			problem error
+			want    []bool
+		}{
+			"plain problem":    {problem: errNameRequired, want: []bool{false, false}},
+			"declared problem": {problem: niceyaml.Invalid(errNameRequired), want: []bool{true, false}},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				_, err := yamltest.FirstDocument(t, "addr: 10.0.0.1\n").
+					Decode[checkedService](t.Context(), problems(tc.problem))
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+
+				var invalid []bool
+
+				for problem := range niceyaml.Problems(err) {
+					invalid = append(invalid, problem.IsInvalid())
+				}
+
+				assert.Equal(t, tc.want, invalid)
+			})
+		}
+	})
+
 	t.Run("a plain error of another context is not a fault", func(t *testing.T) {
 		t.Parallel()
 
@@ -7933,6 +7969,37 @@ func TestWithNodeCheck(t *testing.T) {
 			Decode[config](t.Context(), recordNodes[nodeBundle](got))
 		require.NoError(t, err)
 		assert.Equal(t, map[string]string{"{a.pem}": "$.a"}, got)
+	})
+
+	t.Run("gets a nil Node below a value that decodes itself", func(t *testing.T) {
+		t.Parallel()
+
+		type holder struct {
+			TLS nodeTLS `yaml:"tls"`
+		}
+
+		// The function fills a field that the document does not hold.
+		fill := niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+			func(_ context.Context, v *holder, decode func(any) error) error {
+				type fields holder
+
+				return decode((*fields)(v))
+			},
+		))
+
+		doc := yamltest.FirstDocument(t, "h: {tls: {cert: a.pem}}\n")
+
+		inner := map[string]string{}
+
+		_, err := doc.Decode[map[string]holder](t.Context(), fill, recordNodes[nodeTLS](inner))
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"{a.pem  }": "nil"}, inner)
+
+		self := map[string]string{}
+
+		_, err = doc.Decode[map[string]holder](t.Context(), fill, recordNodes[holder](self))
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"{{a.pem  }}": "$.h"}, self)
 	})
 
 	t.Run("gets a nil Node below a path that names several entries", func(t *testing.T) {
@@ -10128,6 +10195,10 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("a: &a", "  x: 1", "m:", "  <<:", "    # h", "    - *a"),
 			want:  yaml.CommentMap{},
 		},
+		"document with a comment on the line of a merged alias": {
+			input: stringtest.LinesLF("a: &a {x: 1}", "m:", "  <<: *a # c", "  y: 1 # y"),
+			want:  yaml.CommentMap{"$.m.y": {yaml.LineComment(" y")}},
+		},
 		"document with a comment on the line of a merged sequence": {
 			input: stringtest.LinesLF("a: &a {x: 1}", "b: &b {y: 1}", "m:", "  <<: [*a, *b] # c"),
 			want:  yaml.CommentMap{},
@@ -11919,6 +11990,10 @@ func TestNode_YAMLComments(t *testing.T) {
 		"comment above the header": {
 			input: stringtest.LinesLF("# c", "---", "a: 1"),
 			want:  yaml.CommentMap{},
+		},
+		"comment above the header of a later document": {
+			input: stringtest.LinesLF("a: 1", "# c", "---", "b: 2"),
+			want:  yaml.CommentMap{"$.a": {yaml.FootComment(" c")}},
 		},
 		"comment on the line of the header": {
 			input: stringtest.LinesLF("--- # c", "a: 1"),
@@ -32183,6 +32258,13 @@ func rejectionRows(err error) string {
 	return strings.Join(rows, "\n")
 }
 
+// mergedUnknown holds a mapping R that reads its fields strictly beside a
+// value P that takes every key.
+type mergedUnknown struct {
+	P any
+	R strictInner
+}
+
 func TestDocument_Decode_UnknownFields(t *testing.T) {
 	t.Parallel()
 
@@ -32626,6 +32708,35 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 			decode: decodeAs[strictInner](strict),
 			input:  "a: 1\n? [1, 2]\n: x\n",
 			want:   `2:3: unknown field "[1 2]"`,
+		},
+		// An entry of a mapping replaces a merged entry of its key, so the
+		// decoder reads one entry. It reads both entries of these keys.
+		"string key beside an equal merged key": {
+			decode: decodeAs[mergedUnknown](strict),
+			input:  "p: &a\n  k: 1\nr:\n  k: 2\n  <<: *a\n",
+			want:   `4:3: $.r.k~: unknown field "k"`,
+		},
+		"NaN key beside an equal merged key": {
+			decode: decodeAs[mergedUnknown](strict),
+			input:  "p: &a\n  .nan: 1\nr:\n  .nan: 2\n  <<: *a\n",
+			want: stringtest.JoinLF(
+				`2:3: $.p.'.nan'~: unknown field ".nan"`,
+				`4:3: $.r.'.nan'~: unknown field ".nan"`,
+			),
+		},
+		"timestamp key with a zone offset beside an equal merged key": {
+			decode: decodeAs[mergedUnknown](strict),
+			input: stringtest.LinesLF(
+				"p: &a",
+				"  !!timestamp 2001-12-14T21:59:43+05:00: 1",
+				"r:",
+				"  !!timestamp 2001-12-14T21:59:43+05:00: 2",
+				"  <<: *a",
+			),
+			want: stringtest.JoinLF(
+				`2:15: $.p.'2001-12-14T21:59:43+05:00'~: unknown field "2001-12-14T21:59:43+05:00"`,
+				`4:15: $.r.'2001-12-14T21:59:43+05:00'~: unknown field "2001-12-14T21:59:43+05:00"`,
+			),
 		},
 		// The alias reads as a null, and no path spells its key.
 		"alias key inside its own anchor": {
@@ -34435,6 +34546,19 @@ func TestNode_DecodeIfPresent(t *testing.T) {
 		found, err = doc.DecodeIfPresent(niceyaml.NewWarnings().Context(t.Context()), versionPath, &version, warn)
 		require.NoError(t, err)
 		assert.False(t, found)
+	})
+
+	t.Run("a broken reference document fails an absent path", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, "name: app\n", yamltest.References("a: [\n"))
+		version := 1
+
+		found, err := doc.DecodeIfPresent(t.Context(), versionPath, &version)
+		require.ErrorIs(t, err, niceyaml.ErrSyntax)
+		require.NotErrorIs(t, err, paths.ErrNotFound)
+		assert.False(t, found)
+		assert.Equal(t, 1, version)
 	})
 
 	t.Run("a validator that reads a required key fails a present node", func(t *testing.T) {

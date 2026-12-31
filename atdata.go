@@ -40,69 +40,35 @@ import (
 // reports JSON Pointers splits each pointer into its names and unescapes
 // `~1` and `~0` in each.
 //
-// The self-validation step of a decode instead reads the names from the
-// typed value that the check saw. That step runs each [SelfValidator],
-// each [SelfValidatorContext], and each function of [WithValueCheck] or
-// [WithNodeCheck]. In that step, the names are the field names that the
-// decode reads, the keys of each map as [fmt.Sprint] prints them, and the
-// indices. The two forms agree for most keys. They differ where a typed
-// key prints another way than the Decode[any] name of the same key. For
-// example, a decode into map[int]string reads the key 1e3 as 1000, but
-// Decode[any] names it 1e3. Some names do not lead to one value of the
-// typed value, such as a name that several keys of a map print. Others
-// lead to a value that the document does not hold. From the first such
-// name on, the names read as Decode[any] of the document gives them, and
-// the error binds as it binds outside the step.
+// In the self-validation step of a decode, the names read from the
+// typed value that the check saw. They are the field names that the
+// decode reads, the keys of each map as [fmt.Sprint] prints them, and
+// the indices. A value that decodes itself, such as a struct whose
+// UnmarshalYAML method sets defaults, need not mirror the document
+// below it. The names from such a value on read as Decode[any] of its
+// node gives them. A check that runs on a slice, an array, or a map
+// that decodes itself is different. Its errors bind at that value and
+// keep the names that the check wrote. The errors of a check that runs
+// on a value below that slice, array, or map bind there too.
 //
-// A value that decodes itself, such as a struct whose UnmarshalYAML method
-// sets defaults, need not mirror the document below it. In that step, the
-// names from such a value on read as Decode[any] of its node gives them.
-// Every error below a slice, an array, or a map that decodes itself binds
-// at that value. So the names that a check of such a value or of a value
-// below it writes keep the form the check wrote.
-//
-// An `@` base that [Rebase] puts in front of the names reads through the
-// typed value in the self-validation step too. It matches a key by its
-// source text, as a path does. The names under a `$` base read as
-// Decode[any] of the document gives them. [SelfValidateValue] keeps an `@`
-// base of `.name` and `[n]` selectors as such a path between the names of
-// the value it walks and the names of the error.
-//
-// Before a Node binds the error, [Error.Path] reports the names as an `@`
-// path. The text that [BindValue] writes shows the same names as a `$`
-// path from the value. [Rebase] puts its base in front of that path, and
-// the names then read from the value at the base. A [Node.Bind] translates
-// the names of every problem of the error through one read of the
-// document. A program that binds many errors joins them first, so each
-// mapping decodes its keys once for all of them.
+// Before a Node binds the error, [Error.Path] reports the names as an
+// `@` path. [Rebase] puts its base in front of that path, and the names
+// then read from the value at the base. A [Node.Bind] translates the
+// names of every problem of the error through one read of the document.
+// A program that binds many errors joins them first, so each mapping
+// decodes its keys once for all of them.
 //
 // When several keys of a mapping decode to one name, which a [Source]
-// allows only under [WithAllowDuplicateKeys], the names lead to the last
-// of them. The decode keeps the value of that last key. When another key
-// spells the same text, a path cannot select the value. The binding then
-// binds the error at the position of the value, and the path names the
-// member as the decoder does. A position or a range that an option of the
-// error sets wins over that position.
+// allows only under [WithAllowDuplicateKeys], the names lead to the
+// last of them.
 //
-// Names that lead past the data keep the form the caller wrote from there
-// on. The error binds where that path binds, as [SourceError.Nearest]
-// describes. A member that a mapping lacks binds at the key of the
-// mapping. An index past the end of a sequence binds at the key of the
-// sequence. A name below a scalar binds at the scalar. A name that the
-// content of an anchor lacks directly below its alias binds at the alias.
-// A name that the content lacks deeper down binds inside the anchor, at
-// the nearest value that the content holds.
-//
-// A name can lead behind an alias that the document cannot follow, such as
-// an alias to an anchor of a document from [WithReferences]. So can a name
-// in a mapping whose `<<` merge key holds such an alias. That merge key
-// brings in the entry of the name from that document, as
-// [paths.WithReferenceAnchors] describes. Such a name keeps its form too,
-// and so does each name below it. The error binds where that path binds. A
-// name such as 3.10 there binds where a path through the key 3.10 binds.
-// Elsewhere, a name that does not match a member but whose text a path
-// selects, such as 3.10 for the member 3.1, binds at the last value the
-// names lead to.
+// Names that lead past the data keep the form the caller wrote from
+// there on. The error binds at the nearest value that the names lead
+// to, as [SourceError.Nearest] describes, so a member that a mapping
+// lacks binds at the key of the mapping. A name behind an alias that
+// the document cannot follow, such as an alias to an anchor of a
+// document from [WithReferences], keeps its form too. The error then
+// binds at that alias.
 func AtData(names ...string) ErrorOption {
 	return newDataNames(names, false).option()
 }
@@ -1100,9 +1066,8 @@ func keyName(key reflect.Value) string {
 //
 // A DataLocator is safe for concurrent use, and it reads each mapping
 // once, so a caller creates one for all the lookups of a run. While
-// [WithAliasLimit] is on, its reads of `<<` merge keys share one budget,
-// as large as the budget that [paths.ErrExcessiveMerging] allows one path
-// selector. A caller thus creates a DataLocator for each run and does not
+// [WithAliasLimit] is on, its reads of `<<` merge keys share one
+// budget. A caller thus creates a DataLocator for each run and does not
 // keep one for the life of the document.
 type DataLocator struct {
 	// The node the names read from.
@@ -1138,11 +1103,9 @@ func (n *Node) DataLocator() *DataLocator {
 //	p, ok := loc.Path("ports", "16", "name") // $.ports.0x10.name, true
 //
 // An empty list of names leads to the whole of that data. Path reports
-// false where no path selects the value. The data might lack the value, or
-// the names might lead behind an alias that the document cannot follow.
-// Another key might also spell the text of the member, as [AtData]
-// describes. The path then names the value as AtData writes it for an
-// error, and a binding of such an error binds where AtData describes.
+// false where no path selects the value, such as for a value that the
+// data lacks. The path then names the value as AtData writes it for an
+// error, and a binding of such an error binds where [AtData] describes.
 func (l *DataLocator) Path(names ...string) (paths.Path, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

@@ -63,25 +63,20 @@ type Place struct {
 //
 // The Source starts from the settings of the Source of home. Those
 // settings include its name, its file path, its references, its type
-// rules, and its limits. It applies opts over them, as [Source.WithText]
-// does. The rules of a [WithTypeRules] in opts thus apply over those of
-// home. A function of opts for a type replaces one of home, and a nil
-// function removes it. A program that puts rules of its own under those of
-// home passes both lists in that order:
+// rules, and its limits. It applies opts over them, as
+// [Source.WithText] does. The rules of a [WithTypeRules] in opts thus
+// apply over those of home, in the order that [TypeRule] describes. A
+// program that puts rules of its own under those of home passes both
+// lists in that order:
 //
 //	niceyaml.WithTypeRules(slices.Concat(own, doc.Source().TypeRules())...)
 //
-// Unless opts set other limits, the limits are those of home, as
-// [Source.ByteLimit], [Source.DocumentByteLimit], and [Source.DepthLimit]
-// report them. A text that grows past them fails as the text of home
-// fails.
-//
-// [WithoutLimits] turns the limits off for a copy that passed them
-// already. Such a Source keeps the bounds that the limits of home put on
-// its aliases and its tag prefixes, because the text holds the aliases and
-// the tags of home. The text itself can be longer than the limits of home.
-// So a decode or a merge of such a Source counts only the bytes that its
-// tag prefixes add against the document byte limit of home.
+// A text that grows past the limits of home fails as the text of home
+// fails, unless opts set other limits. [WithoutLimits] turns the limits
+// off for a copy that passed them already. The text of such a Source can
+// be longer than the limits of home. But it holds the aliases and the
+// tags of home, so those limits still bound the text that its aliases
+// and its tag prefixes add.
 //
 // The example expands environment variables before the parse and binds
 // each error at the range that a map of the expansion gives:

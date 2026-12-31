@@ -48,29 +48,18 @@ import (
 // describes how a Source divides a file into documents. A Source never
 // changes after creation, so it is safe for concurrent use.
 //
-// The zero Source holds an empty text and one empty document, and it does
-// not hold any tokens. A nil Source does not hold any text, tokens, or
-// options. [Source.Name], [Source.FilePath], [Source.FS], [Source.Text],
-// [Source.Offset], [Source.UTF16Column], [Source.PositionAt],
-// [Source.PositionAtUTF16], [Source.DocumentAt], [Source.Tokens],
-// [Source.Lines], [Source.References], [Source.Layers],
-// [Source.TypeRules], and [Source.AllowsDuplicateKeys] return zero values
-// or false for it. [Source.View] returns a view without lines.
-// [Source.ShowsExcerpts], [Source.ReportsPositions], and
-// [Source.LimitsAliases] report true. [Source.ByteLimit],
-// [Source.DocumentByteLimit], and [Source.DepthLimit] return [NoLimit].
+// The zero Source holds an empty text and one empty document, and it
+// does not hold any tokens. A nil Source does not hold any text,
+// tokens, or options. The methods that read its text, its lines, or its
+// settings accept a nil Source, and the doc of each one names what it
+// returns. A report can thus read the lines of the [ErrorTree.Source]
+// of each problem without a check for nil.
 //
 // These methods panic on a nil Source: [Source.Documents],
 // [Source.AllDocuments], [Source.Document], [Source.File],
 // [Source.DecodeInto], [Source.Decode], [Source.SelfValidate],
 // [Source.ValidateDocuments], and [Source.Bind] of an error that is not
 // nil.
-//
-// [ErrorTree.Source] returns nil for an error that is not bound to a
-// Source and for one that [Detach] detached. A report thus reads the lines
-// of the Source of each problem without checking for nil. [ErrorTree.Name]
-// returns the name of the source for a live binding and a detached one
-// alike.
 //
 // Create instances with [NewSourceFromFile], [NewSourceFromFS],
 // [NewSourceFromReader], [NewSourceFromBytes], [NewSourceFromString], or
@@ -313,14 +302,12 @@ func (c *sourceConfig) budget() aliasing.Budget {
 // [*SourceError] that names the Source as [WithName] or the constructor
 // names it, as in "app.yaml: file is larger than 256 KiB".
 //
-// [NewSourceFromString], [NewSourceFromBytes], [NewSourceFromDerived], and
-// [Source.WithText] take a text that the program holds already. The Source
-// thus keeps a text past the limit with its tokens and its lines. It
-// renders, diffs, and searches that text as it does any other. The parser
-// does not read the text, so the Source does not split it into documents.
-// The whole text is one document that fails with the same error, as a
-// document that does not parse does, however many documents the text
-// holds.
+// [NewSourceFromString], [NewSourceFromBytes], [NewSourceFromDerived],
+// and [Source.WithText] take a text that the program holds already. The
+// Source keeps a text past the limit with its tokens and its lines, so
+// a program still renders, diffs, and searches it. The parser does not
+// read the text. The whole text is one document that fails with the
+// same error, however many documents it holds.
 //
 // The lexer reads a text past the limit in time and memory that grow with
 // its length. A program that takes text from a sender it does not trust
@@ -344,44 +331,27 @@ func WithByteLimit(n int) SourceOption {
 // describes. Given more than once, the last option with a positive limit
 // wins.
 //
-// The go-yaml parser takes time and memory that grow faster than the text
-// of one document, such as memory that grows with the square of the depth
-// of nested collections. The limit thus bounds the slowest document that a
-// program parses. A program that reads large documents, such as Kubernetes
-// custom resource definitions, raises both byte limits, and its slowest
-// document then takes longer:
+// The go-yaml parser takes time and memory that grow faster than the
+// text of one document. The limit thus bounds the slowest document that
+// a program parses. A program that reads large documents, such as
+// Kubernetes custom resource definitions, raises both byte limits, and
+// its slowest document then takes longer:
 //
 //	source, err := niceyaml.NewSourceFromFile(path,
 //		niceyaml.WithByteLimit(2<<20), niceyaml.WithDocumentByteLimit(2<<20))
 //
-// The check counts the bytes of the text of each document before the
-// parser runs. It counts each byte of the text one time, as
-// [WithByteLimit] counts the whole text. The comments below a "..." marker
-// count in the document after them. A document after a directive that
-// follows another document without a "..." marker between them parses
-// together with that document, as the Documents section of the package
-// documentation describes. It shares one count with that document.
+// A document past the limit fails as a document that does not parse
+// does. [Node.Err] returns its error, and the other documents of the
+// Source still parse. The error matches [ErrLimit] and not [ErrSyntax].
+// It binds at the first token of the document that is not a comment, as
+// in "document is larger than 256 KiB". Two documents that parse
+// together, as [Source.AllDocuments] describes, share one count.
 //
-// A document past the limit fails as a document that does not parse does.
-// [Node.Err] returns its error, [Node.AST] returns nil, and the other
-// documents of the Source still parse. Its error matches [ErrLimit] and
-// not [ErrSyntax], because the check runs before the parser. The error
-// binds at the first token of the document that is not a comment, as in
-// "document is larger than 256 KiB". A reference document past the limit
-// fails every decode of the Source that reads it through [WithReferences].
-//
-// The limit also bounds the text that the aliases of a document write. It
-// applies where a decode writes the text of a value that reads text and
-// where [NewSourceFromLayers] writes a layer. The decoder and the merge
-// count that text as they write it, as the Limits section of the package
-// documentation describes.
-//
-// The decoder and NewSourceFromLayers also write out the prefix of a %TAG
-// directive at each tag of its handle. A decode into a type that reads text
-// fails when the document passes the limit with each tag prefix written
-// out. A merge fails when a layer does. A larger limit raises that bound.
-// The merged text itself skips the limit. It holds at most its layers and
-// the text that the limit lets their aliases and their tag prefixes add.
+// The limit also bounds the text that the aliases and the tag prefixes
+// of a document write out. That bound applies to a decode into a type
+// that reads text and to each layer of [NewSourceFromLayers]. The
+// Limits section of the package documentation describes what counts.
+// The merged text of NewSourceFromLayers itself skips the limit.
 func WithDocumentByteLimit(n int) SourceOption {
 	return func(c *sourceConfig) {
 		if n > 0 {
@@ -396,31 +366,22 @@ func WithDocumentByteLimit(n int) SourceOption {
 // less keeps the limit as it is, as [WithByteLimit] describes. Given more
 // than once, the last option with a positive limit wins.
 //
-// The depth counts each mapping and each sequence on the way from the root
-// of the document to its deepest value. A flow collection opens a level at
-// its "[" or "{", and a block collection opens one at its first key or
-// "-". A collection that is a key opens a level in the mapping that holds
-// it, so "[a]: 1" nests two levels. An alias does not open a level of the
-// document. The memory that the go-yaml parser keeps grows with the square
-// of the depth. So the check reads the tokens of each document before the
-// parser runs.
+// The depth counts each mapping and each sequence on the way from the
+// root of the document to its deepest value. An alias does not open a
+// level. The memory that the go-yaml parser keeps grows with the square
+// of the depth, so the check runs before the parser.
 //
-// A document past the limit fails as a document that does not parse does.
-// [Node.Err] returns its error, [Node.AST] returns nil, and the other
-// documents of the Source still parse. Its error matches [ErrLimit] and
-// not [ErrSyntax], because the check runs before the parser. The error
-// binds at the token that opens the first level past the limit, as in
-// "document nests more than 100 levels". A reference document past the
-// limit fails every decode of the Source that reads it through
-// [WithReferences].
+// A document past the limit fails as a document that does not parse
+// does. [Node.Err] returns its error, and the other documents of the
+// Source still parse. The error matches [ErrLimit] and not [ErrSyntax].
+// It binds at the token that opens the first level past the limit, as
+// in "document nests more than 100 levels".
 //
-// The limit also bounds the levels that the text of the aliases of a
-// document nests. It applies where a decode writes the text of a value
-// that reads text and where [NewSourceFromLayers] writes a layer. The
-// decoder and the merge count those levels as they write the text, as the
-// Limits section of the package documentation describes. The merged text
-// of NewSourceFromLayers skips the limit, because each layer passed it
-// with its aliases written out.
+// The limit also bounds the levels that the aliases of a document nest
+// when a decode writes the text of a value that reads text, or when
+// [NewSourceFromLayers] writes a layer. The Limits section of the
+// package documentation describes what counts. The merged text of
+// NewSourceFromLayers itself skips the limit.
 func WithDepthLimit(n int) SourceOption {
 	return func(c *sourceConfig) {
 		if n > 0 {
@@ -570,11 +531,10 @@ func WithFilePath(path string) SourceOption {
 //		niceyaml.WithFilePath("configs/app.yaml"), niceyaml.WithFS(bundle))
 //
 // A schema registry distinguishes one file system from another by its
-// value, so fsys must be a value that Go can compare or a map. Values that
-// Go can compare include an [embed.FS] and a pointer, and the registry
-// knows a map by the map itself.
-// [go.jacobcolvin.com/niceyaml/schema.FileFS] gives the rule. A schema
-// beside a document in a file system of any other type does not load.
+// value. So fsys must be a map or a value that Go can compare, such as
+// an [embed.FS] or a pointer. A schema beside a document in a file
+// system of any other type does not load, as
+// [go.jacobcolvin.com/niceyaml/schema.FileFS] describes.
 //
 // A registry holds fsys for as long as it keeps an entry from it, as
 // FileFS describes. A program that builds a file system per document
@@ -595,53 +555,27 @@ func WithFS(fsys fs.FS) SourceOption {
 // can hold the same key twice. With the option on, the last value wins.
 // The default is false, and a duplicate key is then an error.
 //
-// The option reaches both the parser and the decoder. A decode reads each
-// key under the name that a decode into an any value gives it. That name
-// is the text of a string, null for a null, and the value as [fmt.Sprint]
-// prints it for any other scalar. A tag converts the scalar first, so
-// `!!float 100000000` has the name 1e+08. When [Source.File] parses the
-// document, the parser compares the keys of a mapping by that name. It
-// refuses a key that shares the name of an earlier key of the mapping with
-// an error that matches [ErrSyntax]. So it refuses 1 beside 0x1, "1", or
-// `!!int "1"`, and null beside ~. It accepts 100000000 beside
-// `!!float 100000000`. It compares a flow collection key only with other
-// flow collection keys, by the name of each scalar inside. It compares an
-// alias key by the name of its anchor.
+// Two spellings of one value are the same key. A decode reads each key
+// under a name, which is the text of a string, null for a null, and the
+// value as [fmt.Sprint] prints it for any other scalar. Keys with one
+// name repeat each other, so 1 repeats 0x1 and "1", and null repeats ~.
 //
-// Without the option, a decode refuses two entries of one mapping that it
-// reads under one name with an error that matches [ErrDecode], at the
-// later key. The parser reads some of these pairs as two keys. `&k name`
-// beside `*k` is one such pair, and the error reads `duplicate key
-// "name"`. The flow sequence key [a] beside the quoted key "[a]" is
-// another, and the error reads `duplicate key "[a]"`. A decode keeps both
-// entries of [a, b] beside "[a, b]", because it reads them under the names
-// "[a b]" and "[a, b]". A decode into a typed map also refuses two keys
-// that give one key of the map, such as "1.0" beside 1 in a map[float64]T.
-// With the option, a decode into a map keeps the later entry, and a decode
-// with [WithYAMLOrderedMaps] keeps both items.
+// Without the option, [Source.File] refuses a repeated key with an
+// error that matches [ErrSyntax]. The parser reads some repeated keys
+// as two keys, such as `&k name` beside `*k`. A decode refuses those
+// with an error that matches [ErrDecode], at the later key. It also
+// refuses two keys that give one key of a typed map, such as "1.0"
+// beside 1 in a map[float64]T. With the option, a decode into a map
+// keeps the later entry, and a decode with [WithYAMLOrderedMaps] keeps
+// both items.
 //
-// A key that a `<<` merge key brings in is not a duplicate key. The decode
-// reads the merge in the order of YAML's merge spec. A key of the mapping
-// overrides a key that the merge adds, before or after the merge key, so
-// server and other both read port 8080:
+// A key that a `<<` merge key brings in is not a duplicate key. The
+// Decoding section of the package documentation describes which entry
+// wins.
 //
-//	defaults: &defaults {host: localhost, port: 80}
-//	server:
-//	  <<: *defaults
-//	  port: 8080
-//	other:
-//	  port: 8080
-//	  <<: *defaults
-//
-// Of two sources of one merge key, the earlier wins, so `<<: [*a, *b]`
-// takes a key that both define from a.
-//
-// A reference document of [WithReferences] parses with the option of its
-// own [Source]. A duplicate key there that its Source does not allow fails
-// every decode of a Source that reads it. A decode checks the keys of each
-// mapping that it reads from a reference document with the option of the
-// Source that decodes. The error binds at the alias in the text of that
-// Source.
+// A reference document of [WithReferences] parses with the option of
+// its own [Source]. A decode checks the keys of each mapping that it
+// reads there with the option of the Source that decodes.
 func WithAllowDuplicateKeys(allow bool) SourceOption {
 	return func(c *sourceConfig) {
 		c.allowDuplicateKeys = allow
@@ -649,51 +583,36 @@ func WithAllowDuplicateKeys(allow bool) SourceOption {
 }
 
 // WithAliasLimit is a [SourceOption] that sets whether the alias limit
-// applies to the documents of the [Source]. The default is true. The limit
-// refuses a document whose aliases make a reader read far more than the
-// document holds. With the limit on, a decode, a
+// applies to the documents of the [Source]. The default is true. The
+// limit refuses a document whose aliases make a reader read far more
+// than the document holds. With the limit on, a decode, a
 // [go.jacobcolvin.com/niceyaml/schema.Schema], and a
 // [go.jacobcolvin.com/niceyaml/matcher.Content] or
 // [go.jacobcolvin.com/niceyaml/matcher.Text] matcher refuse to read a
-// value of such a document that holds an alias. A [Node] can stand at a
-// local alias without a tag that lies outside the content of its anchor.
-// The value of such a Node is the content of the anchor. The Alias Limit
-// section of the package documentation describes the value at other
-// aliases. The error matches [ErrExcessiveAliasing], and [IsInvalid]
-// reports it.
-//
-// The limit follows the rule of gopkg.in/yaml.v3, which weighs the share
-// of the nodes that aliases repeat rather than a size. So the option takes
-// a bool. [WithDocumentByteLimit] and [WithDepthLimit] set the sizes that
-// also bound the text that aliases write out.
+// value of such a document that holds an alias. The error matches
+// [ErrExcessiveAliasing], and [IsInvalid] reports it.
 //
 // With the limit off, a few hundred bytes of nested aliases can keep a
-// decode running for minutes. A deadline does not stop the decoder while
-// it writes out the text of those aliases for a type that reads its own
-// text, such as one with an UnmarshalText method. The aliases can also
-// keep a schema validation running for seconds and using hundreds of MiB.
-// The checks of [go.jacobcolvin.com/niceyaml/edit.Doc.Apply] grow with the
-// square of the length of a chain of `<<` merge keys, in which each
-// mapping merges the one before it. The Transactions section of the
-// package documentation of [go.jacobcolvin.com/niceyaml/edit] gives the
-// cost of one Set on such a chain. Turn the limit off only for input the
-// program trusts, such as a file it ships:
+// decode running for minutes. A deadline does not stop the decoder
+// while it writes out the text of those aliases for a type that reads
+// its own text, such as one with an UnmarshalText method. The aliases
+// can also keep a schema validation running for seconds and using
+// hundreds of MiB. The cost of an edit can grow with the square of the
+// length of a chain of `<<` merge keys, as the package documentation of
+// [go.jacobcolvin.com/niceyaml/edit] describes. Turn the limit off only
+// for input the program trusts, such as a file it ships:
 //
 //	source, err := niceyaml.NewSourceFromFile(path, niceyaml.WithAliasLimit(false))
 //
 // The option also turns off the bounds that [WithDocumentByteLimit] and
 // [WithDepthLimit] put on the text the aliases of a document write out.
-// The option covers the documents of the Source alone. The limit of a
-// Source counts what its aliases read in the reference documents of
-// [WithReferences]. The option on a reference Source does not change that
-// count. The option also turns off the limits of a path read, which
-// [Node.Nodes], [Node.At], and [Each] apply, as
-// [go.jacobcolvin.com/niceyaml/paths.WithAliasLimit] describes. That
-// covers the limit on the reads of `<<` merge keys, which inline merges
-// can pass without an alias.
+// It turns off the limits of a path read too, which [Node.Nodes],
+// [Node.At], and [Each] apply. It covers the documents of the Source
+// alone, so the option on a reference Source of [WithReferences] does
+// not change anything for the Source that reads it.
 // [go.jacobcolvin.com/niceyaml/schema.Schema.ValidateValue] keeps its
-// limit whatever the option says. The Alias Limit section of the package
-// documentation describes each limit.
+// limit whatever the option says. The Alias Limit section of the
+// package documentation describes each limit.
 func WithAliasLimit(enabled bool) SourceOption {
 	return func(c *sourceConfig) {
 		c.skipAliasLimit = !enabled
@@ -717,28 +636,18 @@ func WithAliasLimit(enabled bool) SourceOption {
 // the error of that parse. A Source of refs whose own reference Sources
 // hold such a document fails those decodes the same way.
 //
-// The edit package does not edit a document that defines and aliases an
-// anchor name that refs define too. [go.jacobcolvin.com/niceyaml/edit.New]
-// refuses such a document with an error that matches
-// [go.jacobcolvin.com/niceyaml/edit.ErrUnsupported]. A reference anchor
-// that a server adds thus blocks the edits of each upload that defines and
-// aliases its name. A document that defines the name but does not alias it
-// remains editable.
+// The edit package refuses a document that defines and aliases an
+// anchor name that refs define too, as
+// [go.jacobcolvin.com/niceyaml/edit.ConstructReusedAnchor] describes. A
+// reference anchor that a server adds thus blocks the edits of each
+// upload that defines and aliases its name.
 //
-// Every Source that reads a reference Source shares its parse. A decode
-// reads the anchors of refs that its aliases reach, so its cost grows with
-// those anchors rather than with the size of refs. One call to
-// [Node.Decode] or [Node.Validate] can run several decodes. Those include
-// one for each validator that decodes and one for each
-// [go.jacobcolvin.com/niceyaml/matcher.Content] matcher of a schema
-// registry. Each of them reads the anchors it reaches.
-//
-// The alias limit of the Source counts what its aliases read in refs. A
-// document that repeats a large anchor of refs many times thus fails, as
-// it does with the anchor defined inside it. [WithAliasLimit] set to false
-// on the Source turns that count off, and the option on a Source of refs
-// does not. The Alias Limit section of the package documentation describes
-// the count.
+// A decode reads the anchors of refs that its aliases reach, so its
+// cost grows with those anchors rather than with the size of refs. The
+// alias limit of the Source counts what its aliases read in refs. A
+// document that repeats a large anchor of refs many times thus fails,
+// as it does with the anchor defined inside it. Only [WithAliasLimit]
+// on the Source itself turns that count off.
 //
 // The References section of the package documentation describes how an
 // alias finds its anchor and what a reference Source brings. It also
@@ -791,21 +700,15 @@ func WithReferences(refs ...*Source) SourceOption {
 // them to the Source only when every decode of the documents must see
 // them, as TypeDefaults describes.
 //
-// Each decode applies the rules first, and the rules of
-// [OverrideTypeRules] in the call apply over them. A call can thus replace
-// a function that the Source gives a type, or remove it with a nil
-// function. It can also turn the UnmarshalJSON methods off with
-// JSONUnmarshalers(false). Each such change holds for that call alone.
+// The rules of [OverrideTypeRules] in a call apply over the rules of
+// the Source. A call can thus replace a function that the Source gives
+// a type, or remove it with a nil function. It can also turn the
+// UnmarshalJSON methods off with JSONUnmarshalers(false).
 //
-// Each WithTypeRules adds to the ones before it, as the options of one
-// call do. A later function for a type thus replaces an earlier one of its
-// kind, and the last [JSONUnmarshalers] applies. WithTypeRules copies the
-// slice rules, so the option keeps its rules when the caller changes the
-// slice it passed.
-//
-// A Source from [NewSourceFromLayers] applies the rules of
-// [MergeTypeRules]. A merge without that option takes the rules of the
-// layer [MergeAs] names, or else of the lowest layer.
+// Each WithTypeRules adds to the ones before it, in the order that
+// [TypeRule] describes. A Source from [NewSourceFromLayers] takes its
+// rules from [MergeTypeRules], or else from the layer that it stands
+// for.
 func WithTypeRules(rules ...TypeRule) SourceOption {
 	rules = slices.Clone(rules)
 
@@ -831,24 +734,20 @@ func WithTypeRules(rules ...TypeRule) SourceOption {
 // builds an excerpt of its own checks [Source.ShowsExcerpts] first.
 //
 // The option covers the excerpts this module builds, but the text still
-// reaches a reader in other ways. [Annotate], [Source.View],
-// [Source.Lines], [Source.Tokens], and the methods of each [Node] hand the
-// text to the caller as they do for any Source. A message quotes the value
-// it rejects, as in `time: invalid duration "sk-live-abcdef"`. The path of
-// an error spells each key above it. The message for a missing anchor or
-// for a merge key that loops back to its own anchor names the alias. The
-// go-yaml error that [errors.As] finds behind a syntax error or a decode
-// error holds an excerpt that go-yaml builds. That excerpt prints when a
-// program prints the go-yaml error itself. A bind writes each go-yaml
-// error that it reaches through wrappers without that excerpt. Each
-// wrapper above the error takes the shorter text when its message copies
-// the full text of the go-yaml error unchanged. Wrappers that rewrite that
-// text, such as one that indents each line or one that quotes the text
-// with %q, keep the excerpt of go-yaml in their messages. The message of a
-// join keeps the excerpt. But the bind prints each branch of the join on
-// its own, as the Errors section of the package documentation describes.
-// The result of [Detach] keeps the lines of that excerpt, so its go-yaml
-// error prints the same excerpt.
+// reaches a reader in other ways:
+//
+//   - [Annotate], [Source.View], [Source.Lines], [Source.Tokens], and
+//     the methods of each [Node] hand the text to the caller as they do
+//     for any Source.
+//   - A message quotes the value it rejects, as in `time: invalid
+//     duration "sk-live-abcdef"`. The path of an error spells each key
+//     above it, and the message for a missing anchor names the alias.
+//   - The go-yaml error that [errors.As] finds behind a syntax error or
+//     a decode error holds an excerpt that go-yaml builds, also in the
+//     result of [Detach]. The excerpt prints when a program prints that
+//     go-yaml error itself, or a join that holds it. It also prints in
+//     the message of a wrapper that rewrites the text of the go-yaml
+//     error, such as one that indents or quotes it.
 //
 // The Source that [NewSourceFromLayers] builds has excerpts off when the
 // Source of any layer has them off, by this option or by [WithPositions].
@@ -874,36 +773,25 @@ func WithExcerpts(enabled bool) SourceOption {
 // An error bound in a Source with positions off keeps its Source, its
 // [Node], its path, and its message, and loses its position, as in
 // "environment: $.server.port: expected integer, got string". An error
-// that carries a position, a range, or a token but no path takes the path
-// of the value there, which [SourceError.Path] then reports. An error at a
-// place that no path names, such as a comment or a key that is a
-// collection, keeps only the name of the Source in front of its message.
-// [SourceError.Position], [SourceError.Range], [SourceError.Nearest], and
-// [SourceError.Excerpt] report false for it. [SourceError.DocumentSpan]
-// reports false for every error bound in such a Source, although
-// [SourceError.DocumentIndex] reports its document. The message of an
-// error without a position names its document without a line, as in
-// "environment: document 2: msg". [SourceError.Unresolved] returns nil,
-// because the location resolved. A child of the error that does not carry
-// a location binds at the same node, as it does in any Source.
+// that carries a position, a range, or a token but no path takes the
+// path of the value there. An error at a place that no path names, such
+// as a comment, keeps only the name of the Source in front of its
+// message. The methods of [SourceError] that report a place in the
+// text, such as [SourceError.Position], report false for each of these
+// errors.
 //
 // Positions off turn excerpts off too, as [WithExcerpts] set to false
-// does, so [Source.ShowsExcerpts] reports false. Renderers print neither
-// an excerpt nor a "no excerpt:" line for such an error. The option does
-// not change the text, the lines, or the Nodes of the Source. [Annotate]
-// does not mark an error that lacks a position, so it does not mark the
-// errors of such a Source.
+// does. The option does not change the text, the lines, or the Nodes of
+// the Source. [Annotate] does not mark an error that lacks a position,
+// so it does not mark the errors of such a Source.
 //
-// A Source of [NewSourceFromLayers] binds an error at a mapping that
-// several layers hold in the highest of them whose Source reports
-// positions. It binds an error for a key that the mapping lacks in the
-// same layer. A layer with positions off thus sets a key of a mapping and
-// leaves the error about a missing key in the file of the user. The Layers
-// section of the package documentation gives the rules. The Source that
-// NewSourceFromLayers builds reports positions when the Source of any of
-// its layers does. It has excerpts off when the Source of any layer, or of
-// a reference document a layer reads, has positions off, because its text
-// holds the values of that Source.
+// A Source of [NewSourceFromLayers] reports positions when the Source
+// of any of its layers does. An error at a mapping that several layers
+// hold binds in a layer that reports positions, so it names the file of
+// the user. The Layers section of the package documentation gives the
+// rules. The merged Source has excerpts off when the Source of any
+// layer, or of a reference document a layer reads, has positions off,
+// because its text holds the values of that Source.
 func WithPositions(enabled bool) SourceOption {
 	return func(c *sourceConfig) {
 		c.noPositions = !enabled
@@ -920,16 +808,12 @@ func WithPositions(enabled bool) SourceOption {
 // directory thus moves neither the name nor the file path. [WithName] and
 // [WithFilePath] replace them.
 //
-// The file path names the file that the read opened. A ".." element that
-// follows a symbolic link steps up from the directory that the link leads
-// to, as the OS steps. The file path then holds the target of the link,
-// all of its links resolved, in place of the path up to that link. So
-// "link/../config.yaml" takes the path of the config.yaml beside the
-// target of link. For a path without such a ".." element, the file path
-// does not resolve any link. It thus keeps a symlinked name or a symlinked
-// working directory. On Windows, which drops each ".." element as text,
-// the file path is the form that [path/filepath.Abs] builds. A program
-// that wants that form everywhere passes it to WithFilePath.
+// The file path names the file that the read opened. A ".." element
+// that follows a symbolic link steps up from the directory that the
+// link leads to, as the OS steps. So "link/../config.yaml" takes the
+// path of the config.yaml beside the target of link. For a path without
+// such an element, the file path keeps a symlinked name and a symlinked
+// working directory.
 //
 // NewSourceFromFile returns a nil Source and an error when it cannot read
 // the file. The error is a [*SourceError] that names the Source, as in
@@ -1030,10 +914,8 @@ func NewSourceFromBytes(data []byte, opts ...SourceOption) *Source {
 // not read a mark as part of its text. The Source keeps src as it is, and
 // [Source.Text] returns it with every mark.
 //
-// A Source of a text past the byte limit keeps the text, its tokens, and
-// its lines. The parser does not read the text, so the Source holds one
-// document, which fails with an error that matches [ErrLimit], as
-// [WithByteLimit] describes.
+// A text past the byte limit gives a Source of one document that fails
+// with an error that matches [ErrLimit], as [WithByteLimit] describes.
 func NewSourceFromString(src string, opts ...SourceOption) *Source {
 	return newStringSource(src, newSourceConfig(opts))
 }
@@ -1074,14 +956,11 @@ func newStringSource(src string, cfg sourceConfig) *Source {
 //
 //	one := source.WithText(doc.Text())
 //
-// The limits of the new Source are those of the Source, as
-// [Source.ByteLimit], [Source.DocumentByteLimit], and [Source.DepthLimit]
-// report them. The new Source is a Source of text as [NewSourceFromString]
-// builds one, whatever the Source is. A Source of layers thus gives a
-// Source of text, not a merge. A Source of [NewSourceFromDerived] gives
-// one that binds its errors in itself. It keeps the bounds that the limits
-// of its home document put on the aliases and the tag prefixes of the
-// text, as the Source does.
+// The new Source is a Source of text as [NewSourceFromString] builds
+// one, whatever the Source is. A Source of layers thus gives a Source
+// of text, not a merge. A Source of [NewSourceFromDerived] gives one
+// that binds its errors in itself. It keeps the bounds of its home
+// document that NewSourceFromDerived describes.
 //
 // A nil Source does not hold any settings, so WithText on it is
 // NewSourceFromString.
@@ -1585,11 +1464,8 @@ func (s *Source) Text() string {
 // [Source.UTF16Column] counts the same column in UTF-16 code units, for a
 // client of the Language Server Protocol.
 //
-// Offset reads the start of the line from an index and then walks the
-// runes of that line up to the column. A column counts runes and an offset
-// counts bytes, so a call takes time in proportion to the column. That
-// time matters only on a line of many thousands of runes, such as a
-// minified document.
+// A call takes time in proportion to the column. That time matters only
+// on a line of many thousands of runes, such as a minified document.
 //
 // Offset reports false for a position outside the text. A position is
 // outside the text when it has a negative line or column, a line past the
@@ -1622,15 +1498,13 @@ func (s *Source) lineStart(ln int) int {
 	return off
 }
 
-// PositionAt returns the position in the coordinates of [Source.Lines] of
-// the rune that holds the byte at off in [Source.Text], and true. It is
-// the inverse of [Source.Offset], and it counts as Offset counts. A column
-// counts runes. A line ending takes one column whether it is LF, CRLF, or
-// a bare CR, and so does a byte that is not valid UTF-8. Each byte of a
-// multi-byte rune thus has the position of that rune, and each byte of a
-// line ending has the column after the content of its line. A byte of a
-// byte order mark that [tokens.Tokenize] dropped has column 0 of its line,
-// because the mark lies before that column.
+// PositionAt returns the position in the coordinates of [Source.Lines]
+// of the rune that holds the byte at off in [Source.Text], and true. It
+// is the inverse of [Source.Offset], which describes how a column
+// counts. Each byte of a multi-byte rune has the position of that rune,
+// and each byte of a line ending has the column after the content of
+// its line. A byte of a byte order mark that [tokens.Tokenize] dropped
+// has column 0 of its line.
 //
 // The length of the text is a valid offset, as the End of a range at the
 // end of the text is. It has the column past the last rune, or column 0 of
@@ -1642,13 +1516,10 @@ func (s *Source) lineStart(ln int) int {
 //		path, _ := doc.PathAt(pos)
 //	}
 //
-// PositionAt finds the line by search and then walks the runes of that
-// line up to off, as [Source.Offset] walks them up to a column. A call
-// thus takes time in proportion to the column it returns.
+// A call takes time in proportion to the column it returns.
 //
-// PositionAt reports false for a negative off and for one past the length
-// of the text. It also reports false for a nil Source, which does not hold
-// any text.
+// PositionAt reports false for a negative off, for one past the length
+// of the text, and for a nil Source.
 func (s *Source) PositionAt(off int) (position.Position, bool) {
 	if s == nil {
 		return position.Position{}, false
@@ -1676,31 +1547,24 @@ func (s *Source) PositionAt(off int) (position.Position, bool) {
 //		publish(r.Start.Line, start, r.End.Line, end, p.Message())
 //	}
 //
-// UTF16Column counts the runes in front of pos as [Source.Offset] counts
-// them. A rune outside the Basic Multilingual Plane, such as an emoji,
-// takes two units, and every other rune takes one. A line ending takes one
-// unit whether it is LF, CRLF, or a bare CR, and so does a byte that is
-// not valid UTF-8. The two counts thus differ only on a line that holds a
-// rune outside that plane in front of pos.
+// UTF16Column counts the runes in front of pos as [Source.Offset]
+// counts them. A rune outside the Basic Multilingual Plane, such as an
+// emoji, takes two units, and every other rune, line ending, or invalid
+// byte takes one. The two counts thus differ only on a line that holds
+// a rune outside that plane in front of pos.
 //
-// A byte order mark that [tokens.Tokenize] dropped lies before column 0 of
-// its line, so it does not take a unit. An editor strips a mark at the
-// start of a file, so it agrees on that line. An editor that keeps a mark
-// later in the file, such as one in front of a document marker, counts one
-// unit more on that line than UTF16Column does.
+// A byte order mark that [tokens.Tokenize] dropped does not take a
+// unit. An editor that keeps a mark later in the file, such as one in
+// front of a document marker, counts one unit more on that line than
+// UTF16Column does.
 //
 // A column in UTF-8 bytes is Offset(pos) minus the offset of column 0 of
 // its line. A report in the Static Analysis Results Interchange Format
 // (SARIF) does not convert its columns. Its log sets columnKind to
 // "unicodeCodePoints", and SARIF then counts columns in runes.
 //
-// UTF16Column walks the runes of the line up to the column, as Offset
-// walks them, so a call takes time in proportion to the column.
-//
-// UTF16Column reports false where Offset does. Such a position has a
-// negative line or column, a line past the last, or a column past the end
-// of its line. A nil Source, which does not hold any text, reports false
-// too.
+// UTF16Column reports false where Offset does, and a call takes time in
+// proportion to the column.
 func (s *Source) UTF16Column(pos position.Position) (int, bool) {
 	if s == nil {
 		return 0, false
@@ -1722,22 +1586,12 @@ func (s *Source) UTF16Column(pos position.Position) (int, bool) {
 //		}
 //	}
 //
-// The second unit of a surrogate pair names the rune of that pair, as a
-// byte inside a rune does for [Source.PositionAt]. The unit after the
-// content of a line names its line ending. The unit after the line ending
-// names the column past it on the same line, and [Source.Offset] places
-// that column where the next line starts. A byte order mark that
-// [tokens.Tokenize] dropped lies before unit 0 of its line, as UTF16Column
-// describes.
+// The second unit of a surrogate pair names the rune of that pair. The
+// unit after the content of a line names its line ending.
 //
-// PositionAtUTF16 walks the runes of the line up to col, so a call takes
-// time in proportion to the column it returns.
-//
-// PositionAtUTF16 reports false for a negative ln or col, for a line past
-// the last, and for a col past the end of its line. Such a col lies more
-// than one unit after the content of a line with a line ending, or after
-// the content of the last line of a text without one. It also reports
-// false for a nil Source, which does not hold any text.
+// PositionAtUTF16 reports false for a negative ln or col, for a line
+// past the last, for a col past the end of its line, and for a nil
+// Source. A call takes time in proportion to the column it returns.
 func (s *Source) PositionAtUTF16(ln, col int) (position.Position, bool) {
 	if s == nil {
 		return position.Position{}, false
@@ -1791,14 +1645,11 @@ func (s *Source) DocumentAt(pos position.Position) (*Node, bool) {
 // Source builds them from its text with [tokens.Tokenize], so the Line and
 // Column of each token name the rune where its text starts.
 //
-// The go-yaml parser does not read these tokens as they are. It rejects
-// some valid documents in them, such as one with a tab on a blank line
-// ahead of the first key. Hand the parser the stream that
-// [tokens.ForParser] returns. The parser then builds the tree that go-yaml
-// builds from the text. Go-yaml rejects some documents that [Source.File]
-// accepts, such as one with a comment below a flow collection at its root.
-// For the tree that File builds, take the File of a second Source, as
-// Source.File describes.
+// The go-yaml parser rejects some valid documents in these tokens. Hand
+// it the stream that [tokens.ForParser] returns, and it builds the tree
+// that go-yaml builds from the text. Go-yaml still rejects some
+// documents that [Source.File] accepts. For the tree that File builds,
+// take the File of a second Source, as Source.File describes.
 //
 // A nil Source does not hold any tokens, so Tokens returns nil for it.
 func (s *Source) Tokens() token.Tokens {
@@ -1864,12 +1715,10 @@ func (s *Source) Documents() []*Node {
 //
 // A document that a directive follows, without a "..." marker that ends
 // the document first, parses together with the document after the
-// directive. A syntax error in either document fails both. Both return
-// that error, bound to the one of the two that holds its location. When
-// the location lies past both, as the "---" of a quoted scalar that does
-// not close does, the error binds to the later of the two. A loop that
-// collects the error of each document thus holds it twice.
-// [Source.ValidateDocuments] reports it once.
+// directive. A syntax error in either document fails both, and both
+// return that one error. A loop that collects the error of each
+// document thus holds it twice. [Source.ValidateDocuments] reports it
+// once.
 //
 // Every call returns the same Nodes in a new slice.
 func (s *Source) AllDocuments() []*Node {
@@ -2164,17 +2013,14 @@ func (s *Source) single() (*Node, error) {
 // section of the package documentation describes how the copies find their
 // lines.
 //
-// The String method of the tree prints it with go-yaml's printer. The
-// printer moves or drops some comments, and some ":" indicators of
-// explicit keys. It also changes the empty lines at the end of a block
-// scalar with the keep indicator "+". So the printed text can read as
-// another value, or fail to parse. To read the comments, call
-// [Node.YAMLComments], whose doc describes what its map leaves out. To
-// write the tree as YAML that reads back as the same value, encode it with
+// The String method of the tree prints it with go-yaml's printer, and
+// the printed text can read as another value or fail to parse. To read
+// the comments, call [Node.YAMLComments], whose doc describes what its
+// map leaves out. To write the tree as YAML that reads back as the same
+// value, encode it with
 // [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode]. Encode takes a
 // document of the tree, or a node of the tree that holds the anchor of
-// each of its aliases. It refuses a node whose printed text does not
-// parse.
+// each of its aliases.
 //
 // A file with a document that did not parse does not have a tree. For such
 // a file, File returns nil and an error that covers every document that

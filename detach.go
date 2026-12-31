@@ -47,55 +47,38 @@ import (
 // result of [BindValue] does not stand in a document, so a document can
 // place it.
 //
-// Detach keeps a copy of each line that the excerpts of its bindings show
-// with the context lines opts set. It keeps the lines of every problem,
-// however many one line holds. The excerpt of one binding marks problems
-// that the excerpt of the whole error only counts, so it shows those lines
-// too. For a source with excerpts off, as [WithExcerpts] sets them, Detach
-// does not keep any line for the excerpts of its bindings.
+// Detach keeps a copy of each line that the excerpts of its bindings
+// show with the context lines opts set. For a source with excerpts off,
+// as [WithExcerpts] sets them, it does not keep any line for the
+// excerpts of its bindings. The memory of the copy grows with the
+// number of problems and with the context lines around each, and not
+// with the length of the file.
 //
-// The copy of a binding holds those lines and no other line of the source.
-// Each go-yaml error that Detach rebuilds also keeps the lines of the
-// excerpt that go-yaml renders for it, a fixed number of lines around its
-// token. The memory that those lines take thus grows with the number of
-// problems and with the context lines around each. It does not grow with
-// the length of the file, with two exceptions. One line of a scalar that
-// spans several lines carries the value of the whole scalar, and the copy
-// of that line keeps that value. The token of a syntax error in a quoted
-// scalar without a closing quote holds the rest of the source, and the
-// copy of that token keeps it.
+// The copy keeps more of the text in two cases. The copy of one line of
+// a scalar that spans several lines carries the value of the whole
+// scalar. The copy of a syntax error in a quoted scalar without a
+// closing quote keeps the rest of the source.
 //
-// Detach keeps the context lines, the width, and the number of marks on
-// one line that opts set too, as [ExcerptOption] describes. A renderer
-// takes each of them from opts unless an option of its own sets it. So
-// [FormatError], [NewErrorReport], and [SourceError.Excerpt] without an
-// option render a detached error as err renders with opts, and so does the
-// %+v verb.
-//
-// The copy keeps each line whole and keeps the lines of every problem. So
-// the width and the marks on one line that a renderer sets hold as they do
-// for err. Context lines that the renderer sets hold up to the number that
-// opts set, because the copy does not keep any line past those.
-// [WithContextLines] in opts thus bounds the context lines of every
-// excerpt of the copy. A renderer that passes an option at its default
-// value can thus draw a detached error differently from a renderer that
-// does not pass any option.
+// The options in opts set what a renderer can show later, as
+// [ExcerptOption] describes. A renderer takes the context lines, the
+// width, and the number of marks on one line from opts unless an option
+// of its own sets them. Context lines that the renderer sets hold up to
+// the number that opts set, because the copy does not keep any line
+// past those. [FormatError], [NewErrorReport], and
+// [SourceError.Excerpt] without an option thus render a detached error
+// as err renders with opts, and so does the %+v verb.
 //
 // Detach ignores [WithProblemLimit] and keeps every problem, so a renderer
 // applies its own limit to a detached error. The lines of a detached
 // binding are not part of any view of a source, so [Annotate] does not
 // mark anything for it.
 //
-// The bindings of one source share the copy that one call of Detach keeps,
-// so they render together as they did in err. A program might join the
-// results of separate calls, or a result and a live binding. Each copy of
-// a source then renders as a source of its own, with an excerpt of its
-// own. A program thus calls Detach one time on the error that it keeps,
-// after [Warnings.Report] adds the warnings of a collector to it. The
-// collector keeps the Source of each warning it holds alive until the
-// program drops the collector. A detached binding in the error of a
-// [Locate] result with a location reads as a live binding when its Source
-// binds the result.
+// A program calls Detach one time on the error that it keeps, after
+// [Warnings.Report] adds the warnings of a collector to it. The
+// bindings of one source then render together as they did in err. The
+// results of separate calls render as sources of their own, each with
+// an excerpt of its own. The collector keeps the Source of each warning
+// it holds alive until the program drops the collector.
 //
 // Detach rebuilds the errors that this package builds around bindings, the
 // joins of [errors.Join], and the wrappers of [fmt.Errorf], each with the
@@ -108,42 +91,28 @@ import (
 //		return &FileError{Path: e.Path, Err: detach(e.Err)}
 //	}
 //
-// Detach calls the method with a function that detaches an error as part
-// of the same call. The bindings below the error thus share the copies of
-// their sources with the rest of err. The method passes each error that it
-// wraps to that function, and returns a copy of itself around the results.
-// A method that calls Detach itself starts a separate call, and its
-// bindings render as sources of their own. Detach keeps the error as it is
-// when the function did not change any error that the method passed to it.
+// Detach calls the method with a function that detaches an error as
+// part of the same call. The method passes each error that it wraps to
+// that function, and returns a copy of itself around the results. A
+// method that calls Detach itself starts a separate call, and its
+// bindings render as sources of their own. Detach keeps the error as it
+// is when the function did not change any error that the method passed
+// to it.
 //
 // Any other error that wraps a binding keeps the Source of that binding.
 // Detach keeps such an error as it is, so [errors.Is] and [errors.As] find
 // it in the result as they find it in err.
 //
-// A go-yaml error holds a token of the parse, as the one behind
-// [ErrSyntax] does. That token links to every other token of the parse.
-// The message of the error holds an excerpt that go-yaml renders from
-// those links. Detach replaces each go-yaml error that it reaches with a
-// copy that holds copies of the tokens of that excerpt and no other token.
-// [errors.As] finds the copy with the type, the message, the line, and the
-// column of the original. Each error that takes its message from the
-// go-yaml error keeps its message too. The copy is a new error, so
-// [errors.Is] does not report it as the original.
-//
-// Detach rebuilds these go-yaml errors: [*yaml.SyntaxError],
-// [*yaml.TypeError], [*yaml.OverflowError], [*yaml.DuplicateKeyError],
-// [*yaml.UnknownFieldError], and [*yaml.UnexpectedNodeTypeError]. Detach
-// does not copy a go-yaml error of another type, or one below a wrapper
-// that it cannot rebuild. The copy keeps the lines of its excerpt even for
-// a source with excerpts off. For a syntax error in a quoted scalar
-// without a closing quote, that excerpt shows the rest of the source.
+// Detach replaces each go-yaml error that it reaches, such as the one
+// behind [ErrSyntax], with a copy that does not link to the rest of the
+// parse. [errors.As] finds the copy with the type, the message, the
+// line, and the column of the original, but [errors.Is] does not report
+// it as the original. The copy keeps the lines of the excerpt that
+// go-yaml renders for it, even for a source with excerpts off.
 //
 // Detach returns err itself when it changes nothing in err, as for a
-// result of Detach or for an error that holds only detached bindings.
-// Detach changes an error that holds a binding that is not yet detached.
-// It also changes an error with a go-yaml error that Detach reaches, when
-// the token of that go-yaml error links past its excerpt. It returns nil
-// for a nil err, and for a nil [*Error] or [*SourceError] pointer.
+// result of Detach. It returns nil for a nil err, and for a nil
+// [*Error] or [*SourceError] pointer.
 func Detach(err error, opts ...ExcerptOption) error {
 	if isNothing(err) {
 		return nil

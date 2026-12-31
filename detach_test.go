@@ -512,6 +512,30 @@ func TestDetach_Detached(t *testing.T) {
 		assert.Same(t, joined, niceyaml.Detach(joined))
 	})
 
+	t.Run("results of separate calls render as separate sources", func(t *testing.T) {
+		t.Parallel()
+
+		badA, badB := doc.Bind(yamltest.ErrorAt("bad a", "a")), doc.Bind(yamltest.ErrorAt("bad b", "b"))
+
+		once := niceyaml.Detach(errors.Join(badA, badB))
+		assert.Equal(t, 1, strings.Count(niceyaml.FormatError(once), "a: 1"))
+
+		apart := errors.Join(niceyaml.Detach(badA), niceyaml.Detach(badB))
+		assert.Equal(t, 2, strings.Count(niceyaml.FormatError(apart), "a: 1"))
+	})
+
+	t.Run("detached binding in a Locate result reads as a live one", func(t *testing.T) {
+		t.Parallel()
+
+		locate := func(err error) string {
+			return niceyaml.FormatError(doc.Bind(niceyaml.Locate(err, niceyaml.AtPath(paths.Doc().Child("b")))))
+		}
+
+		live := doc.Bind(yamltest.ErrorAt("bad a", "a"))
+
+		assert.Equal(t, locate(live), locate(niceyaml.Detach(live)))
+	})
+
 	t.Run("binding above a detached one detaches", func(t *testing.T) {
 		t.Parallel()
 
@@ -1410,6 +1434,39 @@ func TestDetach_YAMLErrorExcerpt(t *testing.T) {
 				assert.Same(t, detached, niceyaml.Detach(detached))
 			})
 		}
+	}
+}
+
+// TestDetach_YAMLErrorUnclosedQuote shows the text that the copy of a
+// syntax error keeps. The token of a scalar without a closing quote holds
+// the rest of the source.
+func TestDetach_YAMLErrorUnclosedQuote(t *testing.T) {
+	t.Parallel()
+
+	rest := strings.Repeat("k: v\n", 50) + "token: hunter2\n"
+
+	tcs := map[string]struct {
+		input string
+		want  bool
+	}{
+		"unclosed quote":         {input: "a: \"x\n" + rest, want: true},
+		"unclosed flow sequence": {input: "a: [1\n" + rest},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := niceyaml.NewSourceFromString(tc.input, niceyaml.WithExcerpts(false)).File()
+
+			detached := niceyaml.Detach(err)
+			assert.NotContains(t, niceyaml.FormatError(detached), "hunter2")
+
+			var syntaxErr *yaml.SyntaxError
+
+			require.ErrorAs(t, detached, &syntaxErr)
+			assert.Equal(t, tc.want, strings.Contains(syntaxErr.Error(), "hunter2"))
+		})
 	}
 }
 

@@ -241,6 +241,60 @@ func TestSource_ZeroValue(t *testing.T) {
 		assert.False(t, ok)
 	})
 
+	t.Run("methods that need a document panic on a nil Source", func(t *testing.T) {
+		t.Parallel()
+
+		var s *niceyaml.Source
+
+		tcs := map[string]func(ctx context.Context) error{
+			"Documents": func(context.Context) error {
+				s.Documents()
+
+				return nil
+			},
+			"AllDocuments": func(context.Context) error {
+				s.AllDocuments()
+
+				return nil
+			},
+			"Document": func(context.Context) error {
+				_, err := s.Document()
+
+				return err //nolint:wrapcheck // The call panics.
+			},
+			"File": func(context.Context) error {
+				_, err := s.File()
+
+				return err //nolint:wrapcheck // The call panics.
+			},
+			"DecodeInto": func(ctx context.Context) error {
+				var v any
+
+				return s.DecodeInto(ctx, &v)
+			},
+			"Decode": func(ctx context.Context) error {
+				_, err := s.Decode[any](ctx)
+
+				return err //nolint:wrapcheck // The call panics.
+			},
+			"SelfValidate": func(ctx context.Context) error {
+				return s.SelfValidate(ctx, &struct{}{})
+			},
+			"ValidateDocuments": func(ctx context.Context) error {
+				return s.ValidateDocuments(ctx, niceyaml.NoValidator())
+			},
+			"Bind": func(context.Context) error {
+				return s.Bind(niceyaml.NewError("bad"))
+			},
+		}
+
+		for name, call := range tcs {
+			assert.Panics(t, func() { assert.NoError(t, call(t.Context())) }, name)
+		}
+
+		require.NoError(t, s.Bind(nil))
+	})
+
 	t.Run("zero value counts in an empty text", func(t *testing.T) {
 		t.Parallel()
 
@@ -7877,6 +7931,32 @@ func TestSource_AllDocuments(t *testing.T) {
 		}
 	})
 
+	t.Run("a syntax error past two joined documents binds in the later one", func(t *testing.T) {
+		t.Parallel()
+
+		// The error lies at the "---" that ends the quoted scalar, which
+		// opens a document of its own.
+		source := niceyaml.NewSourceFromString(stringtest.LinesLF(
+			"a: 1",
+			"%YAML 1.2",
+			"---",
+			`b: "x`,
+			"---",
+			"c: 1",
+		))
+
+		docs := yamltest.AllDocuments(t, source, 3)
+
+		err := docs[0].Err()
+		require.ErrorIs(t, err, niceyaml.ErrSyntax)
+		assert.Same(t, err, docs[1].Err())
+		require.NoError(t, docs[2].Err())
+
+		bound := yamltest.RequireSourceError(t, err)
+		assert.Equal(t, docs[2].Span().Start, yamltest.RangeOf(t, bound).Start.Line)
+		assert.Same(t, docs[1], yamltest.BoundDocument(t, bound))
+	})
+
 	t.Run("File and AllDocuments from two goroutines return the bound error", func(t *testing.T) {
 		t.Parallel()
 
@@ -10708,6 +10788,16 @@ func TestSource_Bind(t *testing.T) {
 	})
 }
 
+// rewordError wraps an error under a text of its own.
+type rewordError struct {
+	err  error
+	text string
+}
+
+func (e *rewordError) Error() string { return e.text }
+
+func (e *rewordError) Unwrap() error { return e.err }
+
 func TestSource_Bind_GoYAMLError(t *testing.T) {
 	t.Parallel()
 
@@ -10741,6 +10831,42 @@ func TestSource_Bind_GoYAMLError(t *testing.T) {
 			"f.yaml:3:4: $.b: cannot unmarshal string into Go struct field .B of type int",
 		))
 		assert.NotContains(t, niceyaml.FormatError(err), "b: x")
+	})
+
+	// Excerpts are off, but a message keeps the excerpt of go-yaml where a
+	// wrapper rewrites the text of the go-yaml error.
+	t.Run("a wrapper that rewrites the text keeps the excerpt of go-yaml", func(t *testing.T) {
+		t.Parallel()
+
+		raw := yaml.NodeToValue(docs[1].AST(), &struct {
+			B int `yaml:"b"`
+		}{})
+
+		tcs := map[string]struct {
+			err  error
+			want bool
+		}{
+			"unchanged text": {err: fmt.Errorf("load: %w", raw)},
+			"indented text": {
+				err: &rewordError{
+					text: "load:\n  " + strings.ReplaceAll(raw.Error(), "\n", "\n  "),
+					err:  raw,
+				},
+				want: true,
+			},
+			"quoted text": {
+				err:  &rewordError{text: fmt.Sprintf("load: %q", raw.Error()), err: raw},
+				want: true,
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				assert.Equal(t, tc.want, strings.Contains(src.Bind(tc.err).Error(), "b: x"))
+			})
+		}
 	})
 
 	// The Source builds the tokens of Source.Tokens and Node.Tokens apart

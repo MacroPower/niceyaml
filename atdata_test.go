@@ -2578,6 +2578,15 @@ func TestAtData_Decode(t *testing.T) {
 			"f.yaml:1:1: $.l[0].nope: value",
 			"f.yaml:1:1: $.l[0].nope~: key",
 		))
+
+		// The names of a check of the list itself keep their form too, also
+		// where they lead to an element.
+		list := niceyaml.WithValueCheck(func(_ context.Context, _ *dataSealedPorts) error {
+			return niceyaml.NewError("element", niceyaml.AtData("0"))
+		})
+
+		_, err = doc.Decode[holder](t.Context(), list)
+		require.EqualError(t, err, "f.yaml:1:1: $.l.0: element")
 	})
 
 	t.Run("one check names a value and its key", func(t *testing.T) {

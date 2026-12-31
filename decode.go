@@ -296,17 +296,13 @@ func WithSelfValidationOf[T any](enabled bool) DecodeOption {
 // returns the error of such a failure inside [Unchecked], as the lookup in
 // the example does.
 //
-// Only the context of the call stops the walk. An fn that holds a deadline
-// of its own can return an error that matches [context.DeadlineExceeded]
-// when the context of the call is still live. The walk reports that error
-// at the value and checks the values that remain. The Cancellation section
-// of the package documentation describes both cases.
-//
-// The walk does not presume the document at fault for a result of fn that
-// matches [context.Canceled] or [context.DeadlineExceeded]. A join with
-// one such branch matches as a whole, so the walk does not presume a fault
-// for any problem of that join. An fn that returns other problems beside a
-// timeout should declare each of them with [NewError] or [Invalid].
+// Only the context of the call stops the walk. When fn returns the
+// error of a deadline of its own, the walk reports that error at the
+// value and checks the values that remain. The walk does not presume
+// the document at fault for any problem of a result that holds such an
+// error. An fn that returns other problems beside a timeout should thus
+// declare each of them with [NewError] or [Invalid]. The Cancellation
+// section of the package documentation describes the rule.
 //
 // A struct field the document leaves out reaches fn as its zero value. A
 // map key, a map value, and a value inside an interface reach fn as a
@@ -374,44 +370,24 @@ func WithValueCheck[T any](fn func(ctx context.Context, v *T) error) DecodeOptio
 //
 // The functions of WithNodeCheck and WithValueCheck share one list. The
 // walk runs every function for the type of a value in the order given,
-// whichever option added it. Everything else that WithValueCheck describes
-// holds for fn too. For example, T matches by its exact type, and the walk
-// places the errors and the warnings of fn under the path of the value.
-// The rules that the package documentation gives for the order, the type
-// match, the errors, and the warnings of the functions of WithValueCheck
-// cover the functions of WithNodeCheck too.
+// whichever option added it. Everything else that WithValueCheck
+// describes holds for fn too.
 //
 // The Node n is the one that [Node.At] gives for the path of the value
-// below the Node that the walk validates. A map key gets the Node at the
-// path of its entry with a `~` after it. A value that a field tagged
-// `yaml:",inline,alias"` read from an anchor gets the Node of the value in
-// the anchor. On a merged Source, n reads the merged document, so fn calls
-// [Node.Origin] to learn the layer that set the value.
+// below the Node that the walk validates. On a merged Source, n reads
+// the merged document, so fn calls [Node.Origin] to learn the layer
+// that set the value. Origin returns an error that wraps
+// [go.jacobcolvin.com/niceyaml/paths.ErrAlias] for a value that a
+// reference document of [WithReferences] sets. A function that returns
+// that error fails the decode of a valid document. A function that does
+// not need a layer for such a value returns nil for it, as the example
+// does.
 //
-// A layer can read a value through an alias to a reference document of
-// [WithReferences], or bring one in with a `<<` merge key from such a
-// document. The merged document holds that value, so fn gets a Node for
-// it. The value does not come from the file of any layer, so Origin
-// returns an error that wraps [go.jacobcolvin.com/niceyaml/paths.ErrAlias]
-// for it. A function that returns that error fails the decode of a valid
-// document. A function that does not need a layer for such a value returns
-// nil for it, as the example does.
-//
-// The walk passes a nil n when the document does not hold the value at its
-// path, so fn must handle a nil n. The walk passes a nil n in these cases:
-//
-//   - The walk runs under [SelfValidateValue], which does not have a
-//     document.
-//   - The value is a struct field that the document leaves out, such as
-//     one that a function of [TypeDefaults] fills.
-//   - The value lies below a value that decodes itself, through its own
-//     unmarshaler method or a [CustomUnmarshaler] function. The value that
-//     decodes itself gets its Node.
-//   - The value lies below a map entry whose path names the entries of
-//     several keys, as [ErrAmbiguousPath] describes.
-//   - Node.At fails for the path of the value, such as a path below an
-//     alias to a reference document in a Source that is not merged. It
-//     fails for every path of a document that did not parse.
+// The walk passes a nil n when it cannot find the value in the
+// document, so fn must handle a nil n. The common cases are a struct
+// field that the document leaves out, a value below one that decodes
+// itself, and a walk under [SelfValidateValue], which does not have a
+// document.
 //
 // The walk returns a panic in fn as an error that holds a [PanicError],
 // bound at the value. WithNodeCheck panics for a pointer or interface T,
@@ -542,17 +518,8 @@ func (m *UnknownFieldsMode) UnmarshalText(text []byte) error {
 // section of the package documentation describes, and [errors.As] finds
 // the [yaml.UnknownFieldError] of each.
 //
-// A key inside an anchor that several aliases or `<<` merge keys read is
-// an unknown field once for each use. Each error or warning for that key
-// has the path of its use, at the position of the key in the anchor. Under
-// both modes, a key that three aliases read thus gives three errors or
-// warnings.
-//
-// A field tagged `yaml:",inline,alias"` reads the anchor that a `<<` merge
-// key names, so the type of the field decides which keys of that anchor are
-// unknown fields. The field does not read the keys of the mapping that
-// holds the merge key. Such a key is an unknown field when no field beside
-// the inline field declares it.
+// A key inside an anchor that several aliases or `<<` merge keys read
+// is an unknown field once for each use, with the path of that use.
 //
 // Under [UnknownFieldsWarn], the decoder fills the value as it does under
 // UnknownFieldsIgnore. The decode then hands the same fields to the
@@ -572,85 +539,38 @@ func (m *UnknownFieldsMode) UnmarshalText(text []byte) error {
 // [Validator], gets a context that carries a collector, so a decode inside
 // it passes the check.
 //
-// Under UnknownFieldsReject, the decoder rejects each unknown field. Under
-// UnknownFieldsWarn, the decoder finds the same fields as it decodes and
-// hands them to the collector in place of failing, even when the rest of
-// the document fails. The decode thus calls each unmarshaler the same
-// number of times in both modes. A callback of an unmarshaler does not
-// fail for an unknown field under UnknownFieldsWarn, and the decoder warns
-// of each such field. When a call of the callback fails for another reason,
-// the decoder warns of the fields of that call only when the unmarshaler
-// returns one of two errors. One is the error of that call, unchanged. The
-// other is the go-yaml error of the one problem in it, as [errors.As] finds
-// it. An unmarshaler that drops the error might read the value another way.
-//
 // UnknownFieldsWarn and UnknownFieldsReject differ beyond the severity of
 // the fields. Under UnknownFieldsReject, a decode with an unknown field
 // fails, so the Validate and ValidateContext methods of the value do not
 // run. Under UnknownFieldsWarn, they run when the decoder accepts the rest
 // of the document.
 //
-// The decoder checks the fields of a value that decodes itself only where
-// the unmarshaler of that value decodes them through the callback of the
-// decoder. One such unmarshaler is an UnmarshalYAML method or a function of
-// [CustomUnmarshaler] that decodes into a second type with the same fields.
-// An unmarshaler can call the callback several times, and each call checks
-// the fields of its own target. So an unmarshaler that first decodes into a
-// struct with only one of the keys gives an unknown field for each other
-// key. An unmarshaler that reads one key ahead of the full decode decodes
-// into a map[string]any instead, because a map does not have unknown
-// fields.
+// A type that decodes itself decides for its own fields. The decoder
+// checks them only where an UnmarshalYAML method, or a function of
+// [CustomUnmarshaler], decodes into a struct through the callback of
+// the decoder. Each call of the callback checks the fields of its own
+// target. So an unmarshaler that reads one key ahead of the full decode
+// reads it into a map[string]any, because a map does not have unknown
+// fields. When the type of an inline field decodes itself, the structs
+// that its unmarshaler decodes into decide which keys the field reads.
 //
-// A key of a reference document binds at the alias or the `<<` merge key
-// that led the decoder to the key, as the References section of the
-// package documentation describes. The decoder reads the last entry of a
-// key that a mapping writes itself, and that entry wins over every key
-// that a merge key brings in. Of the keys that merge keys bring in, the
-// one of the earliest merge key and of its earliest source wins. So
-// neither mode reports an entry that another entry of its key replaces,
-// such as one that a merge key brings in beside an entry of the mapping.
+// A field reads only a key that reads as a string. A key of another
+// kind, such as an integer, a boolean, or a null, is thus an unknown
+// field, even where a field has the text of the key as its name.
 //
-// A decode that a [Validator] fails does not reach the decoder, so it does
-// not report any unknown field. Neither UnknownFieldsWarn nor
+// A decode that a [Validator] fails does not reach the decoder, so it
+// does not report any unknown field. Neither UnknownFieldsWarn nor
 // UnknownFieldsReject reports these keys:
 //
 //   - A key under a prefix that [WithAllowedFieldPrefixes] allows.
 //   - A key at a path that [WithAllowedFields] admits.
 //   - A key below a field of an interface type.
+//   - A key that a map with an inline tag takes, because that map takes
+//     every key of the mapping.
+//   - A key whose entry another entry of the key replaces, such as an
+//     entry that a `<<` merge key brings in beside an entry of the
+//     mapping.
 //   - A key in a mapping whose `<<` merge key the decoder refuses.
-//
-// A field reads only a key that reads as a string. A key of another kind,
-// such as an integer, a boolean, or a null, is thus an unknown field, even
-// where a field has the text of the key as its name. The other keys of the
-// mapping set their fields as they do without such a key. An entry of the
-// mapping does not replace a merged entry with an equal key when the keys
-// are collections, binary data, NaNs, or `!!timestamp` values with a zone
-// offset. Both modes then report both entries.
-//
-// A map that a struct holds inline takes every key of the mapping,
-// including the keys that other fields of the struct read. The struct thus
-// does not have an unknown field. A struct that decodes itself still
-// decides for its own fields, because its UnmarshalYAML method might not
-// read the map. The decoder checks the fields of each member of an inline
-// map, as it checks those of any other value.
-//
-// A struct that decodes itself decides for its own fields. When an
-// UnmarshalYAML method or a function of [CustomUnmarshaler] decodes into a
-// second type with the same fields, the decoder checks those fields. When a
-// method parses the text itself, the decoder does not check them.
-//
-// A field tagged `yaml:",inline"` whose type decodes itself reads the
-// mapping of the struct that holds it. So the unmarshaler, or the function
-// of a [CustomUnmarshaler], decides which keys of that mapping the field
-// reads. When it decodes into a struct through the callback, a key that
-// neither that struct nor another field declares is an unknown field, even
-// when the unmarshaler also decodes into a map. The callback does not fail
-// for such a key, because the decoder checks the keys after the
-// unmarshaler returns. When the unmarshaler decodes into more than one
-// struct, the field reads each key that one of those structs declares.
-// When it does not decode into a struct, such as when it decodes only into
-// a map or parses the text itself, the field reads every key. The mapping
-// then does not have an unknown field.
 //
 // A decode does not call a function from [yaml.RegisterCustomUnmarshaler].
 // So it checks the fields of a type that such a function decodes, as it
@@ -705,39 +625,13 @@ func WithAllowedFieldPrefixes(prefixes ...string) DecodeOption {
 // selects an entry below the node that the decode reads.
 // [WithAllowedFieldPrefixes] instead admits a name at any depth.
 //
-// The decode admits each key where the document writes it. A path that
-// reaches its entry through an alias or a `<<` merge key finds the key in
-// the anchored mapping. The decode admits that key at the anchor and at
-// every alias and merge key that reads the anchor. With `$.nested.type`
-// admitted, the decode thus also accepts the key at `$.base.type` here:
-//
-//	base: &b
-//	  type: x
-//	nested: *b
-//
-// A path whose mapping writes the key itself finds that key, so a `<<`
-// merge key in that mapping does not admit the key of its anchor. The
-// decode does not admit a key of a reference document from
-// [WithReferences], even one that an alias of the document reads.
-//
-// The decode reads each admitted key where the document writes it. A field
-// of a struct, a map, or an interface that takes the key gets its value,
-// and each other read of the key accepts it. In the document shown, a type
-// of base with a type field thus gets the value of the key, and a type of
-// nested without one accepts the key.
-//
-// A struct can hold inline a field of a type other than a struct, such as
-// a map, directly or through inline structs. That field takes every key of
-// the mapping, so it holds an admitted key under every
-// [UnknownFieldsMode]. An inline field that reads an anchor, as a
-// `yaml:",inline,alias"` tag sets, does not take the keys of the mapping.
-//
-// A value that decodes itself, such as one with an UnmarshalYAML method,
-// sees each admitted key below it. The callback of such a method admits the
-// key too, and so does the decode function that a [CustomUnmarshaler]
-// function gets. A value of a node type of the go-yaml ast package gets the
-// node of the document with the key in it. A [Validator] of the decode sees
-// each key too.
+// The decode admits each key where the document writes it, and a field
+// that declares the key still reads it. A path that reaches its entry
+// through an alias or a `<<` merge key finds the key in the anchored
+// mapping. The decode then admits that key at the anchor and at every
+// alias and merge key that reads the anchor. It does not admit a key of
+// a reference document from [WithReferences], even one that an alias of
+// the document reads.
 //
 // Each WithAllowedFields adds to the keys given before it. The option does
 // not change a decode under [UnknownFieldsIgnore].
@@ -822,25 +716,20 @@ func typeRulesConfig(rules []TypeRule) decodeConfig {
 //		return nil
 //	})
 //
-// The decoder calls fn at a null under an anchor or a tag, and for a null
-// key of type T in a map. A tag without a value, such as "!t", is such a
-// null. An alias of an anchored null gets the value that fn sets too,
-// whichever other places read the anchor. A tag that refuses a null, such
-// as "!!int", fails the decode before fn runs. The decoder does not call fn
-// at any other null, such as an alias inside its own anchor. A *T is nil
-// there, and the Decoding section of the package documentation describes
-// the value of a T. These rules hold at the root of a decode and at each
-// place below it. The decoder calls an unmarshaler method of a type, such
-// as UnmarshalYAML, at the same nulls.
+// The decoder does not call fn at a plain null. A *T is nil there, and
+// the Decoding section of the package documentation describes the value
+// of a T. The decoder does call fn at a null under an anchor or a tag,
+// such as "!t" without a value, and for a null key of type T in a map.
+// It calls an unmarshaler method of a type, such as UnmarshalYAML, at
+// the same nulls.
 //
-// The function gets the context of the decode and a decode function. The
-// decode function is the callback that an UnmarshalYAML method gets, so it
-// reads the value as such a method does. It decodes the value with the type
-// rules of the [Source], defaults included, and the options of the decode.
-// It does not run a [Validator]. It reads an alias as the content of its
-// anchor, and the rules for a null hold at each place below the value too.
-// For a field tagged `yaml:",inline"`, the value is the whole mapping of
-// the struct that holds the field, as [WithUnknownFields] describes.
+// The function gets the context of the decode and a decode function.
+// The decode function is the callback that an UnmarshalYAML method
+// gets, so it reads the value as such a method does. It decodes the
+// value with the type rules of the [Source], defaults included, and the
+// options of the decode. It does not run a [Validator]. For a field
+// tagged `yaml:",inline"`, the value is the whole mapping of the struct
+// that holds the field.
 //
 // A decode into a pointer to T calls fn again, so the decode function
 // returns an error for such a target. A function that decodes T by its
@@ -984,17 +873,15 @@ func OverrideTypeRules(rules ...TypeRule) DecodeOption {
 	}
 }
 
-// WithYAMLOrderedMaps is a [DecodeOption] that sets whether a mapping that
-// decodes into an any value becomes a [yaml.MapSlice]. A MapSlice holds
-// the entries in the order of the document. A key that a `<<` merge key
-// brings in appears once, at the first place that sets it, with the value
-// that wins under YAML's merge spec. An entry of the mapping after the
-// merge key takes that place. A merged mapping that repeats a key, as
-// [WithAllowDuplicateKeys] allows, gives an item for each of its entries.
-// An entry of a mapping that wins over that source takes the place of the
-// first such item and drops the others. The default is false, and such a
-// mapping then becomes a map[string]any. The option carries the YAML
-// prefix because the decoded value holds a go-yaml type.
+// WithYAMLOrderedMaps is a [DecodeOption] that sets whether a mapping
+// that decodes into an any value becomes a [yaml.MapSlice]. A MapSlice
+// holds the entries in the order of the document. A key that a `<<`
+// merge key brings in appears once, with the value that wins under
+// YAML's merge spec. A key that one mapping repeats, as
+// [WithAllowDuplicateKeys] allows, gives an item for each of its
+// entries. The default is false, and such a mapping then becomes a
+// map[string]any. The option carries the YAML prefix because the
+// decoded value holds a go-yaml type.
 //
 //	data, err := doc.Decode[any](ctx, niceyaml.WithYAMLOrderedMaps(true))
 //
@@ -1064,38 +951,27 @@ func DecodeOptions(opts ...DecodeOption) DecodeOption {
 // [UnknownFieldsWarn] whose ctx does not carry a [Warnings] collector also
 // fails before anything runs, with an error that wraps [ErrNoWarnings].
 //
-// When the value that the decode reads holds an alias, the decode counts
-// what a decode of the whole document reads, with each alias reading its
-// content in full. A Node can lie at a local alias that does not have a tag
-// and that stands outside the content of its anchor. For such a Node, that
-// value is the content of the anchor. When aliases make up too much of that
-// count, DecodeInto returns an error that matches [ErrExcessiveAliasing],
-// bound at the alias of the document that repeats the most.
+// When aliases make the decode read far more than the document holds,
+// DecodeInto returns an error that matches [ErrExcessiveAliasing]. The
+// count covers the whole document, and each alias reads its content in
+// full. The error binds at the alias of the document that repeats the
+// most. A decode into a v that reads text also bounds the text that the
+// decoder writes out for the aliases and the tag prefixes of the
+// document. The error of those bounds matches [ErrLimit]. The Alias
+// Limit and Limits sections of the package documentation describe each
+// bound.
 //
-// The go-yaml decoder counts the text that it writes for aliases where a
-// value of v reads text. The document byte limit and the depth limit of the
-// [Source] set bounds on that text. When the text passes one of them,
-// DecodeInto returns an error that matches ErrExcessiveAliasing and
-// [ErrLimit]. The error binds at the outermost alias that the decoder was
-// writing. Where a value of v can read text, DecodeInto also returns an
-// error that matches ErrLimit when the document passes its byte limit with
-// each tag prefix written out. The Limits section of the package
-// documentation describes both bounds.
+// A step that fails before the go-yaml decoder runs leaves v as it is.
+// A decode that fails later can leave v partly filled. A field the
+// document leaves out keeps its value. The Decoding section describes
+// how a mapping, a null, and an alias fill v. The Defaults section
+// describes the value that each value the decode creates starts from.
 //
-// A step that fails before the go-yaml decoder runs leaves v as it is. A
-// decode that fails at the bounds on the text of aliases can leave v
-// partly filled. A field the document leaves out keeps its value. The
-// Decoding section describes how a mapping, a null, and an alias fill v.
-// The Defaults section describes the value that each value the decode
-// creates starts from.
-//
-// A decode into a v that [Source.Defaults] or [Source.DefaultsInto] filled
-// under the same options returns what [Node.Decode] returns. A caller whose
-// type is a runtime value, such as a [reflect.Type], fills v with
-// Source.DefaultsInto. A v that points to a nil pointer starts from the
-// defaults too. An empty document leaves that pointer nil. So does a null
-// document, unless an unmarshaler of the type reads the null or the pointer
-// gets the node of the null. The Decoding section describes both cases.
+// A decode into a v that [Source.Defaults] or [Source.DefaultsInto]
+// filled under the same options returns what [Node.Decode] returns. A
+// caller whose type is a runtime value, such as a [reflect.Type], fills
+// v with Source.DefaultsInto. A v that points to a nil pointer starts
+// from the defaults too. An empty document leaves that pointer nil.
 //
 // Every error comes back bound to the source as a [SourceError]. An error
 // of the decoder matches [ErrDecode] and carries the `$` path of the value
@@ -4398,30 +4274,20 @@ func (n *Node) Decode[T any](ctx context.Context, opts ...DecodeOption) (T, erro
 //
 //	out, err := encoder.Marshal(ctx, items)
 //
-// The encode writes the content of each alias and the entries of each `<<`
-// merge key in their place. It writes each key of a mapping once, with the
-// value that a decode into a map reads for the key, at the place of the
-// first entry that holds the key. A mapping can set a key that its `<<`
-// merge key also holds, as in "{<<: *base, x: 9}". A mapping of a [Source]
-// under [WithAllowDuplicateKeys] can repeat a key. Each such key encodes
-// once.
+// The encode writes the content of each alias and the entries of each
+// `<<` merge key in their place. It writes each key of a mapping once,
+// with the value that a decode into a map reads for the key.
 //
-// The decoded value does not hold the comments, the quotes, or the block
-// and flow styles of the node. So the encode does not write them. Of the
-// tags of the node, it writes only !!binary and !!timestamp. A !!binary
-// scalar encodes as that tag and its bytes in base64. A !!timestamp scalar
-// encodes as that tag and its time in the layout of [time.RFC3339Nano].
-// The encode writes each of the two scalars in double quotes, as in
-// `!!timestamp "2001-12-14T21:59:43Z"`. Each thus decodes to the same
-// bytes or the same time in block style and in flow style. A decode reads
-// each key as a string, so the encode writes a key such as 1 or true in
-// quotes.
+// The decoded value does not hold the comments, the quotes, or the
+// block and flow styles of the node, so the encode does not write them.
+// Of the tags of the node, it writes only !!binary and !!timestamp. A
+// decode reads each key as a string, so the encode writes a key such as
+// 1 or true in quotes.
 //
-// MarshalYAML returns each mapping as a [yaml.MapSlice] and each sequence
-// as a []any. It returns the value of a !!binary or a !!timestamp scalar
-// as a value of an internal type that marshals to the tagged scalar. The
-// result shares the MapSlice or []any of each anchor among its aliases, as
-// a decode does. A change to that value thus shows at every alias.
+// MarshalYAML returns each mapping as a [yaml.MapSlice] and each
+// sequence as a []any. The result shares the MapSlice or []any of each
+// anchor among its aliases, as a decode does. A change to that value
+// thus shows at every alias.
 //
 // MarshalYAML returns the error of the decode, such as the error that
 // [Node.Err] returns for a document that did not parse. A nil Node and
@@ -4605,13 +4471,11 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 //		}
 //	}
 //
-// The encoder finds the value of each comment by its path in the changed
-// value. It drops a comment whose path does not select a value, such as a
-// comment of a removed value. A go-yaml path does not step into a value
-// that has an anchor or a tag. So the encoder also drops the comments of
-// the keys and items in a value that it writes with an anchor or a tag.
-// It drops the comments of a key that it writes as a collection too, such
-// as `? [a, b]`, and those inside the value of such a key.
+// The encoder finds the value of each comment by its path in the
+// changed value. It drops a comment whose path does not select a value,
+// such as a comment of a removed value. It also drops the comments
+// inside a value that it writes with an anchor or a tag, and those of a
+// key that it writes as a collection.
 //
 // A path with an index names a position in a list, not the item that held
 // it. A program can insert or remove a list item. The encoder then writes
@@ -4620,52 +4484,28 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // [go.jacobcolvin.com/niceyaml/edit] package changes the text of a document
 // in place, so each comment remains beside its item.
 //
-// Each key is a path from the node, so `$` names the value that a decode
-// of the same Node returns. The map thus pairs with an encode of that
-// value. For a Node from [Node.At] at `$.spec`, the comment of
-// `$.spec.replicas` in the document has the key `$.replicas`. A Node at an
-// alias keys its comments from the content of the anchor that the alias
-// reads. An alias inside the content of its own anchor reads null, so the
-// map of a Node at such an alias is empty. For keys from the root of the
-// document, call YAMLComments on the Node that [Node.Document] returns.
+// Each key is a path from the node, so `$` names the value that a
+// decode of the same Node returns. The map thus pairs with an encode of
+// that value. For a Node from [Node.At] at `$.spec`, the comment of
+// `$.spec.replicas` in the document has the key `$.replicas`. A Node at
+// an alias keys its comments from the content of the anchor that the
+// alias reads. For keys from the root of the document, call
+// YAMLComments on the Node that [Node.Document] returns.
 //
-// Each mapping key in a path takes the name that a decode into an `any`
-// gives it, such as `$.null` for `~` and `$.1` for `0x1`, also for an
-// alias key. A key that does not decode keeps the path of its source text.
-// A key that is a collection takes its name as a step in single quotes,
-// such as `$.m.'[a b]'` for `? [a, b]`.
+// The map leaves out these comments:
 //
-// The map holds more comments than go-yaml's decoder keeps under
-// [yaml.CommentToMap]. It files some of them at other paths, so that the
-// encoder writes each back beside its value. The map joins the line
-// comments at a path into one line comment, in the order of the document.
-// It keeps one head comment and one foot comment at a path. It leaves out
-// the comments that no path of go-yaml's syntax names, such as those
-// inside the value of an empty key. No such path names a value inside a
-// collection key either. So for `? - a # c` above `: b`, it leaves out the
-// comment. When no `:` follows the key, the map holds the comment on the
-// last line of the key at the path of the key.
-//
-// The map leaves out the comments of an alias key whose anchor does not
-// hold a scalar, and those inside the value of such a key. It also leaves
-// out the comments of each anchor outside the node that an alias or a `<<`
-// merge key in the node reads. In the value of a merge key, it holds only
-// the comments of the entries of a mapping, so it leaves out the comment
-// of `<<: *base # c`.
-//
-// The map also leaves out the comments that belong to a document and not
-// to a value:
-//
-//   - A comment above the `---` header of the first document, such as a
-//     license comment or a comment at a directive.
-//   - A comment that directly follows `---` on its line, as in `--- # c`.
-//   - A comment on the line of a `...` marker, or below the marker and
-//     above a `---` header or the end of the text.
-//   - A comment line below a root scalar, or below a root that is only a
-//     tag or an anchor.
-//
-// [Node.Preamble] returns the tokens before the content of the document,
-// which include the comments of the first two kinds.
+//   - A comment that belongs to the document and not to a value. Such
+//     comments include one above the `---` header of the first
+//     document and one on the line of a `---` header. They also include
+//     one on the line of a `...` marker or below it, and one below a
+//     root scalar. [Node.Preamble] returns the tokens before the
+//     content of the document, with their comments.
+//   - A comment on the value of a `<<` merge key, as in `<<: *base # c`.
+//   - A comment that no path of go-yaml's syntax names, such as one
+//     inside a key that is a collection or inside the value of an empty
+//     key.
+//   - A comment of an anchor outside the node that an alias or a `<<`
+//     merge key in the node reads.
 //
 // For a document that did not parse, or a [Source] with a reference
 // document that did not parse, YAMLComments returns the error of that
@@ -4673,15 +4513,13 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // of the context and a nil map. For a node that does not hold a value,
 // YAMLComments returns an empty map.
 //
-// Each key is in the path syntax of go-yaml, which prints a name with
-// whitespace or `:` without quotes, as in `$.my key`. [paths.Parse]
-// rejects such an unquoted name, so it does not read every key. To look up
-// the key of a [paths.Path], convert the path with [paths.Path.YAMLPath]
-// and use the String of the result, not the String of the [paths.Path].
-// That String differs from the map key for some names, such as an empty
-// name and some names that hold a quote or a backslash. It also differs
-// for a name that holds `$`, `[`, or `]` but neither `.` nor `*`, and for
-// a name that a decode spells otherwise, as it spells `~`.
+// Each mapping key in a path takes the name that a decode into an any
+// value gives it, such as `$.null` for `~` and `$.1` for `0x1`. The keys
+// of the map are in the path syntax of go-yaml, which [paths.Parse] does
+// not read in every case. To look up the key of a [paths.Path], convert
+// the path with [paths.Path.YAMLPath] and use the String of the result,
+// not the String of the [paths.Path]. That String finds the comment only
+// when the path spells each key by that name.
 func (n *Node) YAMLComments(ctx context.Context) (yaml.CommentMap, error) {
 	err := ctx.Err()
 	if err != nil {
@@ -4721,21 +4559,12 @@ func (n *Node) YAMLComments(ctx context.Context) (yaml.CommentMap, error) {
 //
 //	kind, err := doc.DecodeAt[string](ctx, paths.Current().Child("kind"))
 //
-// The path resolves as At resolves it, and the decode runs on the scoped
-// Node, as the Scoped Nodes section of the package documentation
-// describes. Every error is the one At or Decode returns. A path that does
-// not select a node returns the error of At, such as "cfg.yaml:1:1:
-// $.kind: not found". A document that did not parse returns the error that
-// [Node.Err] returns. When a reference document of [WithReferences] does
-// not parse, DecodeAt returns the error that Decode returns for that parse,
-// whatever path is. That error comes before the path resolves, as the
-// Decoding section of the package documentation describes.
-//
-// In a document without content, which [Node.IsEmpty] reports, every path
-// with a selector returns an error that wraps [paths.ErrNoDocument]. So
-// does the root path when the document does not have a "---" header, but
-// Decode on that root returns the zero value. On error, the returned T is
-// the zero value.
+// The path resolves as At resolves it, and the decode runs on the
+// scoped Node, as the Scoped Nodes section of the package documentation
+// describes. Every error is the one At or Decode returns. A path that
+// does not select a node returns the error of At, such as
+// "cfg.yaml:1:1: $.kind: not found". On error, the returned T is the
+// zero value.
 //
 // DecodeAt reads a value the document must hold. The decode can also
 // return an error that matches [paths.ErrNotFound], such as one from a
@@ -4784,23 +4613,17 @@ func (n *Node) DecodeAt[T any](ctx context.Context, path paths.Path, opts ...Dec
 // shows whether or not the document holds the value.
 //
 // DecodeIfPresent returns false and a nil error only when At returns an
-// error that matches [paths.ErrNotFound]. Every other failure returns
-// false and the error. Those failures include the error of a document that
-// did not parse, an alias on the path that does not resolve, and a
-// wildcard path. They include the error of a reference document from
-// [WithReferences] that does not parse. That error comes before the path
-// resolves, so DecodeIfPresent returns it for an absent path too. They
-// also include every error of the decode, even one that matches
-// paths.ErrNotFound. A node that fails a [Validator] thus never reads as
-// absent.
+// error that matches [paths.ErrNotFound], as for every path with a
+// selector in a document without content. Every other failure returns
+// false and the error. Those failures include a document or a reference
+// document of [WithReferences] that does not parse, an alias on the
+// path that does not resolve, and a wildcard path. They also include
+// every error of the decode, even one that matches paths.ErrNotFound. A
+// node that fails a [Validator] thus never reads as absent.
 //
 // A null is present, so `version: ~` reports true and leaves version at
 // its default. When v points to a pointer or an interface, such a null
-// sets that pointer or interface to nil. A path is absent when it looks up
-// a key in a value that is not a mapping, or an index past the end of a
-// sequence. Every path with a selector in a document without content is
-// absent too. [go.jacobcolvin.com/niceyaml/matcher.Exists] finds such
-// paths absent as well.
+// sets that pointer or interface to nil.
 //
 // The decode runs on the scoped Node and drops it, as [Node.DecodeAt]
 // describes.

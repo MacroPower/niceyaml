@@ -2349,6 +2349,51 @@ func TestNode_PathOf_DecodedNode(t *testing.T) {
 	}
 }
 
+func TestNode_PathOf_AnotherParse(t *testing.T) {
+	t.Parallel()
+
+	// The paths of the nodes of a second parse of input, in the order of a
+	// walk of the tree.
+	tcs := map[string]struct {
+		input string
+		want  []string
+	}{
+		"each node has the path of its counterpart": {
+			input: "a: 1\nb: [2]\n",
+			want:  []string{"$", "$.a", "$.a~", "$.a", "$.b", "$.b~", "$.b", "$.b[0]"},
+		},
+		// The two nulls of the first entry share a type and a position, so
+		// the null of the key gets the path of the entry.
+		"null of a key beside the null of its value": {
+			input: "? !!null\n? b\n",
+			want: []string{
+				"$", "$.null", "$.null~", "$.null~", "$.null", "$.null",
+				"$.b", "$.b~", "$.b~", "$.b",
+			},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+			other := yamltest.FirstDocument(t, tc.input)
+
+			var got []string
+
+			ast.Walk(nodeCollector{visit: func(node, _ ast.Node) {
+				path, ok := doc.PathOf(node)
+				assert.True(t, ok, "%T", node)
+
+				got = append(got, path.String())
+			}}, other.DocumentAST().Body)
+
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestNode_PathOf_NoPath(t *testing.T) {
 	t.Parallel()
 
@@ -3180,6 +3225,36 @@ func TestNode_Nil(t *testing.T) {
 		assert.Zero(t, n.View().Count())
 		require.NoError(t, n.Bind(nil))
 		require.NoError(t, n.Bind((*niceyaml.Error)(nil)))
+		require.NoError(t, n.Err())
+		require.NoError(t, n.CheckAliasLimit())
+		assert.Nil(t, n.Document())
+		assert.Empty(t, n.Text())
+		assert.Equal(t, niceyaml.NodeNone, n.Kind())
+		assert.False(t, n.IsEmpty())
+
+		_, ok := n.Range()
+		assert.False(t, ok)
+
+		_, ok = n.KeyRange()
+		assert.False(t, ok)
+
+		_, ok = n.PathAt(position.New(0, 0))
+		assert.False(t, ok)
+
+		_, ok = n.NodeAt(position.New(0, 0))
+		assert.False(t, ok)
+
+		target, err := n.Target()
+		require.NoError(t, err)
+		assert.Nil(t, target)
+
+		origin, err := n.Origin()
+		require.NoError(t, err)
+		assert.Nil(t, origin)
+
+		v, err := n.MarshalYAML(t.Context())
+		require.NoError(t, err)
+		assert.Nil(t, v)
 	})
 
 	t.Run("the Node of an error without a location", func(t *testing.T) {
@@ -3233,6 +3308,57 @@ func TestNode_Nil(t *testing.T) {
 			}},
 			"DocumentResolver": {call: func(*testing.T) {
 				n.DocumentResolver()
+			}},
+			"DataLocator": {call: func(*testing.T) {
+				n.DataLocator()
+			}},
+			"Decode": {call: func(t *testing.T) {
+				t.Helper()
+
+				_, err := n.Decode[any](t.Context())
+				assert.NoError(t, err)
+			}},
+			"DecodeInto": {call: func(t *testing.T) {
+				t.Helper()
+
+				var v any
+
+				assert.NoError(t, n.DecodeInto(t.Context(), &v))
+			}},
+			"DecodeAt": {call: func(t *testing.T) {
+				t.Helper()
+
+				_, err := n.DecodeAt[any](t.Context(), paths.Doc())
+				assert.NoError(t, err)
+			}},
+			"DecodeIfPresent": {call: func(t *testing.T) {
+				t.Helper()
+
+				var v any
+
+				_, err := n.DecodeIfPresent(t.Context(), paths.Doc(), &v)
+				assert.NoError(t, err)
+			}},
+			"YAMLComments": {call: func(t *testing.T) {
+				t.Helper()
+
+				_, err := n.YAMLComments(t.Context())
+				assert.NoError(t, err)
+			}},
+			"Validate": {call: func(t *testing.T) {
+				t.Helper()
+
+				assert.NoError(t, n.Validate(t.Context(), niceyaml.NoValidator()))
+			}},
+			"SelfValidate": {call: func(t *testing.T) {
+				t.Helper()
+
+				assert.NoError(t, n.SelfValidate(t.Context(), &struct{}{}))
+			}},
+			"Warn": {call: func(t *testing.T) {
+				t.Helper()
+
+				n.Warn(t.Context(), niceyaml.NewWarning("old"))
 			}},
 			"Bind": {call: func(t *testing.T) {
 				t.Helper()
@@ -3375,6 +3501,15 @@ func TestNode_Scalar(t *testing.T) {
 			assert.Equal(t, tc.ok, ok)
 		})
 	}
+
+	t.Run("decode of a number into a string respells it", func(t *testing.T) {
+		t.Parallel()
+
+		// Scalar returns the text of each value as the input writes it.
+		got, err := yamltest.FirstDocument(t, "[3.10, 0755, 0x10]\n").Decode[[]string](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, []string{"3.1", "493", "16"}, got)
+	})
 
 	t.Run("document that does not parse", func(t *testing.T) {
 		t.Parallel()
@@ -9453,6 +9588,19 @@ func TestNode_DocumentResolver(t *testing.T) {
 		require.NoError(t, err)
 		assert.Same(t, want, got)
 		assert.Equal(t, "  name: app", got.String())
+	})
+
+	t.Run("an empty document matches no path", func(t *testing.T) {
+		t.Parallel()
+
+		resolver := yamltest.FirstDocument(t, "# note\n").DocumentResolver()
+
+		matches, err := resolver.Matches(paths.Doc().Child("items").IndexAll())
+		require.NoError(t, err)
+		assert.Empty(t, matches)
+
+		_, err = resolver.Node(paths.Doc().Child("items"))
+		require.ErrorIs(t, err, paths.ErrNoDocument)
 	})
 
 	t.Run("a document that did not parse resolves no path", func(t *testing.T) {
