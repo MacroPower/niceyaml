@@ -943,6 +943,10 @@ func newDocEncoder(c config) *docEncoder {
 // columns right of the key, and a flow collection on the line of the key.
 // So the root of "b: 1" as the value of a writes as "a:\n  b: 1".
 //
+// A program can also put a block scalar in a flow collection, which cannot
+// hold one. Encode writes the text of the block there as a string in
+// double quotes, as in "{a: \"p\\nq\"}".
+//
 // A program can add an entry from any column to a block mapping, such as an
 // entry of another document or of a flow mapping. Encode writes each entry
 // of a block mapping at the column of the first entry. So "- a: 1" with

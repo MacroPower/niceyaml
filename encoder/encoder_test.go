@@ -6270,6 +6270,11 @@ func TestMarshal_valueLeftOfKeyAST(t *testing.T) {
 			value: goYAMLDocument(t, "---\nb: 1\n"),
 			want:  "a:\n  b: 1\n",
 		},
+		"document of a literal block in a flow mapping": {
+			input: "{a: 1}\n",
+			value: goYAMLDocument(t, "|-\n  p\n  q\n"),
+			want:  "{a: \"p\\nq\"}\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -6634,6 +6639,121 @@ func TestMarshal_explicitBlockKeyWithFlowAST(t *testing.T) {
 
 			value := map[string]any{"q": goYAMLBody(t, tc.input)}
 			assert.Equal(t, tc.want, mustEncode(t, value, encoder.WithFlow(true)))
+		})
+	}
+}
+
+// TestMarshal_blockInFlowAST checks an encode of a literal or folded block
+// that a program put in a flow collection. The encode writes the block as a
+// string in double quotes and does not change the node.
+func TestMarshal_blockInFlowAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// Holds the YAML whose first value replaces each string "X" of
+		// input.
+		block string
+		want  string
+	}{
+		"flow mapping": {
+			input: "{a: X, b: 1}\n",
+			block: "x: |-\n  p\n  q\n",
+			want:  "{a: \"p\\nq\", b: 1}\n",
+		},
+		"one line": {
+			input: "{a: X}\n",
+			block: "x: |-\n  p\n",
+			want:  "{a: \"p\"}\n",
+		},
+		"flow indicators": {
+			input: "{a: X}\n",
+			block: "x: |-\n  p, b: [q}\n",
+			want:  "{a: \"p, b: [q}\"}\n",
+		},
+		"folded block": {
+			input: "{a: X}\n",
+			block: "x: >\n  p\n  q\n",
+			want:  "{a: \"p q\\n\"}\n",
+		},
+		"line breaks at the end": {
+			input: "{a: X, b: 1}\n",
+			block: "x: |+\n  p\n\n",
+			want:  "{a: \"p\\n\\n\", b: 1}\n",
+		},
+		"space that the go-yaml parser drops": {
+			input: "{a: X}\n",
+			block: "x: |-\n  p \n",
+			want:  "{a: \"p \"}\n",
+		},
+		"empty block": {
+			input: "{a: X}\n",
+			block: "x: |-\ny: 1\n",
+			want:  "{a: \"\"}\n",
+		},
+		"comment": {
+			input: "{a: X, b: 1}\n",
+			block: "x: |- # c\n  p\n  q\n",
+			want:  "{a: \"p\\nq\", b: 1}\n",
+		},
+		"tag and anchor": {
+			input: "{a: X, b: *n}\n",
+			block: "x: !!str &n |-\n  p\n  q\n",
+			want:  "{a: !!str &n \"p\\nq\", b: *n}\n",
+		},
+		"flow sequence": {
+			input: "[X, 1]\n",
+			block: "x: |-\n  p\n  q\n",
+			want:  "[\"p\\nq\", 1]\n",
+		},
+		"nested flow collections in a block mapping": {
+			input: "k:\n  - {a: [X]}\nz: 1\n",
+			block: "x: |-\n  p\n  q\n",
+			want:  "k:\n  - {a: [\"p\\nq\"]}\nz: 1\n",
+		},
+		"value of an explicit key": {
+			input: "{? a : X}\n",
+			block: "x: |-\n  p\n  q\n",
+			want:  "{? a: \"p\\nq\"}\n",
+		},
+		"flow sequence as an explicit key": {
+			input: "? [X]\n: 1\n",
+			block: "x: |-\n  p\n  q\n",
+			want:  "? [\"p\\nq\"]\n: 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root := yamltest.FirstDocument(t, tc.input).AST()
+			block := firstValue(t, tc.block)
+
+			for _, n := range ast.Filter(ast.MappingValueType, root) {
+				mv, ok := n.(*ast.MappingValueNode)
+				require.True(t, ok)
+
+				if mv.Value.String() == "X" {
+					mv.Value = block
+				}
+			}
+
+			for _, n := range ast.Filter(ast.SequenceType, root) {
+				seq, ok := n.(*ast.SequenceNode)
+				require.True(t, ok)
+
+				for i, v := range seq.Values {
+					if v.String() == "X" {
+						seq.Values[i] = block
+					}
+				}
+			}
+
+			before := root.String()
+
+			assert.Equal(t, tc.want, mustEncode(t, root))
+			assert.Equal(t, before, root.String())
 		})
 	}
 }

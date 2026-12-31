@@ -1551,15 +1551,15 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // too. A decode also refuses a block scalar as the value on the line of a
 // key, as in "? A: |". Each literal or folded block that is a key without
 // a "?" prints as a string, as [quoter.keySafe] returns it. Such a block
-// holds the ":" and the value as text. A block after the "?" of a flow
-// mapping prints as a string too. Every other block prints in a
-// [blockLines], so it reads back with the line breaks at the end of its
-// value. Each single-quoted string whose value holds a line break prints
-// in double quotes, as [foldsBreaks] describes. The printer writes a plain
-// string whose value holds a line break as a literal block, which a flow
-// collection cannot hold. So each such string in a flow collection prints
-// in double quotes too, and so does each one outside a flow collection
-// that is a key or that [literalSafe] refuses. Each written null under a
+// holds the ":" and the value as text. A flow collection cannot hold a
+// block, so each block in one prints as a string in double quotes. Every
+// other block prints in a [blockLines], so it reads back with the line
+// breaks at the end of its value. Each single-quoted string whose value
+// holds a line break prints in double quotes, as [foldsBreaks] describes.
+// The printer writes a plain string whose value holds a line break as a
+// literal block. So each such string in a flow collection prints in double
+// quotes too, and so does each one outside a flow collection that is a key
+// or that [literalSafe] refuses. Each written null under a
 // "!!str" or "!!binary" tag prints as the string of its text, as
 // [astnode.WrittenNullValue] returns it. A decode reads "!!str ~" as "~",
 // and the printer writes the null as "null". Each entry of a block
@@ -1640,14 +1640,15 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 
 	switch n := node.(type) {
 	case *ast.LiteralNode:
-		if key {
+		if key || flow {
 			// Without a "?", a block that is a key holds the ":" and the
 			// value too. A flow collection cannot hold a block, also not
-			// after a "?". This function does not know whether a tag
-			// stands on the block, so it sets tagged, which leaves a text
+			// after a "?". There, keySafe double-quotes the text of a value
+			// as it does that of a key. This function does not know whether a
+			// tag stands on the block, so it sets tagged, which leaves a text
 			// such as "1e3" unquoted. The encoder parses the printed text,
-			// and [quoter.Visit] then quotes such a text when no tag
-			// stands on it.
+			// and [quoter.Visit] then quotes such a text when no tag stands
+			// on it.
 			text := *n.Value
 			text.Value = blockValue(n)
 
@@ -1746,7 +1747,7 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 		return &c, true
 
 	case *ast.DocumentNode:
-		body, ok := printableNode(n.Body, keep, false, false)
+		body, ok := printableNode(n.Body, keep, false, flow)
 		if !ok {
 			return node, false
 		}
