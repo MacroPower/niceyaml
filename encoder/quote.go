@@ -179,28 +179,17 @@ func (q quoter) within(flow bool) quoter {
 // not parse or reads back as a string. So emptyTag drops the tag, and
 // [quoter.Visit] writes the empty node as null.
 //
-// An anchor can stand between the tag and the empty node. A decode refuses
-// a null under an anchor and a tag that go-yaml reserves, as in "!!map &a
-// null". So emptyTag drops such a tag and keeps the anchor. It keeps a
-// custom tag there, as in "!t &a null", which a decode accepts. EmptyTag
-// also looks through an anchor on node.
+// An anchor can stand between the tag and the empty node, as in "!t &a".
+// EmptyTag then drops the tag and keeps the anchor, because a written null
+// under the tag does not read as null. A decode reads "!t &a null" as the
+// string "null", and it refuses "!!map &a null". EmptyTag also looks
+// through an anchor on node.
 func (q quoter) emptyTag(node ast.Node) ast.Node {
 	switch n := node.(type) {
 	case *ast.TagNode:
 		null, ok := unanchor(n.Value).(*ast.NullNode)
-		if !ok || !q.flow || null.Token.Type != token.ImplicitNullType {
-			return node
-		}
-
-		name := yamlscan.CoreTag(n.Start.Value)
-		if scalarTags[name] {
-			return node
-		}
-
-		_, anchored := n.Value.(*ast.AnchorNode)
-		_, reserved := token.ReservedTagKeywordMap[name]
-
-		if !anchored || reserved {
+		if ok && q.flow && null.Token.Type == token.ImplicitNullType &&
+			!scalarTags[yamlscan.CoreTag(n.Start.Value)] {
 			return n.Value
 		}
 
@@ -1834,7 +1823,7 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 		}
 
 		if flow {
-			if c, ok := flowEmptyTag(n, key); ok {
+			if c, ok := flowEmptyTag(n); ok {
 				return c, true
 			}
 		}
@@ -2520,8 +2509,7 @@ func writtenNull(n *ast.NullNode) *ast.NullNode {
 
 // flowEmptyTag returns the node that prints in place of tag in a flow
 // collection, and true, when tag stands on an empty node. The go-yaml parser
-// rejects a tag on an empty node before the end of a flow collection. Key
-// reports whether tag is a key or stands on one.
+// rejects a tag on an empty node before the end of a flow collection.
 //
 // The encode refuses an empty node under a tag in [emptyRefusedTags]. So
 // such a tag prints on the empty node itself, and [emptyScalarFinder] names
@@ -2532,13 +2520,11 @@ func writtenNull(n *ast.NullNode) *ast.NullNode {
 // [quoter.Visit] writes it.
 //
 // Under any other tag, the empty node becomes null, and flowEmptyTag drops
-// the tag, as [quoter.emptyTag] and [quoter.anchoredEmptyTag] do. It keeps
-// a tag that go-yaml does not reserve above an anchor on a value, as in
-// "{a: !t &a null}". A decode refuses a reserved tag such as "!!map" there.
+// the tag, as [quoter.emptyTag] and [quoter.anchoredEmptyTag] do.
 //
 // FlowEmptyTag keeps the anchors on the quoted string and on the null. It
 // returns nil and false for a tag on any other node. It does not change tag.
-func flowEmptyTag(tag *ast.TagNode, key bool) (ast.Node, bool) {
+func flowEmptyTag(tag *ast.TagNode) (ast.Node, bool) {
 	null, ok := unanchor(tag.Value).(*ast.NullNode)
 	if !ok || null.Token.Type != token.ImplicitNullType {
 		return nil, false
@@ -2562,16 +2548,7 @@ func flowEmptyTag(tag *ast.TagNode, key bool) (ast.Node, bool) {
 		return &c, true
 	}
 
-	c.Value = withContent(tag.Value, writtenNull(null))
-
-	_, anchored := tag.Value.(*ast.AnchorNode)
-	_, reserved := token.ReservedTagKeywordMap[name]
-
-	if !anchored || key || reserved {
-		return c.Value, true
-	}
-
-	return &c, true
+	return withContent(tag.Value, writtenNull(null)), true
 }
 
 // withContent returns content under copies of the anchors on node.

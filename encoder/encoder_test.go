@@ -568,11 +568,27 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			},
 			want: stringtest.LinesLF("j: {a: &a null, z: 1}", "k: [&b null, 1]", "m: [&c null, 1]"),
 		},
-		"marshaled empty node under custom tag before an anchor in flow mapping": {
-			input: rawYAML("{a: !t &a , z: 1}\n"),
-			// A decode reads a written null under a custom tag by its text.
-			decoded: map[string]string{"a": "null", "z": "1"},
-			want:    stringtest.LinesLF("{a: !t &a null, z: 1}"),
+		"marshaled empty nodes under custom tags before anchors in flow mapping": {
+			input: map[string]rawYAML{
+				"j": "a: !t &a\nz: *a\n",
+				"k": "- !!foo &b\n- 1\n",
+			},
+			decoded: map[string]any{
+				"j": map[string]any{"a": nil, "z": nil},
+				"k": []any{nil, uint64(1)},
+			},
+			opts: []encoder.Option{flow},
+			want: stringtest.LinesLF("{j: {a: &a null, z: *a}, k: [&b null, 1]}"),
+		},
+		"marshaled flow mapping with empty node under custom tag before an anchor": {
+			input:   rawYAML("{a: !t &a , z: 1}\n"),
+			decoded: map[string]*int{"a": nil, "z": new(1)},
+			want:    stringtest.LinesLF("{a: &a null, z: 1}"),
+		},
+		"marshaled flow sequence with empty node under custom tag before an anchor": {
+			input:   rawYAML("[!t &a , *a]\n"),
+			decoded: []any{nil, nil},
+			want:    stringtest.LinesLF("[&a null, *a]"),
 		},
 		"marshaled empty key under collection tag in flow mapping": {
 			input:   map[string]rawYAML{"k": "? !!map\n: c\n"},
@@ -6517,7 +6533,7 @@ func TestMarshal_valueLeftOfKeyAST(t *testing.T) {
 		"tagged empty nodes in a flow mapping": {
 			input: "{a: 1}\n",
 			value: yamltest.FirstDocument(t, "- !!str\n- !!str &m\n- !t\n- !t &n\n- 1\n").AST(),
-			want:  "{a: [!!str \"\", !!str &m \"\", null, !t &n null, 1]}\n",
+			want:  "{a: [!!str \"\", !!str &m \"\", null, &n null, 1]}\n",
 		},
 		"sequence with a nil entry in a flow mapping": {
 			input: "{a: 1}\n",

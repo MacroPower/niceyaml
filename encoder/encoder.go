@@ -803,11 +803,11 @@ func newDocEncoder(c config) *docEncoder {
 // "[!!str \"\"]". It does so under an anchor below the tag too, as in
 // "[!!str &a \"\"]". Go-yaml reads an empty node under any other tag, such
 // as !!map or a custom tag, as null. So Encode drops such a tag from an
-// empty node in a flow collection. It keeps a custom tag above an anchor
-// on a value, as in "{a: !t &a null}". Go-yaml rejects an empty node under
-// the !!binary tag in block style too. Encode writes an empty quoted
-// string under that tag in every style, and go-yaml reads that string as
-// empty bytes.
+// empty node in a flow collection. It keeps an anchor below the tag, as in
+// "{a: &a null}" for "{a: !t &a }". Go-yaml rejects an empty node under the
+// !!binary tag in block style too. Encode writes an empty quoted string
+// under that tag in every style, and go-yaml reads that string as empty
+// bytes.
 //
 // Outside a flow collection, Encode writes each explicit key that does not
 // hold a collection, as in "? 1", without its "?". A marshaler's YAML and
