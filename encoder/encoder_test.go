@@ -5831,6 +5831,14 @@ func TestMarshal_blockFlowKeyAST(t *testing.T) {
 			input: "{? a}: |1+\n  \n---\nb\n",
 			want:  "? {? a: null}\n: \" \\n\"\n",
 		},
+		"only spaces below a sequence with an empty value": {
+			input: "[a: , b]: |1\n   \n",
+			want:  "? [{a: null}, b]\n: \"  \\n\"\n",
+		},
+		"only spaces in a sequence below a sequence with an empty value": {
+			input: "[a: , b]: - |-2\n            \n",
+			want:  "? [{a: null}, b]\n:\n          - \"\"\n",
+		},
 		"empty tagged node in a sequence entry": {
 			input: "- [!!str ]: |1\n    x\n",
 			want:  "- ? [!!str \"\"]\n  : \" x\\n\"\n",
@@ -6815,6 +6823,14 @@ func TestMarshal_blockMovedSpaceLineAST(t *testing.T) {
 			want:     "r: &x 1\n? \n  *x : \"  \\n\"\n:\n",
 			niceyaml: true,
 		},
+		"key after the colon of an explicit key that holds an empty value": {
+			input: "w:\n ? a:\n    b:\n    ? c\n    : 1\n :  d : |2-\n           \n",
+			want:  "w:\n a:\n    b:\n    c:\n      1:\n    d: \"     \"\n",
+		},
+		"key with an anchor after the colon of an explicit key that holds an empty value": {
+			input: "w:\n ? a:\n    b:\n    ? c\n    : 1\n :  &x d : |2\n           \n",
+			want:  "w:\n a:\n    b:\n    c:\n      1:\n    &x d: \"     \\n\"\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -6838,24 +6854,33 @@ func TestMarshal_blockMovedSpaceLineAST(t *testing.T) {
 	}
 }
 
-// TestMarshal_blockMergedExplicitKeyAST checks an encode of a block of only
-// spaces in an explicit key without a value, after a program merges the
-// mapping of the key into a mapping further left. The null token that the
-// niceyaml parser makes for the value hides the start of the line of the key.
-func TestMarshal_blockMergedExplicitKeyAST(t *testing.T) {
+// TestMarshal_blockMovedLeftAST checks an encode of a block of only spaces
+// after a program moves the mapping of the block to the left. The block stands
+// in an explicit key without a value. The output holds the value that niceyaml
+// parsed.
+func TestMarshal_blockMovedLeftAST(t *testing.T) {
 	t.Parallel()
 
 	tcs := map[string]struct {
 		input string
 		want  string
+		// Holds the number of columns that the mapping below "w" moves.
+		columns int
 	}{
-		"anchor as wide as the move": {
-			input: "w:\n   ? &x a: |1\n         \n",
-			want:  "x: 1\ny: 2\n? \n  &x a: \"   \\n\"\n:\n",
+		"explicit key without a value": {
+			input:   "w:\n    ? a : |1-\n       \n",
+			columns: -2,
+			want:    "w:\n  ? \n    a: \"\"\n  :\n",
 		},
-		"tag as wide as the move": {
-			input: "w:\n   ? !t a: >1+\n         \n",
-			want:  "x: 1\ny: 2\n? \n  !t a: \"   \\n\"\n:\n",
+		"folded block in an explicit key without a value": {
+			input:   "w:\n    ? a : >-1\n       \n",
+			columns: -3,
+			want:    "w:\n ? \n   a: \"\"\n :\n",
+		},
+		"anchor on an empty key in an explicit key without a value": {
+			input:   "w:\n    ? &x : |2-\n       \n",
+			columns: -2,
+			want:    "w:\n  ? \n    &x null: \"\"\n  :\n",
 		},
 	}
 
@@ -6863,19 +6888,82 @@ func TestMarshal_blockMergedExplicitKeyAST(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			root, err := parser.ParseBytes([]byte("x: 1\ny: 2\n"), 0)
+			f, err := niceyaml.NewSourceFromString(tc.input).File()
 			require.NoError(t, err)
+
+			body, ok := f.Docs[0].Body.(*ast.MappingNode)
+			require.True(t, ok)
+
+			body.Values[0].Value.AddColumn(tc.columns)
+			assert.Equal(t, tc.want, mustEncode(t, body))
+		})
+	}
+}
+
+// TestMarshal_blockMergedExplicitKeyAST checks an encode of a block of only
+// spaces after a program merges the mapping of the block into a mapping further
+// left. An explicit key without a value stands before the block. The null that
+// the niceyaml parser makes for the value hides the start of the line of the
+// block.
+func TestMarshal_blockMergedExplicitKeyAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// Holds the index of the merged mapping among the mappings of the input.
+		mapping int
+		want    string
+	}{
+		"anchor as wide as the move": {
+			input:   "w:\n   ? &x a: |1\n         \n",
+			mapping: 1,
+			want:    "x: 1\ny: 2\n? \n  &x a: \"   \\n\"\n:\n",
+		},
+		"tag as wide as the move": {
+			input:   "w:\n   ? !t a: >1+\n         \n",
+			mapping: 1,
+			want:    "x: 1\ny: 2\n? \n  !t a: \"   \\n\"\n:\n",
+		},
+		"explicit key with the strip indicator": {
+			input:   "w:\n    ? a : |1-\n       \n",
+			mapping: 1,
+			want:    "x: 1\ny: 2\n? \n  a: \"\"\n:\n",
+		},
+		"mapping taken out of the explicit key": {
+			input:   "? a: |2-\n   \n",
+			mapping: 1,
+			want:    "x: 1\ny: 2\na: \"\"\n",
+		},
+		"mapping taken out of a sequence in the explicit key": {
+			input:   "? - a: |2-\n   \n",
+			mapping: 1,
+			want:    "x: 1\ny: 2\na: \"\"\n",
+		},
+		"key below the explicit key": {
+			input: "- ? - |\n  a: |3-\n    \n",
+			want:  "x: 1\ny: 2\n? \n  - \"\"\n:\na: \"\"\n",
+		},
+		"key in the entry below the explicit key": {
+			input:   "- ? : |\n- a: |3-\n    \n",
+			mapping: 2,
+			want:    "x: 1\ny: 2\na: \"\"\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dst, ok := goYAMLBody(t, "x: 1\ny: 2\n").(*ast.MappingNode)
+			require.True(t, ok)
 
 			f, err := niceyaml.NewSourceFromString(tc.input).File()
 			require.NoError(t, err)
 
-			dst, ok := root.Docs[0].Body.(*ast.MappingNode)
-			require.True(t, ok)
+			mappings := ast.Filter(ast.MappingType, f.Docs[0].Body)
+			require.Greater(t, len(mappings), tc.mapping)
 
-			outer, ok := f.Docs[0].Body.(*ast.MappingNode)
-			require.True(t, ok)
-
-			src, ok := outer.Values[0].Value.(*ast.MappingNode)
+			src, ok := mappings[tc.mapping].(*ast.MappingNode)
 			require.True(t, ok)
 
 			dst.Merge(src)
@@ -6910,6 +6998,15 @@ func TestMarshal_blockMergedEmptyKeyAST(t *testing.T) {
 			input:   "? ? [a]\n  : !!str : |2-\n   \n",
 			mapping: 2,
 			want:    "x: 1\ny: 2\n!!str \"\": \"\"\n",
+		},
+		"tag and anchor taken out of an explicit key without a value": {
+			input:   "? !!str &z : |-1\n  \n",
+			mapping: 1,
+			want:    "x: 1\ny: 2\n!!str &z \"\": \"\"\n",
+		},
+		"without a tag": {
+			input: "- : |-3\n    \n",
+			want:  "x: 1\ny: 2\nnull: \"\"\n",
 		},
 		"explicit key without a value and without a tag": {
 			input: "- ?  : |2-\n       \n- z\n",

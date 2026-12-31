@@ -1494,9 +1494,9 @@ func misreadBlank(lines, header string, indent int) string {
 // below a tag on an empty key.
 //
 // Miscounts reports false when [hidesLine] reports that an empty node hides
-// the start of the line, because parentIndent then uses a column that a
-// program can change. It also reports false below an empty key whose token
-// hides the tag of the key, as [linkHeaders] describes.
+// the start of the line, because only the niceyaml parser hides it. It also
+// reports false below an empty key whose token hides the tag of the key, as
+// [linkHeaders] describes.
 func miscounts(header *token.Token) bool {
 	holder := blockHolder(header)
 	if atRoot(holder) {
@@ -1540,10 +1540,10 @@ func atRoot(holder *token.Token) bool {
 // of a block at the root of a document is 0.
 //
 // ParentIndent counts by the offsets of the tokens, because a program can
-// change their columns. When the token of an empty node hides the start of
-// the line of the parent, as [hidesLine] describes, parentIndent uses the
-// column of the parent. When such a token hides the parent, it reports
-// false.
+// change their columns. It reports false when the token of an empty node
+// hides the parent, or when it hides the start of the line of the parent, as
+// [hidesLine] describes. Only the niceyaml parser hides them, and it reads
+// every block with the right indentation.
 func parentIndent(header *token.Token) (int, bool) {
 	holder := blockHolder(header)
 	if holder == nil {
@@ -1560,7 +1560,7 @@ func parentIndent(header *token.Token) (int, bool) {
 	}
 
 	if hidesLine(first) {
-		return parent.Position.Column - 1, true
+		return 0, false
 	}
 
 	// The go-yaml scanner counts tabs of a plain key in the offset of the key.
@@ -1608,6 +1608,11 @@ func keyTabs(key, delim *token.Token) int {
 // parser can put such a token between two tokens of the source. The second
 // token then does not link to the first one. The null token of an entry on a
 // line above, such as "x:" above "b: |2-", hides nothing.
+//
+// HidesLine reports true only for a tree of the niceyaml parser, such as
+// that of "? A: |2-", an explicit key without a value. The go-yaml parser
+// gives a null token the position of the "-" or the ":" before it. So its
+// token either stands on a line above, or blockParent finds it on the line.
 func hidesLine(first *token.Token) bool {
 	prev := first.Prev
 
@@ -1622,6 +1627,15 @@ func hidesLine(first *token.Token) bool {
 // token. For a block after the ":" of an explicit key, the parent is that
 // ":". BlockParent returns nil for both tokens when holder is not a "-", a
 // "?", or a ":", or does not have a position.
+//
+// The null token of an empty value can stand in for the first token on the
+// line. The go-yaml parser puts such a null after the ":" at the start of the
+// last line in "? A:\n  B:\n  ? C\n  : 1\n: D: |2-". The null has the offset
+// and the indentation number of that ":", so blockParent returns the null as
+// the first token. A null right before a ":" is an empty key instead, as in
+// "!!int : |2". A null in a flow collection on the line, as in
+// "[a: , b]: - |-2", does not start the line, so blockParent does not return
+// it.
 //
 // BlockParent follows the links between the tokens, because a program can
 // put the block below another parent. It does not look for the start of a key
@@ -1642,14 +1656,24 @@ func blockParent(holder *token.Token) (*token.Token, *token.Token) {
 	// An indicator before the key on its line, such as the "-" of "- a:",
 	// does not belong to the key.
 	parent, first := holder, holder
+	afterFlow := false
+
 	for tk := holder.Prev; onLine(tk); tk = tk.Prev {
 		first = tk
+		afterFlow = afterFlow || tk.Type == token.SequenceEndType || tk.Type == token.MappingEndType
 		inKey = inKey && tk.Type != token.SequenceEntryType && tk.Type != token.MappingKeyType &&
 			tk.Type != token.MappingValueType
 
 		if inKey {
 			parent = tk
 		}
+	}
+
+	null := first.Prev
+	if !afterFlow && null != nil && null.Type == token.ImplicitNullType && null.Position != nil &&
+		first.Type != token.MappingValueType &&
+		null.Position.Line == first.Position.Line && null.Position.Offset < first.Position.Offset {
+		first = null
 	}
 
 	return parent, first
@@ -1719,10 +1743,10 @@ func linkHeaders(node ast.Node) {
 // copies of the tokens before it on the line of its key. Before maps a token
 // to the token before it in the source when the two do not link, as
 // [linkHeaders] describes. LinkedHeader returns header when the token before
-// the ":" of the block links to the ":". It also returns header when
-// [hidesLine] reports that an empty node still hides the start of the line.
-// An empty node still does so after a program takes the mapping of the key
-// out of an explicit key without a value.
+// the ":" of the block links to the ":". An empty node can still hide the
+// start of the line from the copies, as [hidesLine] describes. It does so
+// after a program takes the mapping of the key out of an explicit key without
+// a value.
 func linkedHeader(header *token.Token, before map[*token.Token]*token.Token) *token.Token {
 	holder := blockHolder(header)
 	if holder == nil || holder.Type != token.MappingValueType || holder.Position == nil {
@@ -1757,10 +1781,6 @@ func linkedHeader(header *token.Token, before map[*token.Token]*token.Token) *to
 	}
 
 	first.Prev = prev
-
-	if hidesLine(first) {
-		return header
-	}
 
 	linked := *header
 	linked.Prev = &colon
