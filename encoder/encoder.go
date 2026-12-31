@@ -625,6 +625,12 @@ func WithAutoInt(enabled bool) Option {
 // struct key, writes as such a key. So Encode skips a path to it too.
 // Encode still checks the texts of such a path.
 //
+// The step "?", as in "$.?", names the key "?" of a mapping. That key can
+// also be an explicit key of a flow mapping, as in `{? "?" : 1}`. The step
+// does not name an explicit key with other content. [yaml.WithComment] puts
+// the comments of such a path on the value of the first explicit key that
+// has its "?" in the output, unless the key "?" comes before that key.
+//
 // For a key that is not a path, the error wraps
 // [yaml.ErrInvalidPathString]. The other errors of go-yaml stay in the
 // chain. Of the paths that do not select a node, [yaml.WithComment] skips

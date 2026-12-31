@@ -1533,13 +1533,12 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // that path.
 //
 // The parser gives the nodes inside a collection key paths through `?`,
-// such as `$.m.?[0]` for the `a` of `? [a, b]`. In go-yaml's path syntax,
-// the step `?` names a value. It names the value of a key `"?"`, or that
-// of an explicit key that the encoder writes with its `?`. So the walk
-// leaves out the comments inside a collection key, and it files only those
-// of the collection itself and of the key node, at the path of the key.
-// For a key without a `:`, the key node holds the comment on the last line
-// of the key, as in `? - a # c`.
+// such as `$.m.?[0]` for the `a` of `? [a, b]`. In a comment map, such a
+// path names a node in the value of a key `"?"`. So the walk leaves out
+// the comments inside a collection key, and it files only those of the
+// collection itself and of the key node, at the path of the key. For a key
+// without a `:`, the key node holds the comment on the last line of the
+// key, as in `? - a # c`.
 func commentMap(
 	node, base ast.Node,
 	resolve func(*ast.AliasNode) (ast.Node, error),
@@ -2274,9 +2273,9 @@ func commentMap(
 		}
 
 		// The parser gives the nodes inside a collection key paths through
-		// `?`, as in `$.?[0]`. Go-yaml's path syntax reads such a path as
-		// a path into the value of a key, so the walk files only the
-		// comments at the path of the key itself. A line comment of a flow
+		// `?`, as in `$.?[0]`. In a comment map, such a path names a node
+		// in the value of a key `"?"`, so the walk files only the comments
+		// at the path of the key itself. A line comment of a flow
 		// collection has that path. FlowKeyHeadComments gives the lines
 		// above the bracket. The other comments belong to the first entry.
 		if n == keyContent {

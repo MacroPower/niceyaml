@@ -6703,6 +6703,12 @@ func TestMarshal_quotedKeyComments(t *testing.T) {
 		"two comment lines above a sequence": {
 			input: "'it''s': # c\n  # d\n  - 1\n",
 		},
+		"question mark below a collection key": {
+			input: "? \n  - 1\n:\n  - 2\n\"?\": # c\n  - 3 # d\n",
+		},
+		"question mark above a collection key": {
+			input: "\"?\": # c\n  - 3 # d\n? \n  - 1\n:\n  - 2\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -10428,6 +10434,8 @@ func TestWithYAMLComments(t *testing.T) {
 
 	s := &shared{Name: "x"}
 	explicitKey := yamltest.FirstDocument(t, "? a\n: c\n").AST()
+	collectionKey, ok := yamltest.FirstDocument(t, "? [a]\n: 1\n").AST().(*ast.MappingNode)
+	require.True(t, ok)
 
 	tcs := map[string]struct {
 		input    any
@@ -10803,6 +10811,41 @@ func TestWithYAMLComments(t *testing.T) {
 			input:    map[string]map[[1]string]int{"m": {{"a"}: 1}},
 			comments: yaml.CommentMap{"$.m.'[a]'": {yaml.LineComment(" c")}},
 			want:     stringtest.LinesLF("m:", "  ? [a]", "  : 1"),
+		},
+		// The step "?" names the key "?", also when that key is an explicit
+		// key of a flow mapping. It does not name another explicit key.
+		"line comments under a missing question mark key of a marshaled collection key": {
+			input: rawYAML("? - 1\n: - 2\n"),
+			comments: yaml.CommentMap{
+				"$.?":    {yaml.LineComment(" c")},
+				"$.?[0]": {yaml.LineComment(" d")},
+			},
+			want: stringtest.LinesLF("? ", "  - 1", ":", "  - 2"),
+		},
+		"line comment under a missing question mark key of a lone AST entry": {
+			input:    collectionKey.Values[0],
+			comments: yaml.CommentMap{"$.?": {yaml.LineComment(" c")}},
+			want:     stringtest.LinesLF("? [a]", ": 1"),
+		},
+		"head comment on a missing question mark key of a flow mapping": {
+			input:    rawYAML("k: {b: 1, ? a : 1}"),
+			comments: yaml.CommentMap{"$.k.?": {yaml.HeadComment(" c")}},
+			want:     "k: {b: 1, ? a: 1}\n",
+		},
+		"head comment on an explicit question mark key of a flow mapping": {
+			input:    rawYAML("k: {? [a] : 1, ? '?' : 2}"),
+			comments: yaml.CommentMap{"$.k.?": {yaml.HeadComment(" c")}},
+			want:     stringtest.LinesLF("k: {? [a]: 1, # c", "               ? '?': 2}"),
+		},
+		"head comment on an explicit question mark key with a tag in a flow mapping": {
+			input:    rawYAML("k: {b: 1, ? !!str '?' : 2}"),
+			comments: yaml.CommentMap{"$.k.?": {yaml.HeadComment(" c")}},
+			want:     stringtest.LinesLF("k: {b: 1, # c", "          ? !!str '?': 2}"),
+		},
+		"head comment on an explicit question mark key with an anchor in a flow mapping": {
+			input:    rawYAML("k: {b: 1, ? &x '?' : 2}"),
+			comments: yaml.CommentMap{"$.k.?": {yaml.HeadComment(" c")}},
+			want:     stringtest.LinesLF("k: {b: 1, # c", "          ? &x '?': 2}"),
 		},
 		"line comment on a mapping below a blank line": {
 			input:    rawYAML("k:\n\n  a: 1\n"),

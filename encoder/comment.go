@@ -773,7 +773,8 @@ type commentTree struct {
 // them. A path step then finds its key without a comparison against each
 // key of the mapping. FilterNode compares the keys in order and returns
 // the error of the first key that it cannot read. The keys after that key
-// thus never select a value.
+// thus never select a value. The keys do not include the explicit keys
+// that [skipsExplicitKey] reports.
 //
 // Create instances with [newMappingKeys].
 type mappingKeys struct {
@@ -787,11 +788,17 @@ type mappingKeys struct {
 // newMappingKeys creates new [mappingKeys] for mapping. FilterNode reads
 // the text of the first token of each key. It unquotes a text that starts
 // with a double quote. It strips the single quotes from around a text that
-// starts and ends with one.
+// starts and ends with one. The first token of an explicit key is its "?",
+// so FilterNode names the key "?". Here newMappingKeys leaves out each key
+// that [skipsExplicitKey] reports, so "?" names only a key with that text.
 func newMappingKeys(mapping *ast.MappingNode) *mappingKeys {
 	keys := &mappingKeys{values: make(map[string]*ast.MappingValueNode, len(mapping.Values))}
 
 	for _, value := range mapping.Values {
+		if skipsExplicitKey(value.Key) {
+			continue
+		}
+
 		key := value.Key.GetToken().Value
 		if strings.HasPrefix(key, `"`) {
 			var err error
@@ -812,6 +819,22 @@ func newMappingKeys(mapping *ast.MappingNode) *mappingKeys {
 	}
 
 	return keys
+}
+
+// skipsExplicitKey reports whether key is an explicit key with content
+// other than the string "?". No path step names such a key. The content can
+// have a tag or an anchor. An alias is other content, also when its anchor
+// holds the string "?".
+func skipsExplicitKey(key ast.MapKeyNode) bool {
+	explicit, ok := key.(*ast.MappingKeyNode)
+	if !ok {
+		return false
+	}
+
+	value, _ := propertyValue(explicit.Value)
+	str, ok := value.(*ast.StringNode)
+
+	return !ok || str.Value != "?"
 }
 
 // value returns the entry of name. It returns the error of the first key
@@ -938,7 +961,9 @@ func (t *commentTree) parent(node ast.Node) ast.Node {
 // index past the end of a sequence and for a step into a node of another
 // kind. An anchor, a tag, and an alias are nodes of another kind too,
 // because a go-yaml path does not step through them. No such path selects
-// a node.
+// a node. Unlike FilterNode, selectNode does not take the "?" of an
+// explicit key for its name, unless "?" is also the text of the key, as
+// [skipsExplicitKey] describes.
 //
 // A recursive step and a step after "[*]" select a group of nodes. So
 // selectNode returns a sequence that it builds and that the tree does not
@@ -969,9 +994,10 @@ func (t *commentTree) selectNode(node ast.Node, steps []pathStep) (ast.Node, err
 				node = value.Value
 
 			// Go-yaml compares the text of a lone entry with name as it
-			// is.
+			// is. No name selects the value of an explicit key that
+			// skipsExplicitKey reports.
 			case *ast.MappingValueNode:
-				if n.Key.GetToken().Value != step.name {
+				if skipsExplicitKey(n.Key) || n.Key.GetToken().Value != step.name {
 					return nil, errNoKey
 				}
 
