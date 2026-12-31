@@ -5284,6 +5284,8 @@ func TestMarshal_blockReplacedValueAST(t *testing.T) {
 		value  string
 		origin string
 		want   string
+		// Reports whether the new token links to the header of the block.
+		linked bool
 	}{
 		"text of a block without an indicator": {
 			input:  "a: |-\n  x\n",
@@ -5393,6 +5395,26 @@ func TestMarshal_blockReplacedValueAST(t *testing.T) {
 			origin: "\n    \n",
 			want:   "a: \"\\n\"\n",
 		},
+		"line break without an origin": {
+			input:  "a: |+\n",
+			value:  "\n",
+			origin: "",
+			want:   "a: \"\\n\"\n",
+		},
+		"linked text without an origin": {
+			input:  "a: |+\n",
+			value:  "x",
+			origin: "",
+			linked: true,
+			want:   "a: x\n",
+		},
+		"linked line break without an origin or the keep indicator": {
+			input:  "a: |-\n  x\n",
+			value:  "\n",
+			origin: "",
+			linked: true,
+			want:   "a: \"\\n\"\n",
+		},
 		// The go-yaml parser drops the "?", so the output is not the
 		// document of the input.
 		"spaces in a mapping in an explicit key": {
@@ -5415,7 +5437,12 @@ func TestMarshal_blockReplacedValueAST(t *testing.T) {
 			lit, ok := m.Values[0].Value.(*ast.LiteralNode)
 			require.True(t, ok)
 
-			lit.Value = ast.String(token.New(tc.value, tc.origin, lit.Value.Token.Position))
+			tk := token.New(tc.value, tc.origin, lit.Value.Token.Position)
+			if tc.linked {
+				tk.Prev = lit.Start
+			}
+
+			lit.Value = ast.String(tk)
 
 			assert.Equal(t, tc.want, mustEncode(t, body))
 		})
@@ -5610,6 +5637,62 @@ func TestMarshal_blockMisreadAST(t *testing.T) {
 		"line of spaces without indentation": {
 			input: "--- |-\nx\n \n...\n",
 			want:  "\"x\\n \"\n",
+		},
+		"empty with the keep indicator": {
+			input: "a: |+\n",
+			want:  "a: \"\"\n",
+		},
+		"empty with the keep indicator in a folded block": {
+			input: "a: >+\n",
+			want:  "a: \"\"\n",
+		},
+		"empty with the keep indicator and CRLF line breaks": {
+			input: "a: |+\r\n",
+			want:  "a: \"\"\n",
+		},
+		"empty with the keep indicator without a line break": {
+			input: "a: |+",
+			want:  "a: \"\"\n",
+		},
+		"empty with the keep indicator with a comment on the header": {
+			input: "a: |+ # c\n",
+			want:  "a: \"\"\n",
+		},
+		"empty with the keep and indentation indicators": {
+			input: "k:\n  a: |2+\n",
+			want:  "k:\n  a: \"\"\n",
+		},
+		"empty with the keep indicator in a sequence entry": {
+			input: "- |+\n",
+			want:  "- \"\"\n",
+		},
+		"empty with the keep indicator at the root": {
+			input: "|+\n",
+			want:  "\"\"\n",
+		},
+		"empty with the keep indicator below a tag and an anchor": {
+			input: "a: !!str &x |+\n",
+			want:  "a: !!str &x \"\"\n",
+		},
+		"empty with the keep indicator in an explicit key": {
+			input: "? |+\n",
+			want:  "\"\":\n",
+		},
+		"empty line with the keep indicator": {
+			input: "a: |+\n\n",
+			want:  "a: \"\\n\"\n",
+		},
+		"empty lines with the keep indicator": {
+			input: "a: |+\n\n\n",
+			want:  "a: \"\\n\\n\"\n",
+		},
+		"line of spaces with the keep indicator": {
+			input: "a: |+\n  ",
+			want:  "a: \"\\n\"\n",
+		},
+		"line of spaces with the keep and indentation indicators": {
+			input: "a: |2+\n  \nb: 1\n",
+			want:  "a: \"\\n\"\nb: 1\n",
 		},
 	}
 

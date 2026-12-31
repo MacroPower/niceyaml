@@ -952,9 +952,9 @@ func blockIndent(origin, value string) (int, bool) {
 // origin of the token still holds the source of such a block. When the
 // value of lit is the one that go-yaml reads from the origin, blockValue
 // returns the text that niceyaml reads from the origin. The origin of a
-// block that holds only spaces and line breaks does not show its
-// indentation, so blockValue takes the value of such a block from
-// [blankBlockValue].
+// block without a line, or of one that holds only spaces and line breaks,
+// does not show its indentation. So blockValue takes the value of such a
+// block from [blankBlockValue].
 //
 // BlockValue returns every other value of lit, such as one that a program
 // gave the block. A program that sets the Value of the string node does not
@@ -1015,17 +1015,30 @@ func blockValue(lit *ast.LiteralNode) string {
 	return value
 }
 
-// blankBlockValue returns the value of lit, a block whose origin holds only
-// spaces and line breaks, with the spaces at the end of its last line. The
-// go-yaml parser drops those spaces from the value of a block with the "-"
-// indicator, so it reads "|2-\n    " as "" and not as "  ". The origin does
-// not show the indentation of such a block, which is the digit of the
-// header plus the spaces that [parentIndent] counts. Without a digit, every
-// space of the block is indentation, so blankBlockValue returns the value
-// as it is.
+// blankBlockValue returns the text of lit, a block whose origin is empty or
+// holds only spaces and line breaks.
 //
-// The origin is empty when another token follows the block on a line below.
-// The origin of that token then starts with the lines of the block.
+// The go-yaml parser reads a block with the "+" indicator that does not
+// hold a line as "\n" and not as "". An example is "|+\n" at the end of a
+// text. The origin of that block is empty, but the origin of "|+\n\n" holds
+// its empty line. So blankBlockValue returns "" for the value "\n" with an
+// empty origin. The token of that value must link to the token before it, as
+// each token from the parser does. A token that a program built for its own
+// "\n" does not have that link, so blankBlockValue returns "\n" for it. When
+// a program writes "\n" to the node of a block that the parser misread,
+// blankBlockValue cannot tell the two values apart and returns "".
+//
+// The go-yaml parser also drops the spaces at the end of the last line of a
+// block with the "-" indicator, so it reads "|2-\n    " as "" and not as
+// "  ". BlankBlockValue returns the value of such a block with those spaces.
+// The origin does not show the indentation of the block, which is the digit
+// of the header plus the spaces that [parentIndent] counts. Without a digit,
+// every space of the block is indentation, so blankBlockValue returns the
+// value as it is.
+//
+// The origin of a block with the "-" indicator is empty when another token
+// follows the block on a line below. The origin of that token then starts
+// with the lines of the block.
 //
 // The value of lit must be the value of its token, as [blockValue] checks. A
 // program can replace the token. When [readsBlank] reports that the go-yaml
@@ -1035,13 +1048,17 @@ func blockValue(lit *ast.LiteralNode) string {
 // spaces to both.
 func blankBlockValue(lit *ast.LiteralNode) string {
 	value, header := lit.Value.Value, lit.Start.Value
+	tk := lit.Value.GetToken()
+
+	if value == "\n" && tk.Origin == "" && tk.Prev != nil && strings.Contains(header, "+") {
+		return ""
+	}
 
 	digit := strings.IndexAny(header, "123456789")
 	if digit < 0 || !strings.Contains(header, "-") {
 		return value
 	}
 
-	tk := lit.Value.GetToken()
 	breaks := strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
 	origin := breaks.Replace(tk.Origin)
