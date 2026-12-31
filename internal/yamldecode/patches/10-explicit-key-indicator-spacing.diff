@@ -36,8 +36,8 @@
  			comment = tk.Origin
  		}
 @@ -1132,9 +1133,6 @@
- 	if breaks == "" {
- 		breaks = "\n"
+ 		}
+ 		breaks = lineBreakIn(end.String())
  	}
 -	if anchoredNull(key.Value) {
 -		trimmed += " null"

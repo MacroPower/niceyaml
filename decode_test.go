@@ -48247,6 +48247,10 @@ func TestDocument_Decode_TextOfCommentsOfExplicitKeyIndicatorAndColon(t *testing
 			input: "? # d\r\n  a\r\n: # c\r\n  2\r\n",
 			want:  "? # d\r\n  a\r\n: # c\r\n  2\r\n",
 		},
+		"crlf line breaks around comment lines above the colon": {
+			input: "? a # c\r\n# d\r\n\r\n# e\r\n: 2\r\n",
+			want:  "? a # c\r\n# d\r\n\r\n# e\r\n: 2\r\n",
+		},
 		"empty value": {
 			input: "? # d\n  a\n: # c\n",
 			want:  "? # d\n  a\n: null # c\n",
@@ -48317,7 +48321,8 @@ func TestDocument_Decode_TextOfCommentsOfExplicitKeyWithoutContent(t *testing.T)
 	// tag or an anchor. A tag or an anchor keeps its own line comment.
 	// A key without a tag or an anchor holds a null on the line of the "?".
 	// The comment lines above a tag, an anchor, or the colon keep their
-	// lines. The text reads as the document reads.
+	// lines. The line of the key and the lines of the comments keep their
+	// CRLF line breaks. The text reads as the document reads.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -48401,6 +48406,42 @@ func TestDocument_Decode_TextOfCommentsOfExplicitKeyWithoutContent(t *testing.T)
 		"flow sequence with a comment line": {
 			input: "r: [k, ? # d\n  # c\n  : 2]\n",
 			want:  "r: [k, {? null # d\n  # c\n  : 2}]\n",
+		},
+		"crlf line break after a tag comment": {
+			input: "? !!str # c\r\n: 2\r\n",
+			want:  "? !!str # c\r\n: 2\r\n",
+		},
+		"crlf line break after an anchor comment": {
+			input: "? &x # c\r\n: 2\r\n",
+			want:  "? &x null # c\r\n: 2\r\n",
+		},
+		"crlf line break after an indicator comment": {
+			input: "? # c\r\n: 2\r\n",
+			want:  "? null # c\r\n: 2\r\n",
+		},
+		"crlf line break after an anchor": {
+			input: "? &x\r\n: 2\r\n",
+			want:  "? &x null\r\n: 2\r\n",
+		},
+		"crlf line break after an indicator": {
+			input: "?\r\n: 2\r\n",
+			want:  "? null\r\n: 2\r\n",
+		},
+		"crlf line breaks around comment lines": {
+			input: "? !!str # c\r\n# d\r\n\r\n# e\r\n\r\n: 2\r\n",
+			want:  "? !!str # c\r\n# d\r\n\r\n# e\r\n\r\n: 2\r\n",
+		},
+		"crlf line breaks in a flow mapping": {
+			input: "r: {? !t # c\r\n  # d\r\n  : 2}\r\n",
+			want:  "r: {? !t # c\r\n  # d\r\n  : 2}\r\n",
+		},
+		"crlf line break after an anchor without a colon in a flow sequence": {
+			input: "r: [k, ? &x\r\n  , m]\r\n",
+			want:  "r: [k, {? &x null\r\n       : null\r\n  }, m]\r\n",
+		},
+		"crlf line break after an anchor above a comment line in a flow sequence": {
+			input: "r: [k, ? &x\r\n  # d\r\n  , m]\r\n",
+			want:  "r: [k, {? &x null\r\n       : null\r\n  # d\r\n  }, m]\r\n",
 		},
 	}
 
@@ -59983,6 +60024,10 @@ func TestDocument_Decode_TextOfFlowPlainKeyAboveColon(t *testing.T) {
 		"line comment and crlf line breaks": {
 			input: "v: {a # c\r\n  : 1}\r\n",
 			want:  "{a: # c\r\n   1}\r\n",
+		},
+		"comment line and crlf line breaks": {
+			input: "v: {a # c\r\n  # d\r\n  : 1}\r\n",
+			want:  "{a: # c\r\n  # d\r\n   1}\r\n",
 		},
 		"line comment after a number key": {
 			input: "v: {1 # c\n  : 1}\n",

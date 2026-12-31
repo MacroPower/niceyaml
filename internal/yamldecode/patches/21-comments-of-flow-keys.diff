@@ -835,8 +835,8 @@
  	trimmed := strings.TrimRight(text, " \t\r\n")
  	breaks := strings.Map(func(r rune) rune {
 @@ -2153,5 +2563,15 @@
- 	if breaks == "" {
- 		breaks = "\n"
+ 		}
+ 		breaks = lineBreakIn(end.String())
  	}
 +	if fields := strings.Fields(trimmed); comment != "" && after == "" && !hasColon(n) && isImplicitNull(n.Value) &&
 +		len(fields) > 0 && !strings.HasPrefix(fields[len(fields)-1], "!") {

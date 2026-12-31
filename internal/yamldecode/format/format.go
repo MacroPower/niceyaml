@@ -3829,7 +3829,17 @@ func (f *Formatter) formatNullKeyWithColon(
 		return -1
 	}, text[len(trimmed):])
 	if breaks == "" {
-		breaks = "\n"
+		// The comment or a token after the key holds the line break after
+		// the key. That token can be a comment, the colon, or, for a key
+		// without a colon in a flow collection, a comma or a bracket.
+		var end strings.Builder
+		end.WriteString(text + comment)
+		last := tokenAfter(keyEnd(key))
+		for tk := keyEnd(key); last != nil && tk != last; {
+			tk = tk.Next
+			end.WriteString(tk.Origin)
+		}
+		breaks = lineBreakIn(end.String())
 	}
 	if fields := strings.Fields(trimmed); comment != "" && after == "" && !hasColon(n) && isImplicitNull(n.Value) &&
 		len(fields) > 0 && !strings.HasPrefix(fields[len(fields)-1], "!") {
@@ -3862,9 +3872,17 @@ func (f *Formatter) formatNullKeyWithColon(
 // The text of the key can end with the line break of its line, and the
 // text of the first comment can start with that same line break. The
 // formatter writes that line break once.
+//
+// Each line break that the formatter adds is a CRLF when the origins of the
+// comments hold one, as lineBreakIn returns it.
 func (f *Formatter) formatAboveColon(text string, above []*ast.CommentNode, colon *token.Token) string {
 	text = strings.TrimRight(text, " \t")
 	breaks := lineBreaks(text[len(strings.TrimRight(text, "\r\n")):])
+	var origins strings.Builder
+	for _, cm := range above {
+		origins.WriteString(cm.Token.Origin)
+	}
+	lineBreak := lineBreakIn(origins.String())
 	line := 0
 	for i, cm := range above {
 		tk := cm.Token
@@ -3879,11 +3897,11 @@ func (f *Formatter) formatAboveColon(text string, above []*ast.CommentNode, colo
 		} else {
 			gap = max(tk.Position.Line-line, 1)
 		}
-		text += f.capCommentIndent(f.afterAlias(strings.Repeat("\n", gap) +
+		text += f.capCommentIndent(f.afterAlias(strings.Repeat(lineBreak, gap) +
 			strings.Repeat(" ", tk.Position.Column-1) + body))
 		line = tk.Position.Line
 	}
-	return text + strings.Repeat("\n", max(colon.Position.Line-line, 1)) +
+	return text + strings.Repeat(lineBreak, max(colon.Position.Line-line, 1)) +
 		strings.Repeat(" ", colon.Position.Column-1)
 }
 
@@ -4037,6 +4055,15 @@ func lastValueToken(n ast.Node) *token.Token {
 // lineBreaks counts the line breaks in text. A CRLF counts as one.
 func lineBreaks(text string) int {
 	return strings.Count(normalizeNewLineChars(text), "\n")
+}
+
+// lineBreakIn returns the line break that the formatter adds beside text.
+// That is a CRLF when text holds one, and "\n" otherwise.
+func lineBreakIn(text string) string {
+	if strings.Contains(text, "\r\n") {
+		return "\r\n"
+	}
+	return "\n"
 }
 
 // anchoredNull reports whether n, a node that nullKey reports, holds an
