@@ -351,6 +351,14 @@ func WithoutWarnings(err error) error {
 // carries another severity. A problem that does not carry a mark counts as
 // an error here. It rebuilds each heading over its problems, and counts
 // the problems of a tally again.
+//
+// A document that places a [BindValue] binding reads the error that
+// BindValue bound, and none of the bindings below it. When such a binding
+// heads separate problems, as the binding of a join does, remark marks
+// that error and binds the result with BindValue again. A binding of one
+// problem becomes a copy from [SourceError.remarked] instead. The copy
+// holds the binding that it copies, so [heldErrors.holds] finds the
+// warning of a collector in it.
 func remark(err error, sev severity) error {
 	if isNothing(err) {
 		return err
@@ -364,6 +372,10 @@ func remark(err error, sev severity) error {
 
 	switch x := err.(type) { //nolint:errorlint // The node itself, not a chain search.
 	case *SourceError:
+		if x.free != nil && x.heads() {
+			return BindValue(remark(x.free, sev))
+		}
+
 		return x.remarked(sev)
 
 	case *Error:
@@ -484,7 +496,11 @@ func mark(err error, sev severity) error {
 
 // remarked returns a copy of e with sev marked above each of its problems,
 // as [remark] marks them. A binding of one problem gets the mark above the
-// error it binds, so it keeps its location and its children.
+// error it binds, so it keeps its location and its children. A
+// [BindValue] binding of one problem also gets the mark above the error
+// that BindValue bound, because a document places that error. A BindValue
+// binding that heads separate problems does not reach this method, because
+// remark binds its error again.
 func (e *SourceError) remarked(sev severity) *SourceError {
 	c := e.copied()
 
@@ -519,11 +535,13 @@ func (e *SourceError) remarked(sev severity) *SourceError {
 }
 
 // copied returns a copy of e that builds its own texts, so a caller can
-// change the error that the copy binds.
+// change the error that the copy binds. The copy also holds e, so
+// [heldErrors.collect] finds the binding that it copies.
 func (e *SourceError) copied() *SourceError {
 	return &SourceError{
 		err:     e.err,
 		free:    e.free,
+		copyOf:  e,
 		locErr:  e.locErr,
 		source:  e.source,
 		node:    e.node,
@@ -995,10 +1013,11 @@ func returnedRows(rows []warningRow, result error) []warningRow {
 }
 
 // heldErrors holds the identity of each error that the result of a hook
-// wraps, the result included. It holds only the errors that [hasIdentity]
-// accepts.
+// wraps, the result included, and of each binding that a copy among them
+// copies. It holds only the errors that [hasIdentity] accepts.
 type heldErrors struct {
-	// Each error of the result.
+	// Each error of the result, and each binding that a copy from
+	// [SourceError.copied] in the result copies.
 	errs map[error]struct{}
 	// Each error of the result, with the place of the nearest binding
 	// above it.
@@ -1019,9 +1038,10 @@ type boundIdentity struct {
 }
 
 // collect adds err and every error that it wraps to h. It follows every
-// Unwrap method, and the error that a [BindValue] binding bound. The
-// binding above names the place of err, or is nil for an err that does not
-// stand below a binding.
+// Unwrap method, and the error that a [BindValue] binding bound. For a
+// binding that [SourceError.copied] built, it also adds the binding that
+// it copies. The binding above names the place of err, or is nil for an
+// err that does not stand below a binding.
 func (h heldErrors) collect(err error, above *SourceError) {
 	if err == nil {
 		return
@@ -1047,6 +1067,10 @@ func (h heldErrors) collect(err error, above *SourceError) {
 			return
 		}
 
+		for c := x.copyOf; c != nil; c = c.copyOf {
+			h.errs[c] = struct{}{}
+		}
+
 		h.collect(x.err, x)
 		h.collect(x.free, x)
 
@@ -1061,12 +1085,12 @@ func (h heldErrors) collect(err error, above *SourceError) {
 }
 
 // holds reports whether the result holds the warning of r. It holds the
-// warning when it holds the error of r itself. For a row whose error is a
-// binding, it also holds the warning when it holds the error that a
-// [BindValue] binding bound, because [Rebase] and every Bind place that
-// error anew. It holds the warning as well when it holds the error that
-// the binding binds below a binding at the same place, as a copy that
-// [AsErrors] builds holds it.
+// warning when it holds the error of r itself, or a copy of that error
+// that [SourceError.copied] built. For a row whose error is a binding, it
+// also holds the warning when it holds the error that a [BindValue]
+// binding bound, because [Rebase] and every Bind place that error anew. It
+// holds the warning as well when it holds the error that the binding binds
+// below a binding at the same place.
 func (h heldErrors) holds(r warningRow) bool {
 	if hasIdentity(r.err) {
 		if _, ok := h.errs[r.err]; ok {

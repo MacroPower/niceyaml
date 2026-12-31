@@ -80,6 +80,21 @@ func (c warningCafeDoc) Validate() error {
 	return nil
 }
 
+// loweredSpec is a type whose Validate method lowers two errors that
+// [niceyaml.BindValue] bound to warnings.
+type loweredSpec struct {
+	Seats int    `yaml:"seats"`
+	Wifi  string `yaml:"wifi"`
+}
+
+func (loweredSpec) Validate() error {
+	//nolint:wrapcheck // The decode gets the warnings as AsWarnings marks them.
+	return niceyaml.AsWarnings(niceyaml.BindValue(errors.Join(
+		yamltest.ErrorAt("too many seats", "seats"),
+		yamltest.ErrorAt("open network", "wifi"),
+	)))
+}
+
 // mixedSpec is a type whose Validate method returns an error beside a
 // warning.
 type mixedSpec struct {
@@ -705,6 +720,96 @@ func TestAsErrors(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("a document places the BindValue of a join of warnings as errors", func(t *testing.T) {
+		t.Parallel()
+
+		got := niceyaml.AsErrors(niceyaml.BindValue(errors.Join(legacy, open)))
+		require.EqualError(t, got, stringtest.JoinLF(
+			`$.legacyPricing~: deprecated field "legacyPricing"`,
+			"$.wifi: open network",
+		))
+		require.EqualError(t, doc.Bind(got), stringtest.JoinLF(
+			`cafe.yaml:3:1: $.legacyPricing~: deprecated field "legacyPricing"`,
+			"cafe.yaml:4:7: $.wifi: open network",
+		))
+	})
+
+	t.Run("a strict validator fails on the warnings that it collected", func(t *testing.T) {
+		t.Parallel()
+
+		warnings := niceyaml.NewWarnings()
+
+		err := doc.Validate(warnings.Context(t.Context()), contextValidator(func(ctx context.Context) error {
+			held := niceyaml.NewWarnings()
+			niceyaml.WarnValue(held.Context(ctx), legacy)
+			niceyaml.WarnValue(held.Context(ctx), open)
+
+			return niceyaml.AsErrors(held.Err())
+		}))
+		require.EqualError(t, err, stringtest.JoinLF(
+			"cafe.yaml: 2 errors",
+			`cafe.yaml:3:1: $.legacyPricing~: deprecated field "legacyPricing"`,
+			"cafe.yaml:4:7: $.wifi: open network",
+		))
+		require.NoError(t, warnings.Err())
+	})
+
+	t.Run("a strict validator reports each warning in a value type once", func(t *testing.T) {
+		t.Parallel()
+
+		tcs := map[string]struct {
+			want string
+			held []error
+		}{
+			"one warning": {
+				held: []error{open},
+				want: "cafe.yaml:4:7: $.wifi: rule R1: open network",
+			},
+			"two warnings": {
+				held: []error{legacy, open},
+				want: stringtest.JoinLF(
+					"cafe.yaml: 2 errors",
+					`cafe.yaml:3:1: $.legacyPricing~: rule R1: deprecated field "legacyPricing"`,
+					"cafe.yaml:4:7: $.wifi: rule R1: open network",
+				),
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				warnings := niceyaml.NewWarnings()
+
+				err := doc.Validate(warnings.Context(t.Context()), contextValidator(func(ctx context.Context) error {
+					held := niceyaml.NewWarnings()
+					for _, warning := range tc.held {
+						niceyaml.WarnValue(held.Context(ctx), notedError{notes: []string{"rule R1"}, err: warning})
+					}
+
+					return niceyaml.AsErrors(held.Err())
+				}))
+				require.EqualError(t, err, tc.want)
+				require.NoError(t, warnings.Err())
+			})
+		}
+	})
+
+	t.Run("a strict validator reports a warning that it marked again once", func(t *testing.T) {
+		t.Parallel()
+
+		warnings := niceyaml.NewWarnings()
+
+		err := doc.Validate(warnings.Context(t.Context()), contextValidator(func(ctx context.Context) error {
+			held := niceyaml.NewWarnings()
+			niceyaml.WarnValue(held.Context(ctx), notedError{notes: []string{"rule R1"}, err: open})
+
+			return niceyaml.AsErrors(niceyaml.AsWarnings(niceyaml.AsErrors(held.Err())))
+		}))
+		require.EqualError(t, err, "cafe.yaml:4:7: $.wifi: rule R1: open network")
+		require.NoError(t, warnings.Err())
+	})
 }
 
 func TestAsErrors_WrapperBranches(t *testing.T) {
@@ -1035,6 +1140,70 @@ func TestAsWarnings(t *testing.T) {
 		var rule *ruleError
 
 		assert.ErrorAs(t, got, &rule)
+	})
+
+	t.Run("a document places the error that BindValue bound as warnings", func(t *testing.T) {
+		t.Parallel()
+
+		tcs := map[string]error{
+			"a plain error":           errors.New("no menu"),
+			"a join of one error":     errors.Join(errors.New("no menu")),
+			"a join of two errors":    errors.Join(seats, unknown),
+			"a summary of two errors": niceyaml.NewSummary("2 violations", seats, unknown),
+		}
+
+		for name, err := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				got := doc.Bind(niceyaml.AsWarnings(niceyaml.BindValue(err)))
+				require.EqualError(t, got, doc.Bind(niceyaml.AsWarnings(err)).Error())
+				require.NoError(t, niceyaml.WithoutWarnings(got))
+			})
+		}
+	})
+
+	t.Run("a deep nest of BindValue results becomes warnings", func(t *testing.T) {
+		t.Parallel()
+
+		// A mark that visits each level twice doubles its time with each
+		// level, and does not finish at this depth.
+		err := errors.New("no menu")
+		for range 64 {
+			err = niceyaml.BindValue(errors.Join(err, seats))
+		}
+
+		assert.False(t, niceyaml.HasErrors(doc.Bind(niceyaml.AsWarnings(err))))
+	})
+
+	t.Run("a Validate method that lowers bound errors passes", func(t *testing.T) {
+		t.Parallel()
+
+		warnings := niceyaml.NewWarnings()
+
+		_, err := doc.Decode[loweredSpec](warnings.Context(t.Context()))
+		require.NoError(t, err)
+		require.EqualError(t, warnings.Err(), stringtest.JoinLF(
+			"cafe.yaml: 2 warnings",
+			"cafe.yaml:1:8: warning: $.seats: too many seats",
+			"cafe.yaml:4:7: warning: $.wifi: open network",
+		))
+	})
+
+	t.Run("a validator that wraps a warning in a value type reports it once", func(t *testing.T) {
+		t.Parallel()
+
+		warnings := niceyaml.NewWarnings()
+		open := niceyaml.NewWarning("open network", niceyaml.AtPath(paths.Doc().Child("wifi")))
+
+		err := doc.Validate(warnings.Context(t.Context()), contextValidator(func(ctx context.Context) error {
+			held := niceyaml.NewWarnings()
+			niceyaml.WarnValue(held.Context(ctx), notedError{notes: []string{"rule R1"}, err: open})
+
+			return fmt.Errorf("lint: %w", niceyaml.AsWarnings(held.Err()))
+		}))
+		require.NoError(t, err)
+		require.EqualError(t, warnings.Err(), "cafe.yaml:4:7: warning: $.wifi: lint: rule R1: open network")
 	})
 }
 

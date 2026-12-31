@@ -2096,6 +2096,10 @@ type SourceError struct {
 	// leaves the message as it is. It is nil when Error puts a position or
 	// a name in front, or when the first line did not come from a binding.
 	lead *SourceError
+	// The binding that [SourceError.copied] copied this one from. It is nil
+	// for every other binding. [heldErrors.collect] reads it, so a copy
+	// with a severity counts as the warning that it copies.
+	copyOf *SourceError
 	// What a detached binding keeps of the source and the document it was
 	// bound in, in place of source and node, which are nil. Both are nil
 	// for a binding that holds its source. A detached binding that was not
