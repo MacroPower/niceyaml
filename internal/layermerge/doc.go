@@ -9,16 +9,9 @@
 // sequence that an [Appends] names adds its elements to the sequence below
 // it instead.
 //
-// In a layer above the lowest one that holds a value, a written null keeps
-// its key out of the merged value. Such a null does not have a tag, or it
-// has one that keeps it a null, as in "!!null ~". An anchor can come before
-// or after that tag. A tag on an alias of a null is not a tag of the null
-// itself.
-//
-// The entry of a null that keeps its key out remains in the value as a
-// removed one, so an error about its key finds that null. Every other null
-// keeps the value below it. A sequence keeps each null inside it, also
-// under the keys of its elements.
+// In a layer above the lowest one that holds a value, a written null, such
+// as "~", removes its key. Every other null, such as a missing value, keeps
+// the value below it.
 //
 // [Value.Layer] is the index of the layer that a value comes from.
 // [Value.ErrorLayer] returns the index of the layer that an error at the

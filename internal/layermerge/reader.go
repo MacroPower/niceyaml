@@ -40,32 +40,12 @@ var errNoScalarText = errors.New("node has no text to merge")
 // preamble of one of them. So each tag of the value names the tag that it
 // names in its own document, whatever the %TAG directives of the merged
 // document declare. A tag whose handle a directive of its own document
-// declares reads in its verbatim form. So "!e!y" reads as
-// "!<tag:x,2000:y>" when a directive gives "!e!" the prefix "tag:x,2000:".
-// A "!!" tag also reads in its verbatim form when a "%TAG !!" directive
-// gives it a prefix other than "tag:yaml.org,2002:". Every other tag keeps
-// its text.
+// declares reads in its verbatim form, as [yamlscan.TagHandles.Verbatim]
+// gives it.
 //
-// A tag on an alias of a scalar reads the value of the anchor, but a tag on
-// the scalar itself reads its text. So after "x: &x 0x10", the value of
-// "!!str *x" takes the text `!!str "16"` and not "!!str 0x10".
-// [Reader.respell] gives that text.
-//
-// The read counts the text that [Text] writes for the content that each
-// alias of the layer copies, and takes its bytes off Budget:
-//
-//   - An alias at the place of a value takes the bytes that Text writes
-//     for its copy at that place.
-//   - An alias under a `<<` merge key takes the bytes that Text writes for
-//     each entry that it brings into the mapping.
-//   - An alias at the key of an entry takes the bytes that Text writes for
-//     the key.
-//
-// Each count leaves out the bytes that the aliases inside the copy took,
-// so each byte of alias text counts once. The levels of the layer above
-// the place of an alias and the levels of its copy count against the depth
-// bound. A read past a bound fails with an [*aliasing.ExpansionError] at
-// the outermost alias of the layer whose text passed the bound.
+// The text that [Text] writes for the aliases of the layer counts once
+// against Budget, as [aliasing.Budget] describes. A read past a bound fails
+// with an [*aliasing.ExpansionError].
 type Reader struct {
 	// Ctx cancels the read. The read can run long, because it copies the
 	// anchor of each alias in full.
@@ -108,7 +88,7 @@ type Reader struct {
 	// copied last.
 	outer *ast.AliasNode
 	// Budget bounds the text that the read writes for the aliases of the
-	// layer, as [Reader] describes. A bound of zero is off.
+	// layer, as [aliasing.Budget] describes. A bound of zero is off.
 	Budget aliasing.Budget
 	// Layer is the index of the layer among the layers the merge reads.
 	// Each value the read returns holds it as [Value.Layer].
