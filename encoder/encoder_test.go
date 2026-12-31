@@ -7004,6 +7004,65 @@ func TestMarshal_documentUnderNodeAST(t *testing.T) {
 	}
 }
 
+// TestMarshal_emptyDocumentInRefusedKeyAST checks that an encode refuses an
+// empty document that a program put under the tag of a key, when a decode
+// refuses an empty node under that tag. The error names the tag.
+func TestMarshal_emptyDocumentInRefusedKeyAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		// Holds an anchor on the node that the document replaces.
+		input string
+		msg   string
+	}{
+		"int tag": {
+			input: "!!int &x 1 : 2\n",
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		"float tag before a second entry": {
+			input: "!!float &x 1 : 2\nz: *x\n",
+			msg:   "value does not encode: empty node under the !!float tag",
+		},
+		"int tag in an explicit key": {
+			input: "? !!int &x 1\n: 2\n",
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		"int tag in a flow mapping": {
+			input: "{!!int &x 1 : 2}\n",
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root := goYAMLBody(t, tc.input)
+
+			var held *ast.AnchorNode
+
+			astnode.Inspect(root, func(n ast.Node) bool {
+				if anchor, ok := n.(*ast.AnchorNode); ok {
+					held = anchor
+				}
+
+				return true
+			})
+
+			require.NotNil(t, held)
+
+			held.Value = goYAMLDocument(t, "---\n")
+
+			before := root.String()
+
+			_, err := encoder.Marshal(t.Context(), root)
+			require.ErrorIs(t, err, encoder.ErrEncode)
+			require.EqualError(t, err, tc.msg)
+			assert.Equal(t, before, root.String())
+		})
+	}
+}
+
 // TestMarshal_nodeWithoutPositionAST checks an encode of a node that a
 // program built without a position and put in a parsed collection.
 func TestMarshal_nodeWithoutPositionAST(t *testing.T) {
@@ -8910,6 +8969,41 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			input: yamltest.FirstDocument(t, "{!!bool &a : 1, b: *a}").AST(),
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: empty node under the !!bool tag",
+		},
+		"block mapping AST with empty int key and anchor": {
+			input: yamltest.FirstDocument(t, "!!int &x : 2\n").AST(),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		"block mapping AST with empty float key and anchor": {
+			input: yamltest.FirstDocument(t, "!!float &x : 2\n").AST(),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!float tag",
+		},
+		"block mapping AST with empty bool key and anchor": {
+			input: yamltest.FirstDocument(t, "!!bool &x : 2\n").AST(),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!bool tag",
+		},
+		"block mapping AST with empty timestamp key and anchor": {
+			input: yamltest.FirstDocument(t, "!!timestamp &x : 2\n").AST(),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!timestamp tag",
+		},
+		"block mapping AST with empty verbatim int key and anchor": {
+			input: yamltest.FirstDocument(t, "!<tag:yaml.org,2002:int> &x : 2\n").AST(),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		"block mapping AST with alias of anchor on empty int key": {
+			input: yamltest.FirstDocument(t, "a: 1\n!!int &x : 2\nz: *x\n").AST(),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
+		},
+		"nested block mapping AST with empty int key and anchor": {
+			input: yamltest.FirstDocument(t, "- a:\n    !!int &x : 2\n").AST(),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: empty node under the !!int tag",
 		},
 		"marshaled flow mapping with empty timestamp explicit key": {
 			input: map[string]rawYAML{"k": "{? !!timestamp }"},

@@ -2492,6 +2492,12 @@ func blockColumn(node ast.Node) int {
 // [quoter.emptyTag] write such a key. The node under the tag takes the
 // column of the tag and the token before it.
 //
+// The encode refuses an empty node under a tag in [emptyRefusedTags]. Such
+// a tag prints on the empty node itself, without the anchors between the
+// two, as in "!!int : 2" for "!!int &x : 2". So [emptyScalarFinder] finds
+// the empty node in the parse of the text and names the tag in the error.
+// With the anchor, the text "!!int &x: 2" reads back as the number 2.
+//
 // Scalar reports whether key stands under a tag in [scalarTags]. Under
 // such a tag, go-yaml reads null as another value than the empty node,
 // such as the string "null" under "!!str". So the empty node there keeps
@@ -2506,12 +2512,21 @@ func printableKey(key ast.MapKeyNode, scalar bool) (ast.MapKeyNode, bool) {
 			return key, false
 		}
 
-		null, empty := unanchor(value).(*ast.NullNode)
-		if empty && null.Token.Type == token.ImplicitNullType &&
-			!scalarTags[yamlscan.CoreTag(n.Start.Value)] {
-			c, _ := printableKey(value, false)
+		if null, ok := unanchor(value).(*ast.NullNode); ok && null.Token.Type == token.ImplicitNullType {
+			name := yamlscan.CoreTag(n.Start.Value)
 
-			return movedKey(c, n.Start), true
+			if !scalarTags[name] {
+				c, _ := printableKey(value, false)
+
+				return movedKey(c, n.Start), true
+			}
+
+			if emptyRefusedTags[name] {
+				tag := *n
+				tag.Value = null
+
+				return &tag, true
+			}
 		}
 
 		c, ok := printableKey(value, true)
