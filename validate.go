@@ -2147,9 +2147,10 @@ func mustValidators(fn string, validators []Validator) {
 //	svc.yaml:2:7: $.port: 0 is less than 1
 //
 // A context that ends stops the run, as the Cancellation section of the
-// package documentation describes. MultiValidator copies the validators it
-// gets, so a caller that edits the slice it passed does not change the
-// Validator.
+// package documentation describes. The run then returns the error of
+// the context, or the error of the validator that saw the context end.
+// MultiValidator copies the validators it gets, so a caller that edits
+// the slice it passed does not change the Validator.
 //
 // MultiValidator panics if a validator is nil, including one that holds a
 // nil pointer or func. [NoValidator] returns the validator that passes
@@ -2288,11 +2289,13 @@ func SkipEmpty(v Validator) Validator {
 // the [Warnings] collector of its context, bound at the Node that v
 // checked. Each presumes the document at fault for each error and each
 // warning of v that does not declare anything, as [Node.Validate] does,
-// even for a direct call to its Check. A path that does not select a Node
-// passes. An error from Node.Nodes comes back as Node.Nodes returns it,
-// and a document that did not parse returns the error of its parse. A
-// context that ends stops the run, as the Cancellation section of the
-// package documentation describes.
+// even for a direct call to its Check. A path that does not select a
+// Node passes. An error from Node.Nodes comes back as Node.Nodes
+// returns it, and a document that did not parse returns the error of
+// its parse. A context that ends stops the run, as the Cancellation
+// section of the package documentation describes. The run then returns
+// the error of the context, or the error that v returned on the Node
+// where the context ended.
 //
 // Each panics if v is nil, including a v that holds a nil pointer or func.
 func Each(path paths.Path, v Validator) Validator {

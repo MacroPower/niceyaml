@@ -177,31 +177,25 @@
 // returns the comments and directives above the content of a document. A
 // file that opens with a license header thus holds one document.
 //
-// Each document parses on its own, so a YAML syntax error fails only the
-// document that holds it. The [Node] of a document that did not parse
-// keeps its place among the documents of the file. [Node.Err] returns the
-// error of its parse, and so do the methods that Node.Err lists, such as
-// [Node.Decode] and [Node.Validate]. [Node.AST] returns nil for it, and
-// [Node.View] renders its lines as it renders those of any document.
+// Each document parses on its own, so a YAML syntax error fails only
+// the document that holds it. Two documents that parse together fail
+// together instead, as [Source.AllDocuments] describes. The [Node] of a
+// document that did not parse keeps its place among the documents of
+// the file. [Node.Err] returns the error of its parse, and so do the
+// methods that Node.Err lists, such as [Node.Decode] and
+// [Node.Validate]. [Node.AST] returns nil for it, and [Node.View]
+// renders its lines as it renders those of any document.
 //
-// A Source reads YAML 1.2. Its tokenizer and parser follow the spec where
-// go-yaml's lexer and parser misread a text. A document that YAML refuses
-// fails with a syntax error, also where go-yaml reads it. A document that
-// go-yaml refuses or reads as another value reads as YAML reads it. So
-// [yaml.Unmarshal] and a decode of a Source can give different results for
-// one text.
+// A Source reads YAML 1.2 as the spec does, also where the lexer and
+// the parser of go-yaml misread a text. So [yaml.Unmarshal] and a
+// decode of a Source can give different results for one text. A
+// document that YAML refuses fails with a syntax error, even where
+// go-yaml reads it.
 //
-// A syntax error names the line and the column where the scanner found the
-// fault. The scanner can find a fault inside a token, such as a tab in the
-// indent of a block scalar. The error of such a fault can name the first
-// character of the token rather than the character at fault. Lines count
+// A syntax error names the line and the column where the scanner found
+// the fault. For a fault inside a token, such as a tab in the indent of
+// a block scalar, that place can be the start of the token. Lines count
 // as [tokens.Tokenize] counts them, so a CRLF is one line break.
-//
-// A document that a directive follows, without a "..." marker that ends
-// the document first, parses together with the document after the
-// directive. A syntax error in either document thus fails both, and both
-// return that one error. The two documents also share one count of the
-// document byte limit of [WithDocumentByteLimit].
 //
 // [Source.File] returns the errors of the documents that did not parse in
 // one [*SourceError] bound to the Source, and [Bindings] yields the error
@@ -209,10 +203,7 @@
 // each error of a document past a limit of the Source matches [ErrLimit].
 //
 // A text that is not UTF-8 does not parse at all. The whole text is one
-// document whose error matches [ErrEncoding]. A document that holds a
-// character that YAML does not allow, such as U+0001 in "k: x\x01y", fails
-// with an error that matches ErrSyntax and not ErrEncoding, because the
-// text is UTF-8.
+// document whose error matches [ErrEncoding].
 //
 // A document without content is empty, as [Node.IsEmpty] reports. A
 // trailing "---" leaves one, as in `name: x\n---\n`. So does a Helm
@@ -227,16 +218,11 @@
 // counts every document. A document below an empty one thus has an index
 // larger than its place among the documents that Source.Documents returns.
 //
-// For a file without content, Source.Documents returns one empty document.
-// Files without content include an empty file, a file of only whitespace
-// or comments, and a stream of only "..." markers. A file of only empty
-// documents is one too, and Source.Documents returns the first of those
-// documents. The YAML spec does not find a document in a stream of markers
-// alone. Niceyaml departs from the spec so that such a file reads as an
-// empty file does. The empty document decodes to the zero value, and a
-// schema that requires a mapping rejects it. [SkipEmpty] wraps a validator
-// so that it passes an empty document, for a caller whose file might be
-// empty as a whole.
+// For a file without content, such as an empty file or a file of only
+// comments, Source.Documents returns one empty document. It decodes to
+// the zero value, and a schema that requires a mapping rejects it.
+// [SkipEmpty] wraps a validator so that it passes an empty document,
+// for a caller whose file might be empty as a whole.
 //
 // # Errors
 //
@@ -252,44 +238,20 @@
 // path.
 //
 // An error from a method of a [Node], such as [Node.DecodeAt], is bound
-// already. A wrapper around it reads as the same wrapper inside the
-// binding does. A [Validator] that adds "decode price:" to such an error
-// with [fmt.Errorf] thus gets the row "cfg.yaml:4:3: $.price: decode
-// price: not found". The row reads the same when the call joins that
-// problem with others.
+// already, and a wrapper around it can still add context. A [Validator]
+// that adds "decode price:" to such an error with [fmt.Errorf] thus
+// gets the row "cfg.yaml:4:3: $.price: decode price: not found".
 //
 // [Problems] yields that problem with "not found" as its
-// [ErrorTree.Message] and "decode price" as its [ErrorTree.Context] in
-// both cases. A wrapper around several problems is a heading above them,
-// and each of those problems reports the text of the wrapper as its
-// context too. A report thus carries the same message and the same context
-// for a problem, however many other problems the wrapper holds.
+// [ErrorTree.Message] and "decode price" as its [ErrorTree.Context],
+// however many other problems the wrapper holds. A report reads both
+// from Problems. The message of the wrapper itself keeps the position
+// behind the context, as [fmt.Errorf] wrote it.
 //
-// The problem is an [*Error] or a binding. An error that holds neither,
-// such as the error of [os.Open], is the exception. It keeps the text of
-// each wrapper that shares its row in its message. Its context holds only
-// the text of the headings above it, as [ErrorTree.Context] describes.
-//
-// In a join, the [SourceError.Message] of the binding that niceyaml builds
-// around the wrapper holds "decode price: not found", and so does the mark
-// in the excerpt. [errors.As] on a lone wrapper finds the binding inside
-// it, whose message is "not found", so a report reads its fields from
-// Problems. The message of the wrapper itself keeps the position behind
-// the context, as [fmt.Errorf] wrote it.
-//
-// An [Invalid], [Unchecked], or [Locate] with a location around such an
-// error does not move it, because the binding resolved its location in the
-// document. The excerpt then marks the value that the method read, and the
-// details of the options still show. A binding whose location did not
-// resolve takes the location of the options instead. So does an error of
-// another source, such as an included file, and its row then names both
-// files.
-//
-// Each bound problem of a join keeps its own place, whether a source bound
-// the whole join or that problem alone. The location of the options does
-// not show on it, as [Locate] describes. An included file whose check
-// returns several problems thus reads "inc.yaml:1:6: $.key: bad key" and
-// "inc.yaml:2:7: $.port: bad port".
+// A location that [Invalid], [Unchecked], or [Locate] puts around a
+// bound error does not move it, because the binding already resolved
+// its location. Locate describes the exceptions, such as the error of
+// an included file.
 //
 // Each error plays one of three roles. A problem is one thing wrong, such
 // as an Error from [NewError]. A detail from [WithDetails] explains a
@@ -315,39 +277,21 @@
 // characters at fault. An Error with both binds at the characters and
 // names the path in its message without resolving it.
 //
-// A go-yaml error holds a token. [Node.Bind], [Source.Bind],
-// [Node.Validate], and a decode each read that token, whether the error
-// comes bare or inside wrappers. A go-yaml error at a token of the parse
-// of the document, such as the [*yaml.TypeError] of [yaml.NodeToValue] on
-// [Node.AST], binds at that token with the `$` path of its value. A
-// go-yaml error at any other token does not carry a location. The tokens
-// of another parse, such as the parse of the bytes that an UnmarshalYAML
-// method decodes again, are such tokens. So are the tokens of
-// [Source.Tokens] and [Node.Tokens], because the Source builds them apart
-// from its parse. [AtToken] locates an [Error] at a token of
-// Source.Tokens.
+// A go-yaml error holds a token. An error at a token of the parse of
+// the document, such as the [*yaml.TypeError] of [yaml.NodeToValue] on
+// [Node.AST], binds at that token with the `$` path of its value. An
+// error at any other token, such as one of another parse of the text,
+// does not carry a location. [AtToken] locates an [Error] at a token of
+// [Source.Tokens].
 //
-// A decode words each rejection of the decoder as the Decoding section
-// describes. Every other go-yaml error takes its own message without the
-// excerpt that go-yaml draws, so the message is one line. That message
+// A bound go-yaml error takes a message of one line without the excerpt
+// that go-yaml draws, and so does a wrapper that [fmt.Errorf] builds
+// around it. A wrapper that rewrites the text of the error, such as
+// with the %q verb, keeps the lines of that excerpt in its message. It
+// keeps them for a Source with excerpts off too. The bound message
 // escapes each control character, as the message of a decode does.
-// [errors.As] still finds the go-yaml error, and a program that prints
-// that error itself prints the excerpt of go-yaml.
-//
-// Each wrapper above the go-yaml error takes the shorter, one-line text in
-// its own message, whether [fmt.Errorf] builds it or its Unwrap method
-// returns one error or several. The wrapper takes the shorter text only
-// when its message copies the full text of go-yaml unchanged. Wrappers
-// that rewrite that text, such as one that indents each line or one that
-// quotes the text with %q, keep the excerpt of go-yaml in their messages.
-//
-// A join leaves each of its branches to a binding of its own and keeps the
-// full text of go-yaml in its message. Such a join is an error from
-// [errors.Join], or an error of a type of its own whose message lists the
-// messages of its branches one per line. A wrapper that [fmt.Errorf]
-// builds takes the shorter text even when its message lists its branches
-// one per line. The binding of a wrapper above a join prints the shorter
-// text of each go-yaml error in that join too.
+// [errors.As] still finds the go-yaml error, whose own text holds the
+// excerpt.
 //
 // A path starts at one of two points, as in RFC 9535 JSONPath. A `$` path
 // reads from the root of the document, and an `@` path reads from the
@@ -361,15 +305,12 @@
 // as an `@` path does. The binding writes the path as the document spells
 // it, so a check of decoded values names an entry by its decoded key.
 //
-// A heading can carry a location, such as a join that [Invalid] locates or
-// a summary that [Error.With] locates. Such a heading gives its location
-// to each problem below it that does not carry one. A problem with a
-// location of its own keeps it, and a detail does not gain one. A lower
-// heading that does not have a location takes the location and gives it to
-// the problems below it. The nearest heading with a location wins. A
-// [Rebase] between the heading and a problem points the problem at its
-// base instead, so whichever of the two lies nearer the problem gives it
-// its location.
+// A heading can carry a location, such as a join that [Invalid] locates
+// or a summary that [Error.With] locates. Such a heading gives its
+// location to each problem below it that does not carry one. A problem
+// with a location of its own keeps it, and a detail does not gain one.
+// The location nearest the problem wins, whether a heading, a located
+// Error, or the base of a [Rebase] gives it.
 //
 // A join does not have a line of its own, so the location of a join shows
 // only on the lines of the problems that take it:
@@ -378,38 +319,9 @@
 //	// cfg.yaml:4:10: $.license: file is too large
 //	// cfg.yaml:4:10: $.license: too many keys
 //
-// When every problem of the join carries a location of its own, the
-// location of the join does not show.
-//
-// A located Error around a single located Error follows the same rule. The
-// located Error nearest the problem wins, and its location stands whole,
-// so a path above it does not join a range below it. A [Rebase] below the
-// located Error points a problem without a location at its base, as it
-// does for each problem of a join. A summary from [NewSummary] returns a
-// lone problem as it is. When errs holds one violation at
-// `$.license.owner` that no source bound, the result here still reports it
-// at that path, as it does beside a second violation:
-//
-//	return niceyaml.Invalid(niceyaml.NewSummary(msg, errs...), niceyaml.AtPath(licensePath))
-//
-// A binding of another source, or a binding whose location did not
-// resolve, follows the rule for bindings that [Locate] describes. Such a
-// binding takes the location around it when it stands alone, and it keeps
-// its own place as one problem of a join or a summary.
-//
-// [Error.With] replaces the location of the Error it is called on and of
-// each located Error on its cause chain. The first heading on that chain
-// ends it. Each problem of the heading keeps its own location or takes the
-// location that With sets, so a located Error between the two does not
-// show. A located heading below a [Rebase] on the chain keeps its
-// location, on its own line and on the lines of its problems, as Rebase
-// describes. A binding below whose location resolved keeps its location,
-// as [Locate] describes.
-//
-// A caller that moves a single problem to a coarser place finds its Error
-// with [errors.As] and calls With on it. A caller that wants a path beside
-// the range of a helper's Error calls With on that Error, which keeps the
-// range.
+// [Error.With] replaces a location. A caller that moves a single
+// problem to a coarser place finds its Error with [errors.As] and calls
+// With on it.
 //
 // The code that builds an error declares whether the document is at fault
 // for it or the check could not run. A location never decides that
@@ -449,44 +361,33 @@
 // direct call to its Check presumes the fault for that validator.
 //
 // An Error from Unchecked on the cause chain of the error that a check
-// returns turns the presumption off. An I/O error that a check wraps in
-// Unchecked is thus not a fault, and it does not match ErrDecode. An Error
-// from Locate leaves the presumption on. An Unchecked around a join turns
-// the presumption off for each branch that it heads. An Unchecked in one
-// branch turns it off for that branch alone, in a join or in a wrapper
-// that has several %w verbs and heads several problems. A declared fault
-// still holds anywhere on the chain, so NewError inside Unchecked and
-// Unchecked inside Invalid are faults.
-//
-// When any branch of the result of a check matches [context.Canceled] or
-// [context.DeadlineExceeded], niceyaml does not presume a fault for any of
-// its branches, with Unchecked or without it. Only a branch that declares
-// a fault, as one from NewError or Invalid does, is still a fault. The
-// Cancellation section describes that rule. The same holds for the result
-// of a check when any branch of it holds a [PanicError].
+// returns turns the presumption off, as Unchecked describes. An I/O
+// error that a check wraps in Unchecked is thus not a fault, and it
+// does not match ErrDecode. A declared fault still holds anywhere on
+// the chain. The presumption also skips a result that holds the error
+// of a context that ended or a [PanicError], as the Cancellation
+// section describes.
 //
 // A wrapper that [fmt.Errorf] builds with several %w verbs heads the
-// branches that are problems, as a join does. Each other branch reads as a
-// sentinel. The wrapper shows the text of a sentinel, but a sentinel is
-// not a problem of its own.
+// branches that are problems, as a join does. Each other branch reads
+// as a sentinel. The wrapper shows the text of a sentinel, but a
+// sentinel is not a problem of its own.
 //
-// A branch is a problem when it carries a location or errors below it. So
-// is a branch that holds an Error that declares a fault, declares that its
-// check could not run, or marks a severity. These Errors come from calls
-// such as NewError, [NewWarning], Invalid, Unchecked, and [AsErrors]. A
-// wrapper with one such branch is that problem, so a sentinel in front of
-// a warning leaves one warning:
+// A branch with a location is a problem. So is a branch that declares
+// something, such as an Error from NewError, [NewWarning], Invalid, or
+// Unchecked. A sentinel in front of a warning thus leaves one warning:
 //
 //	return fmt.Errorf("%w: %w", ErrLegacy, niceyaml.NewWarning("legacy layout"))
 //
-// Readers cannot distinguish a plain error, such as one from [errors.New],
-// from a sentinel, so a plain error beside a problem reads as a sentinel
-// too. Return separate problems with [errors.Join], or build each with
-// NewError, Invalid, or Unchecked. Invalid does not declare anything for
-// the error of a context that ended. An Error from Invalid without a
-// location around such an error thus reads as a sentinel as well. An Error
-// from Locate without a location or details reads as the error it wraps
-// does, so one around a plain error reads as a sentinel too.
+// Readers cannot distinguish a plain error from a sentinel. So a plain
+// error, such as one from [errors.New] or an I/O error, reads as a
+// sentinel too. Beside a violation, it does not keep [IsInvalid] from
+// reporting the wrapper. Beside a warning, the wrapper is one warning,
+// and a check that failed passes. The error of a context that ended
+// reads as a sentinel too, also inside Invalid. But a wrapper of that
+// error and one violation is not a fault, so IsInvalid reports false
+// for it. Return separate problems with [errors.Join], or build each
+// with NewError, Invalid, or Unchecked.
 //
 // [IsInvalid] reports whether the document is at fault for every problem
 // of an error. A caller reads the answer to pick a status code or an exit
@@ -497,72 +398,35 @@
 // go-yaml. A public endpoint that answers such a document with a 4xx
 // status thus tests for the PanicError before it asks IsInvalid.
 //
-// A plain I/O error beside violations in one wrapper with several %w verbs
-// reads as a sentinel, so IsInvalid does not count it. IsInvalid counts it
-// in a join of the two, and in the wrapper when Unchecked wraps the I/O
-// error. A wrapper that is one problem does not declare a fault when a
-// branch holds the error of a context that ended. Invalid does not declare
-// a fault for that error either.
-//
 // A check that runs on a value inside a document reports `@` paths that
 // read from that value. [Rebase] puts the path of the value in front of
-// each `@` path in the tree of an error, details included. It also points
-// each problem that does not carry a location at the value itself. A
-// heading with a location inside the rebased error gives that location to
-// the problems below it instead. Rebase does not change a `$` path, a
-// position, or a range, and rebases compose. A decode rebases what every
-// nested [SelfValidator], every nested [SelfValidatorContext], and every
-// function from WithValueCheck returns.
+// each `@` path, and it points each problem without a location at the
+// value itself. A [Node] from [Node.At] or [Node.Nodes] binds an error
+// the same way. An error that a check binds through the Node of its
+// value thus does not need a Rebase. A decode rebases what each check
+// of a nested value returns.
 //
-// A [Node] from [Node.At] or [Node.Nodes] binds an error as a Rebase under
-// its own path does. An error that a check binds through the Node of its
-// value thus does not need a Rebase. A path names a map key as the
-// document spells it, so a base that a program builds from a decoded key
-// can miss. For example, the key 0x10 of a map[int]T decodes to 16, and a
-// base with the key 16 misses it. [AtData] locates an error by the names
-// of decoded data instead. The Node that binds the error writes the path
-// as the document spells it, and a Rebase puts its base in front of the
-// names.
+// Binding resolves each location once. A check for a required field
+// names a path to a value that the document does not hold. Such a path
+// binds at the nearest node that the document holds along it, such as
+// the key of the mapping that lacks the field. [SourceError.Nearest]
+// reports that node.
 //
-// Binding resolves each location once. A check for a required field names
-// a path to a value that the document does not hold. Such a path binds at
-// the nearest node that the document holds along it, whatever selector
-// misses. A mapping that lacks a key, a sequence too short for an index,
-// and a null bind at the key of their entry. A scalar that a path tries to
-// enter binds at its own text. A path that enters an alias the document
-// cannot follow binds at the alias. One such alias refers to an anchor in
-// a reference document.
-//
-// A [SelfValidator], a [SelfValidatorContext], or a function from
-// WithValueCheck can return an error below a value that decodes itself.
-// Such an error binds at that value when its path does not bind at any
-// node of the document, such as a wildcard path. [SourceError.Nearest]
-// reports the node in each case.
-//
-// Any other location that does not resolve costs the binding its position.
-// A wildcard path, a path in a document without content, and a line past
-// the end of the source are such locations. [SourceError.Unresolved] then
-// returns the reason, such as [ErrOutOfRange] for a line that the source
-// does not hold, or [ErrPathNeedsDocument] for a path without a single
-// document to resolve in. Such a binding names its source in front of the
-// message, and [FormatError] prints the reason in place of its excerpt.
+// Any other location that does not resolve costs the binding its
+// position, such as a wildcard path or a line past the end of the
+// source. [SourceError.Unresolved] then returns the reason. Such a
+// binding names its source in front of the message, and [FormatError]
+// prints the reason in place of its excerpt.
 //
 // An error that is or wraps a [*SourceError] is already bound, unless an
 // [*Error] above it carries a location, heads errors, or holds details.
 // [Rebase] and every Bind method return a bound error as it is.
 //
-// The error that [BindValue] returns is the exception. BindValue binds an
-// error about a value that did not come from a document, such as the body
-// of a request. Its text names each path from that value, as in "$.port: 0
-// is less than 1". It does not stand in a document, so a document can
-// still place it.
-//
-// Rebase and every Bind method read that error as the error that BindValue
-// built it from. A decode places it at the value whose Validate method,
-// ValidateContext method, [Validator], or function from WithValueCheck
-// returned it. A wrapper around it keeps its own text, after the position
-// and the path. Placing it builds a new error and leaves the error from
-// BindValue as it is:
+// The error that [BindValue] returns is the exception. BindValue binds
+// an error about a value that did not come from a document, such as the
+// body of a request. A document can still place that error. Rebase,
+// every Bind method, and a decode read it as the error that BindValue
+// built it from:
 //
 //	err := engine.ValidateValue(cfg.Request)
 //
@@ -705,29 +569,14 @@
 // gets a collector of its own, because Report returns every warning that
 // the collector holds.
 //
-// Of the lines of its file, a detached error keeps only the lines that its
-// excerpts show. Those include the excerpt that go-yaml renders for each
-// syntax error and decode error, a fixed number of lines around the token
-// of the error. The memory that those lines take thus grows with the
-// number of problems and with the context lines around each. It does not
-// grow with the length of the file, with two exceptions. One line of a
-// scalar that spans several lines carries the value of the whole scalar,
-// and the copy of that line keeps that value. A syntax error in a quoted
-// scalar with no closing quote keeps the rest of the source.
-//
 // The program detaches the whole error of a file once, after
-// [Warnings.Report] adds the warnings of the collector. When the bindings
-// of one source go through separate calls of Detach, they render as
-// bindings of separate sources, each under an excerpt of its own. Such a
-// binding in the error of a [Locate] result with a location reads as a
-// live binding when its source binds the result. A collector keeps the
-// Source of each warning it holds alive until the program drops the
-// collector.
-//
-// Detach rebuilds an error type of the program around detached bindings
-// when the type has a DetachErrors method, as Detach describes. An error
-// type without the method comes back as it is, and keeps the Source of
-// each binding that it wraps.
+// [Warnings.Report] adds the warnings of the collector. The memory of a
+// detached error grows with the number of its problems, and not with
+// the length of the file. An error type of the program that wraps
+// bindings needs a DetachErrors method. Without the method, the error
+// keeps the Source of each binding that it wraps. Detach describes the
+// method and the cases in which a detached error keeps more of the
+// text.
 //
 // The marks of an error decorate a [line.View], so this package does not
 // depend on the printer. [Annotate] marks every binding of an error on a
@@ -812,36 +661,14 @@
 // step of the Validate and ValidateContext methods.
 //
 // The call returns a failure that does not hold a warning as the check
-// wrote it. In a result that holds both, the call removes the warnings
-// from the joins that [errors.Join] builds and from the wrappers of one %w
-// verb that [fmt.Errorf] builds. It keeps those joins and wrappers.
-//
-// An error of another type that holds both keeps its type only through a
-// WithoutWarnings method. The method returns the error without its
-// warnings, as [WithoutWarnings] describes. The call looks for the method
-// on the error that the check returns, on the branches of those joins, and
-// on the errors that those wrappers wrap. It uses the result of the method
-// only when that result holds an error and does not hold a warning. Any
-// other error that holds both becomes the join of its errors. Such errors
-// include a summary from [NewSummary], an error whose method returns nil
-// or its receiver, and an error that [Node.Bind] has bound. They also
-// include a wrapper of one %w verb whose message does not hold the message
-// of the wrapped error exactly once. That join drops the heading and the
-// type of the error, so [errors.As] does not find that type.
-//
-// A [Validator] keeps the type of its failure without such a method. It
-// reports its warnings with Node.Warn and returns a failure that holds
-// only errors, which the call returns as the validator wrote it. A failure
-// that the validator binds with Node.Bind and that still holds a warning
-// loses its type, even with the method. A check without a [*Node] that
-// reports its warnings with [WarnValue] keeps the type of its failure in
-// the same way. A Validate method does not get a context. It returns its
-// warnings beside its errors, so a type of its own that holds both needs
-// the method.
-//
-// Each problem keeps its [ErrorTree.Context] through that split. A warning
-// that the call removes from a wrapper still reports the text of that
-// wrapper, and so does each error of such a join.
+// wrote it. A check that reports each warning with Node.Warn or
+// WarnValue thus keeps the type of its failure. When a result holds
+// both errors and warnings, the call returns its errors as
+// [WithoutWarnings] does. An error type of the program that holds both
+// needs a WithoutWarnings method, which that function describes.
+// Without the method, the call returns the errors alone, and
+// [errors.As] does not find the type. Each error and each warning keeps
+// its [ErrorTree.Context] through that split.
 //
 // A program that prints only the error of a call does not show its
 // warnings. A renderer that lists the warnings between the errors, as a
@@ -866,12 +693,11 @@
 // thus warns from its Validate or ValidateContext method rather than from
 // its unmarshaler.
 //
-// A wrapper that [fmt.Errorf] builds with several %w verbs heads a warning
-// and an Error from [NewError] beside it as two problems, as the Errors
-// section describes. A plain error beside a warning in such a wrapper
-// reads as a sentinel, so the wrapper is one warning, and a check that
-// returns it passes. Join the plain error and the warning with
-// [errors.Join], or build the error with NewError, to keep it an error.
+// In a wrapper that [fmt.Errorf] builds with several %w verbs, a plain
+// error beside a warning reads as a sentinel, as the Errors section
+// describes. The wrapper is then one warning, and a check that returns
+// it passes. Join the plain error and the warning with [errors.Join],
+// or build the error with NewError, to keep it an error.
 //
 // A program in strict mode turns each warning into an error by applying
 // AsErrors to the report of the call:
@@ -908,176 +734,82 @@
 // the caller holds. A decode runs these steps in order, and the first step
 // that fails ends it:
 //
-//  1. The target must be a non-nil pointer, or the decode returns an error
-//     that wraps [ErrDecodeTarget]. A decode under [UnknownFieldsWarn]
-//     must carry a [Warnings] collector on its context, or it returns an
-//     error that wraps [ErrNoWarnings].
-//  2. For a document that did not parse, the decode returns the error of
-//     its parse.
-//  3. A decode of a value that holds an alias fails when nested aliases
-//     make a decode of the document read far more than the document holds.
-//     The error matches [ErrExcessiveAliasing], and [Node.CheckAliasLimit]
-//     returns the same error. The Alias Limit section names the value that
-//     a decode of a Node at an alias reads.
-//  4. Each [Validator] from [WithValidator] checks the node, in the order
-//     the caller gives them.
-//  5. For a target that reads text, a decode of a value that holds an
-//     alias also counts the text that the decoder writes out. It fails
-//     with an error that matches [ErrExcessiveAliasing] when aliases make
-//     up too much of that text. The type of the target reads text when any
-//     type that a decode into it reaches reads text. Those types include
-//     the types of its fields and elements, and the key and value types of
-//     its maps.
-//  6. A decode into such a target also fails when the document passes the
-//     document byte limit of the [Source] with each tag prefix written
-//     out, as the Limits section describes. The error matches [ErrLimit].
-//  7. The go-yaml decoder fills the target. It fails when the text that it
-//     writes for the aliases of the values that read text passes the
-//     document byte limit of the [Source]. It also fails when that text
-//     nests past the depth limit, as the Limits section describes. The
-//     error of either bound matches both [ErrExcessiveAliasing] and
-//     [ErrLimit].
-//  8. Every value in the result that implements [SelfValidator] or
+//  1. The target must be a non-nil pointer, or the decode returns an
+//     error that wraps [ErrDecodeTarget]. A decode under
+//     [UnknownFieldsWarn] must carry a [Warnings] collector on its
+//     context, or it returns an error that wraps [ErrNoWarnings].
+//  2. For a document that did not parse, the decode returns the error
+//     of its parse.
+//  3. A value that holds an alias must pass the alias limit, as the
+//     Alias Limit section describes. The error matches
+//     [ErrExcessiveAliasing], and [Node.CheckAliasLimit] returns the
+//     same error.
+//  4. Each [Validator] from [WithValidator] checks the node, in the
+//     order the caller gives them.
+//  5. The go-yaml decoder fills the target. For a target that reads
+//     text, the decode also bounds the text that the aliases and the
+//     tag prefixes of the document write out. The Limits section
+//     describes those bounds and the types that read text.
+//  6. Every value in the result that implements [SelfValidator] or
 //     [SelfValidatorContext] validates itself, and each function from
-//     [WithValueCheck] or [WithNodeCheck] checks the values of its type.
-//     [WithSelfValidation] set to false turns this step off, and
-//     [WithSelfValidationOf] set to false skips the methods of one type.
+//     [WithValueCheck] or [WithNodeCheck] checks the values of its
+//     type. [WithSelfValidation] set to false turns this step off, and
+//     [WithSelfValidationOf] set to false skips the methods of one
+//     type.
 //
 // A field that the document leaves out keeps its value. A mapping merges
 // into a struct field by field at every depth, and the document replaces a
 // slice, an array, a map, or an interface value whole.
 //
-// A null leaves the target as it is, unless the target is a pointer or an
-// interface. A null without a tag sets a pointer or an interface to nil. A
-// null under a key leaves a struct field as it is too, unless the field is
-// a pointer. The callback that an UnmarshalYAML method gets leaves its
-// target as it is at a null, unless the target is a pointer or an
-// interface. So does the decode function that a [CustomUnmarshaler]
-// function gets. Either one calls the unmarshaler of the type that a
-// pointer target reaches. A target that takes a node of the document, such
-// as an [ast.Node], can get the node of the null instead. A scalar under a
-// `!!null` tag is a tagged null whatever its text, such as `!!null x`. The
-// Defaults section describes the starting value of each value that a
-// decode creates.
+// A null leaves the target as it is, unless the target is a pointer or
+// an interface. A null without a tag sets a pointer or an interface to
+// nil. A type with an unmarshaler reads some nulls through it, as
+// [CustomUnmarshaler] describes. The Defaults section describes the
+// starting value of each value that a decode creates.
 //
-// A type with an unmarshaler reads some nulls through it. The unmarshaler
-// is a [CustomUnmarshaler] function or a method, such as UnmarshalYAML or
-// UnmarshalText. The documentation of CustomUnmarshaler names those nulls,
-// such as a null under an anchor or a tag. At each of them, a target of
-// such a type, or of a pointer to one, gets the value that the unmarshaler
-// sets. The decoder reads a [time.Time] without its UnmarshalText method,
-// so a null leaves a value of that type as it is.
+// A field, an element, or a map entry of type [ast.Node], or of a
+// pointer to a node type of the go-yaml ast package, gets a node of the
+// document. The node is the one that [Node.AST] returns for its place,
+// and at an alias it is the content of the anchor. [Node.PathOf] gives
+// the path of that node, which [Node.At] takes. A node inside an anchor
+// of a reference document from [WithReferences] is a node of that
+// reference document, so do not pass it to PathOf. A value of a node
+// type that is not a pointer, such as [ast.MappingNode], gets a copy of
+// the node. A node of another type than the target fails the decode, as
+// in "expected sequence, got string".
 //
-// A field, an element, or a map entry of type [ast.Node], or of a pointer
-// to a node type of the go-yaml ast package, gets a node of the document.
-// The node is the one that [Node.AST] returns for its place, and at an
-// alias it is the content of the anchor. The node prints the text of the
-// document, and [Node.DocumentResolver] resolves paths from it. A pointer
-// to a node type gets the node under a tag when the tag holds a node of
-// that type.
-//
-// A value of a node type that is not a pointer, such as [ast.MappingNode],
-// gets a copy of the node of the document. The copy prints the text of the
-// document, but it is not the node that [Node.AST] returns. The value gets
-// the node under an anchor or a tag too, such as the mapping at
-// `!t {k: 1}`. An [ast.AnchorNode] gets the anchor instead of the node
-// under it. An [ast.AliasNode] gets an alias only under a tag, as at
-// `!t *a`, and so does a pointer to one.
-//
-// A node of any other type, such as a string at an [ast.SequenceNode],
-// fails the decode of a value of a node type and of a pointer to one. The
-// error names both kinds, as in "expected sequence, got string". A node
-// type with a [CustomUnmarshaler] gets the value that its function sets
-// instead of a node, and so does a pointer to the type.
-//
-// These targets read a null by one rule, at the root of a decode and at
-// each place below it:
-//
-//   - An [ast.Node] gets the node of a null without a tag, and the tag of a
-//     tagged null.
-//   - A pointer to a node type gets the node of that type at the null. That
-//     node can be the null, a tag or an anchor on it, or an alias under a
-//     tag. At `&a !!null ~`, pointers to an [ast.AnchorNode], an
-//     [ast.TagNode], and an [ast.NullNode] thus each get a node. The
-//     pointer does not get a node behind an alias under a tag. So a pointer
-//     to an [ast.NullNode] is nil at `!t *n` when n names a null. The
-//     pointer that [Node.DecodeInto] fills at the root keeps its value there
-//     instead, as a pointer to a struct does at a tagged null.
-//   - A value of a node type gets a copy of a null without a tag or of the
-//     tag of a tagged null. So an [ast.NullNode] keeps its value at
-//     `!!null ~`, and an [ast.AnchorNode] keeps its value at every null.
-//   - A pointer to an [ast.Node] is nil at a null without a tag, also under
-//     an anchor and at an alias. It points to the tag of a tagged null.
-//
-// A null reads in any other target of a node type as it reads in a struct
-// or in a pointer to one. Under a `!!null` tag, a scalar with text is not a
-// null for a node type or a pointer to one. So an [ast.StringNode] gets the
-// scalar of `!!null x`, and an [ast.NullNode] fails there.
-//
-// The [Node] at a path below the root does not hold an anchor on its
-// value. Neither does the value that the callback of an UnmarshalYAML
-// method or the decode function of a [CustomUnmarshaler] function reads.
-// So a pointer to an [ast.AnchorNode] does not get that anchor from a
-// decode of the Node or from either function.
-//
-// A decode does not fill a [Node]. A value of type Node, or a pointer to
-// one, thus fails the decode at the path of the value, unless Node has a
-// [CustomUnmarshaler]. The type is a mistake of the program, so the error
-// comes inside [Unchecked] and does not match [ErrDecode]. A null without a
-// tag or an anchor sets a pointer to a Node to nil and leaves a Node that
-// is not a pointer as it is. A program that needs the Node of a value
-// decodes into a field of type [ast.Node], and [Node.PathOf] then gives the
-// path that [Node.At] takes. The same rule refuses a value of type
+// A decode does not fill a [Node]. A value of type Node, or a pointer
+// to one, thus fails the decode at the path of the value, unless Node
+// has a [CustomUnmarshaler]. The type is a mistake of the program, so
+// the error comes inside [Unchecked] and does not match [ErrDecode]. A
+// program that needs the Node of a value decodes into a field of type
+// [ast.Node] and calls PathOf. The same rule refuses a value of type
 // [Source], [go.jacobcolvin.com/niceyaml/edit.Doc], or
 // [go.jacobcolvin.com/niceyaml/edit.Node].
 //
-// The node that the decoder hands an UnmarshalYAML method is a node of the
-// document too, and so is each node inside a type that decodes itself. A
-// node inside an anchor of a reference document from [WithReferences] is a
-// node of that reference document, which the resolver of the document does
-// not know.
-//
-// A struct field reads the string key of its name. A key of another kind,
-// such as an integer, a boolean, or a null, does not set any field, also one
-// whose name is the text of the key. [WithUnknownFields] sets whether the
-// decode reports such a key.
-//
-// A struct field tagged `yaml:",inline"` reads the mapping of the struct
-// that holds it. When the type of the field decodes itself from text, its
-// unmarshaler gets the text of that whole mapping, including the keys that
-// other fields of the struct read. An unmarshaler that takes a node gets the
-// node of that mapping, and so does a field of type [ast.Node] or of a node
-// type. A type with only an UnmarshalText method fails the decode there,
-// because a mapping does not read as a string. An inline field does not read
-// a key of its own name, so another field of the struct can read that key.
+// A struct field reads the string key of its name. A key of another
+// kind, such as an integer, does not set any field, and
+// [WithUnknownFields] sets whether the decode reports it. A struct
+// field tagged `yaml:",inline"` reads the mapping of the struct that
+// holds it. When the type of the field decodes itself, its unmarshaler
+// gets that whole mapping, including the keys that other fields of the
+// struct read.
 //
 // A [DecodeOption] sets how one decode runs, and it applies only to the
 // call that gets it. A setting that describes the documents, such as
 // [WithReferences] or [WithAliasLimit], belongs to the [Source], which
 // applies it to every decode and validation of them.
 //
-// A decode binds each alias to an anchor by the rule of
-// [go.jacobcolvin.com/niceyaml/paths.Resolver], which the paths package
-// describes. An alias reads the last anchor of its name before it, inside
-// the decoded node or outside it. An anchor inside the value of another
-// anchor of its name comes after that anchor, so an alias after both reads
-// the inner one. An anchor on the value of a `<<` merge key counts as
-// any other anchor does. A merge of an alias does not define the anchors
-// inside the merged mapping again. Each alias keeps the anchor that the
-// rule binds it to, wherever a decode reads it. When the document does not
-// define an anchor of that name before the alias, the alias reads one of a
-// reference document.
+// An alias reads the last anchor of its name before it, as
+// [go.jacobcolvin.com/niceyaml/paths.Resolver] describes. When the
+// document does not define such an anchor, the alias reads one of a
+// reference document, as the References section describes.
 //
-// A decode reads each `<<` merge key in the order of YAML's merge spec. A
-// key of the mapping wins over a key that the merge brings in, before or
-// after the merge key. An earlier source or merge key wins over a later
-// one.
-//
-// The decoder of goccy/go-yaml binds some aliases of reused anchor names
-// otherwise. It also lets the later entry in the text win at a merge key.
-// So yaml.Unmarshal and a decode of niceyaml can read one document as
-// different values. The Documents section describes other texts that the
-// two read differently.
+// A key of a mapping wins over a key that a `<<` merge key brings in,
+// before or after the merge key. An earlier source or merge key wins
+// over a later one. The decoder of goccy/go-yaml reads some reused
+// anchors and some merge keys otherwise. So yaml.Unmarshal and a decode
+// of niceyaml can read one document as different values.
 //
 // The [TypeRule] values from [CustomUnmarshaler] and [JSONUnmarshalers]
 // set how the types of the program read YAML, so a program gives them to
@@ -1118,12 +850,9 @@
 // [ErrOverflow], and the error for an unknown field matches
 // [ErrUnknownField]. Each of them also matches ErrDecode.
 //
-// No path spells a key that is a collection, such as the key of
-// `? {a: b}`. The rejection of such a key, or of a value below it, binds
-// at its position without a path. When the key lies in a reference
-// document, the rejection names the mapping that holds the key instead.
-// The error of a value that decodes itself names that mapping too, and the
-// path of the mapping replaces each `@` path in the error.
+// No path spells a key that is a sequence or a mapping. The rejection
+// of such a key, or of a value below it, binds at its position without
+// a path.
 //
 // The path names the way that the decode read the value, and the position
 // names where the document writes it, as for a schema error. A value
@@ -1133,27 +862,12 @@
 //
 //	config.yaml:1:21: $.hours.open: expected integer, got string
 //
-// The decode of the anchor itself reports the path of the anchor. Where the
-// path of a use selects another value, such as a later entry of the same
-// key, the error reports the path where the document writes the value. So
-// does every rejection that the decode cannot tie to a use, such as the
-// merge of an alias to a scalar. A value of a reference document reports
-// its path below the alias that reads it, as the References section
-// describes.
-//
-// A `<<` merge key can write its source in place, as a mapping or a
-// sequence of mappings. The path of a value there names the entry in the
-// mapping that holds the merge key, as a path through the merge reads it.
-// `server: {<<: {port: x}}` thus gives `$.server.port`. The path does not
-// name the merge key or an index of a sequence there.
-//
-// Another entry of the key can take that path. Such an entry lies in the
-// mapping that holds the merge key, or in an earlier source of the same
-// merge key. The path then names the merge key instead, and the index of
-// the source in a sequence of sources. In a decode into
-// map[string]map[string]int, `server: {<<: {port: x}, port: 1}` thus gives
-// `$.server.<<.port`, and `server: {<<: [{port: 1}, {port: x}]}` gives
-// `$.server.<<[1].port`.
+// Where the path of a use selects another value, such as a later entry
+// of the same key, the error reports the path where the document writes
+// the value. So does a rejection that the decode cannot tie to a use,
+// such as the merge of an alias to a scalar. A value of a reference
+// document reports its path below the alias that reads it, as the
+// References section describes.
 //
 // The decoder continues past each value that it rejects, and the decode
 // reports every problem together, in the order of the source:
@@ -1165,100 +879,44 @@
 //
 // The error is a summary from [NewSummary] that heads one error per
 // problem, and [ErrorTree.Problems] yields those errors. For a document
-// with one problem, the decode returns that problem alone. A value that
-// several aliases or `<<` merge keys read gives one problem for each use
-// that the decoder rejects, each with the path of that use. Unknown fields
-// under [UnknownFieldsReject] join the other problems.
+// with one problem, the decode returns that problem alone. Unknown
+// fields under [UnknownFieldsReject] join the other problems.
 //
-// The decoder of a map stops at a key that it rejects, and at a `<<` merge
-// key whose sources it rejects. It reports the problems of the entries
-// before that key alone. The decoder also stops at a tag that does not
-// convert its value, before it reads any value. A value validates itself
-// only after the decoder accepts the document.
+// A decode into a map stops at the first key that it rejects, so the
+// error does not hold the problems of the entries after that key. A
+// value validates itself only after the decoder accepts the document.
 //
-// A decode that fails calls each unmarshaler once. The decoder reports the
-// problems below a value that decodes itself through the callback of the
-// decoder. Such a value has an UnmarshalYAML method or a
-// [CustomUnmarshaler] function that decodes into a second type with the
-// same fields.
-//
-// The decoder returns the error of a value that decodes itself without a
-// token of the source. Such a value has an unmarshaler method that the
-// decoder calls, a function from [CustomUnmarshaler], or the type
-// [time.Duration]. The decoder hands back the node of that value with its
-// error, and the error binds at the path on which the decoder read the
-// value:
+// The error of a value that decodes itself binds at that value. Such a
+// value has an unmarshaler method, a function from [CustomUnmarshaler],
+// or the type [time.Duration]:
 //
 //	config.yaml:7:14: $.servers[1].timeout: time: invalid duration "soon"
 //
-// Another entry can take that path in a decode into a map, which also
-// reads each entry that another one replaces. The error then binds at the
-// entry that the decoder read, as a rejection does. In a decode into
-// map[string]time.Duration, `{<<: {read: soon}, read: 1s}` thus gives
-// `$.<<.read`. No path selects the earlier of two entries of one key. The
-// error keeps the path of the key there, at the position of its own entry.
-// That place replaces an `@` path that the unmarshaler wrote, unless the
-// error also holds an error of the callback that binds at a place of its
-// own. The `@` path then binds in the later entry.
+// An `@` path in an [*Error] from an unmarshaler reads from the value
+// of that unmarshaler. The error of the unmarshaler remains in the
+// chain beside ErrDecode. [ErrDecode] describes the errors of an
+// unmarshaler that do not match it, such as an error inside
+// [Unchecked].
 //
 // The callback of an UnmarshalYAML method and the decode function of a
-// [CustomUnmarshaler] function return an error with the text of the decode
-// error, such as "expected integer, got string". The error matches
-// [ErrDecode] and the label of its problem, such as [ErrWrongKind], and it
-// does not name a place in the document. For several problems, it holds the
-// text of each one. So an unmarshaler can test the label and decode into
-// another type. The exception is the error of a bound that the Limits
-// section describes for the text of aliases. It matches [ErrLimit] and
+// [CustomUnmarshaler] function return an error that matches [ErrDecode]
+// and the label of its problem, such as [ErrWrongKind]. So an
+// unmarshaler can test the label and decode into another type. The
+// exception is the error of a bound that the Limits section describes
+// for the text of aliases. It matches [ErrLimit] and
 // [ErrExcessiveAliasing] in place of ErrDecode.
 //
-// An unmarshaler can return that error for its own value or for a value
-// inside it, unchanged or wrapped in text of its own. When the error of an
-// inner value carries a location, such as an `@` path, the error binds at
-// the inner value. A wrapped problem that the decoder found binds at the
-// path on which the decoder read it, with the text of each wrapper.
-//
-// When the callback returned several problems, the text of the unmarshaler
-// heads them at the value of the unmarshaler. Each of these problems binds
-// at the inner value that it is about, also when it does not carry a
-// location. So does a single problem that the decode function of a
-// CustomUnmarshaler function returned.
-//
-// A go-yaml error at a token of the document binds at that token, as the
-// Errors section describes. Any other error of the unmarshaler binds at
-// its own value. For a value inside an anchor of a reference document, the
-// error binds at the alias that reads the anchor, as the References
-// section describes.
-//
-// A location from [Invalid], [Unchecked], or [Locate] around a problem that
-// the decoder found at a token does not move the problem, as Locate
-// describes. Neither does a [Rebase] around such a problem.
-//
-// An `@` path in an [*Error] from an unmarshaler reads from the value of
-// that unmarshaler, also when the unmarshaler of a value around it wraps
-// the error. An outer unmarshaler can move the path with a [Rebase]. The
-// path then reads from the outer value, so the base of the Rebase must name
-// the inner value. A problem without a location then binds at that base.
-//
-// The error of an unmarshaler remains in the chain beside ErrDecode,
-// unless it holds an Error from [Unchecked] around an error that does not
-// match ErrDecode, as the Errors section describes. An error of an
-// unmarshaler that holds the error of an ended context comes back as it
-// is, without a location.
-//
-// The self-validation walk decodes map keys again to spell them. Each
-// unmarshaler that such a decode runs gets a context without the
-// [Warnings] collector of the call. The collector thus gets only the
-// warnings that the unmarshalers hand to the context of the decoder step.
+// An unmarshaler can return the error of the callback for its own value
+// or for a value inside it, unchanged or wrapped in text of its own.
+// Each problem in that error binds at the value that it is about, with
+// the text of the wrappers.
 //
 // The decode recovers a panic in the go-yaml decoder and in the
-// unmarshalers it calls. A panic ends the decode, which returns the panic
-// alone as an error that holds a [PanicError]. That error binds at the
-// first token of the node. It does not match ErrDecode, and [IsInvalid]
-// does not report it. The decode also recovers a panic in a Validator, in
-// a Validate or ValidateContext method, and in a function from
-// [WithValueCheck] or [WithNodeCheck]. It returns such a panic as the
-// error of the check that panicked, so the error binds where an error of
-// that check binds.
+// unmarshalers it calls. It returns the panic alone, as an error that
+// holds a [PanicError] and binds at the first token of the node. That
+// error does not match ErrDecode, and [IsInvalid] does not report it.
+// The decode also recovers a panic in a check and returns it as the
+// error of that check.
 //
 // A Source from [NewSourceFromLayers] runs these steps once on the merged
 // document, as the Layers section describes.
@@ -1312,19 +970,10 @@
 // the value that the pointer pointed to.
 //
 // A struct field that an inline tag flattens can share its key with a
-// field of the struct that holds the inline struct. The document then sets
-// only the outer field, and the inline field keeps the value that it
-// starts from. That start is its defaults, or the value that the target of
-// [Node.DecodeInto] holds. An inline struct that decodes itself keeps
-// every value that its unmarshaler stores, also in a Go field that shares
-// its name with a key of the outer struct.
-//
-// An inline struct can itself hold a field inline, such as a map. That
-// field does not read a key of its own name, so it takes its value from
-// the document also when the outer struct declares a key of that name. A
-// struct tagged `yaml:",inline,alias"` reads the anchor that a `<<` merge
-// key names. The anchor can thus set each of its fields, also one that
-// shares its key with a field of the outer struct.
+// field of the struct that holds the inline struct. The document then
+// sets only the outer field, and the inline field keeps the value that
+// it starts from. A field tagged `yaml:",inline,alias"` instead takes
+// each value that the anchor of the merge key sets.
 //
 // A value that decodes itself, through an unmarshaler method or a
 // [CustomUnmarshaler] function, starts from its defaults too. Its
@@ -1341,35 +990,11 @@
 //	  worker: *common
 //
 // The worker service then shares the env map, the retry target, and the
-// hooks slice of the api service. A program that changes a decoded value
-// in place must not assume that no other place holds the value.
-//
-// The place of an alias takes the value of its anchor when the place
-// starts from a value equal to the start of the place of the anchor. It
-// then shares the maps, slices, and pointer targets inside that value. Two
-// places of one type that the decode creates, such as two elements, start
-// from equal values. A place that starts from another value decodes the
-// anchor again from its own start. Such a place can have a type with
-// defaults other than the type of the place of the anchor. It can also be
-// a struct field that the function of its parent sets, or one that the
-// target of [Node.DecodeInto] holds.
-//
-// A place whose type decodes itself takes the value of its anchor only when
-// the place of the anchor has the same type, apart from pointers. Otherwise
-// its unmarshaler reads the anchor. A place of a type that does not decode
-// itself, other than an interface type with methods, does not take a value
-// that the unmarshaler of another type gave. It decodes the anchor again.
-//
-// A place of type any at an alias is an exception. It reads the YAML value
-// of the anchor, whichever type the place of the anchor has. It does not
-// take the value of a place that decoded the anchor into another type. It
-// can share its maps and slices with other places of type any, but not with
-// a place of another type, such as map[string]any.
-//
-// The places that a `<<` merge key fills get values of their own, with
-// TypeDefaults and without it. A field tagged `yaml:",inline,alias"` is the
-// exception. It reads the anchor that the merge key names by the rules of a
-// place at an alias of that anchor, so it can share the value.
+// hooks slice of the api service. A program that changes a decoded
+// value in place must not assume that no other place holds the value.
+// The places that a `<<` merge key fills get values of their own. The
+// exception is a field tagged `yaml:",inline,alias"`, which reads the
+// anchor as a place at an alias of it does and can share its value.
 //
 // A panic in a function of TypeDefaults makes the decode return an error
 // that holds a [PanicError].
@@ -1405,21 +1030,12 @@
 //	err := source.ValidateDocuments(ctx, v)
 //
 // A validator writes its errors from the Node it gets, so an `@` path
-// reads from that Node. The decode or the Node.Validate call that runs the
-// validator binds the result as [Node.Bind] binds an error. An error that
-// the validator bound itself comes back unchanged only when two conditions
-// hold. The document is at fault for each of its problems already, and the
-// error does not hold a warning. The call presumes the fault on any other
-// bound error, as the Errors section describes.
-//
-// The validators of niceyaml bind their errors in [Validator.Check] the
-// same way, at the Node that Check got. A validator can thus call Check of
-// one of them on an element and return the result, and the error names the
-// element. A type that the program writes can return its errors from Check
-// unbound. A validator that returns such a result for an element reports
-// it at the wrong value. A validator that runs a validator it did not
-// write on a Node that it picks thus calls Validate on that Node, so the
-// error binds there.
+// reads from that Node. The decode or the Node.Validate call that runs
+// the validator binds the result as [Node.Bind] binds an error. A
+// validator that runs a validator it did not write on a Node that it
+// picks calls Validate on that Node, so the error binds there.
+// [Validator] describes what a direct call to [Validator.Check]
+// returns.
 //
 // [Each] runs a validator on every Node that a path selects, such as each
 // element of a list. It binds each failure at the Node that its validator
@@ -1428,29 +1044,14 @@
 //	items := paths.Current().Child("items").IndexAll()
 //	err := source.ValidateDocuments(ctx, niceyaml.MultiValidator(schema, niceyaml.Each(items, reserved)))
 //
-// A program passes a check of the decoded values of one type to the decode
-// with [WithValueCheck]. WithValueCheck suits a rule that applies to one
-// call. It also suits a check of a type from another package, because the
-// program cannot add a Validate method to that type. A type that the
-// program owns and whose check needs the context of the call implements
-// SelfValidatorContext instead. The decode runs the function on every
-// value of the type in the result, in the step where the values validate
-// themselves:
-//
-//	allowed := niceyaml.WithValueCheck(func(ctx context.Context, p *netip.Prefix) error {
-//		ok, err := tenant.Allows(ctx, *p)
-//		if err != nil {
-//			return niceyaml.Unchecked(err)
-//		}
-//
-//		if !ok {
-//			return niceyaml.NewError("prefix not allowed")
-//		}
-//
-//		return nil
-//	})
-//
-//	cfg, err := doc.Decode[Config](ctx, niceyaml.WithValidator(schema), allowed)
+// A program passes a check of the decoded values of one type to the
+// decode with [WithValueCheck]. WithValueCheck suits a rule that
+// applies to one call. It also suits a check of a type from another
+// package, because the program cannot add a Validate method to that
+// type. A type that the program owns and whose check needs the context
+// of the call implements SelfValidatorContext instead. The decode runs
+// the function on every value of the type in the result, in the step
+// where the values validate themselves.
 //
 // A validator that reads decoded data decodes the node itself with
 // [Node.Decode], and a decode does not pass its options to the validators
@@ -1466,11 +1067,8 @@
 // and not an error reads it from [Node.DataLocator].
 //
 // Every check follows one rule for the fault of the document, as the
-// Errors section describes. When a validator, a Validate or
-// ValidateContext method, or a function from WithValueCheck returns an
-// error that does not declare anything, niceyaml presumes the document at
-// fault for it. A check thus keeps its faults when it moves from one kind
-// to another. A check that cannot run, such as one whose I/O fails, wraps
+// Errors section describes. An error that does not declare anything is
+// a fault. A check that cannot run, such as one whose I/O fails, wraps
 // its error in [Unchecked] so that [IsInvalid] does not report it:
 //
 //	allowed := niceyaml.ValidatorFunc(func(ctx context.Context, n *niceyaml.Node) error {
@@ -1486,11 +1084,9 @@
 //		return nil
 //	})
 //
-// A schema reports each violation as a fault. When the schema itself fails
-// to load, its error comes inside Unchecked, so IsInvalid distinguishes
-// the two. The presumption skips a result that matches [context.Canceled]
-// or [context.DeadlineExceeded], as the Cancellation section describes. It
-// skips a result that holds a [PanicError] too.
+// A schema reports each violation as a fault. When the schema itself
+// fails to load, its error comes inside Unchecked, so IsInvalid
+// distinguishes the two.
 //
 // A decode calls Validate on every value in the result that implements
 // SelfValidator, and ValidateContext with the context of the call on every
@@ -1516,65 +1112,23 @@
 //		...
 //	}
 //
-// A function from WithValueCheck that must not run on a value that fails
-// its own Validate calls Validate first and returns nil when [HasErrors]
-// reports an error in the result:
+// [WithValueCheck] describes how its function guards against a value
+// that fails its own Validate. A check that repeats a check below it
+// reports a second error for the same problem, so each check reports
+// only what it checks itself.
 //
-//	func(ctx context.Context, d *Database) error {
-//		if niceyaml.HasErrors(d.Validate()) {
-//			return nil
-//		}
+// A Validate or ValidateContext that an embedded field promotes runs
+// once, on that field. A Validate or ValidateContext that an
+// UnmarshalYAML method already called runs again in the decode, so it
+// must be idempotent.
 //
-//		...
-//	}
-//
-// The result of a Validate that only warns is not nil. A guard that tests
-// it against nil thus skips the function on every value that only warns. A
-// check that repeats a check below it reports a second error for the same
-// problem, so each check reports only what it checks itself.
-//
-// A type that declares ValidateContext keeps a Validate for code outside
-// niceyaml that calls that method, and that Validate calls ValidateContext
-// with [context.Background]. A nested call that gets the context of
-// ValidateContext, such as [SelfValidateValue], hands its warnings to that
-// context. A ValidateContext hands each warning that it raises itself to
-// that context with [WarnValue]. Such a ValidateContext returns nil for a
-// value that passes, and so does that Validate. A guard of such a type
-// calls ValidateContext with its own context and tests the result against
-// nil. A ValidateContext that returns a warning beside its errors needs a
-// guard that asks HasErrors instead.
-//
-// A Validate or ValidateContext that an embedded field promotes runs once,
-// on that field. The walk counts only the methods that a type declares
-// itself, not the ones it promotes. A struct that declares Validate and
-// embeds a field that declares ValidateContext thus gets both, its own
-// Validate and the ValidateContext of the field. A Validate or
-// ValidateContext that an UnmarshalYAML method already called runs again
-// in the decode, so it must be idempotent.
-//
-// The walk calls Validate and ValidateContext on every type that declares
-// one of them, including a type of another module. The author of such a
-// type might not know these rules. The method might also serve another
-// purpose, such as a check that must run after the program provisions the
-// value. [WithSelfValidationOf] set to false skips the methods of one type
-// and keeps the rest of the walk, the functions of WithValueCheck for that
-// type among them. A program that wants the check at its own time calls
-// the method from such a function and wraps a failure that is not a fault
-// of the document in [Unchecked]:
-//
-//	off := niceyaml.WithSelfValidationOf[vendor.Client](false)
-//	client := niceyaml.WithValueCheck(func(ctx context.Context, c *vendor.Client) error {
-//		c.Provision()
-//
-//		err := c.Validate()
-//		if err != nil {
-//			return niceyaml.Unchecked(err)
-//		}
-//
-//		return nil
-//	})
-//
-//	cfg, err := doc.Decode[Config](ctx, off, client)
+// The walk calls Validate and ValidateContext on every type that
+// declares one of them, including a type of another module. The method
+// of such a type might serve another purpose, such as a check that must
+// run after the program provisions the value. [WithSelfValidationOf]
+// set to false skips the methods of one type, and its documentation
+// shows how to call the method from a function of WithValueCheck
+// instead.
 //
 // Validate and each function write `@` paths, which read from the value,
 // and the decode puts them under the path of the value in the document. An
@@ -1585,28 +1139,13 @@
 // the path of its entry with a `~` after it, and a field that an inline
 // tag flattens keeps the path of its struct.
 //
-// A field tagged `yaml:",inline,alias"` reads an anchor, and the mapping
-// that holds the `<<` merge key can write a key of that anchor too. An
-// error of the field at such a key binds at the value in the anchor. Its
+// A field tagged `yaml:",inline,alias"` reads the anchor that a `<<`
+// merge key names. When the mapping writes a key of that anchor too, an
+// error of the field at the key binds at the value in the anchor. Its
 // path names the value where the document writes it, as the path of a
-// decode error does. For `a: {<<: *b, x: 3}`, an error at the x of the
-// anchor at `$.b` thus reports `$.b.x` and not `$.a.x`. When the anchor
-// lacks the key that the mapping writes, the error binds at the alias and
-// reports `$.a.<<.x`. So does the error of an anchor in a reference
-// document.
-//
-// The struct that such a field sets can share a key with the struct that
-// holds the field. The value at the shared key validates when the anchor
-// holds that key. Inside a value that decodes itself, the walk can tell
-// what the anchor set only when the unmarshaler of the struct gets a
-// decode function. A [CustomUnmarshaler] function gets one, and so does an
-// UnmarshalYAML method that takes one. The walk presumes that the decode
-// function filled that struct by the tags of its fields. Any other
-// unmarshaler gets the text or the node of its value, so the value at the
-// shared key does not validate there. An unmarshaler can also store the
-// elements of a slice, an array, or a map in another order. So the value
-// also does not validate below a slice, an array, or a map that decodes
-// itself or lies inside a value that does.
+// decode error does. Inside a value that decodes itself, the value of
+// the anchor at such a key might not validate, because the walk cannot
+// always tell what the anchor set.
 //
 // A struct field that the document leaves out validates too, with the
 // value that the decode left in it, such as its zero value. A field that
@@ -1614,12 +1153,11 @@
 //
 // A value that decodes itself validates as any other value does, and so
 // does every value below it. Its fields do not have to mirror the
-// document. An error below it whose path the document does not hold thus
-// binds at the nearest node that the document holds along that path. That
-// node can be the value itself or any node below it, such as the sequence
-// that lacks an element or the scalar that the value parses.
-// [SourceError.Nearest] names it. Every error below a slice, an array, or
-// a map that decodes itself binds at that value.
+// document. An error below it whose path the document does not hold
+// thus binds at the nearest node that the document holds along that
+// path, which [SourceError.Nearest] names. When a check runs on a value
+// below a slice, an array, or a map that decodes itself, its errors
+// bind at that slice, array, or map.
 //
 // A Validate method gets only its value. A ValidateContext method and a
 // function from WithValueCheck get the value and the context of the call.
@@ -1645,30 +1183,23 @@
 //
 // [Node.SelfValidate] runs the self-validation step on its own, for a
 // program whose library writes its environment or its flags into the
-// value. The program decodes with [WithSelfValidation] set to false, lets
-// the library fill the value, and then calls SelfValidate. SelfValidate
-// runs only the functions of WithValueCheck and WithNodeCheck that it
-// gets, so the program passes them to SelfValidate as well. A Validator
-// does not see a value that the library sets this way. A program that
-// keeps its constraints in a schema checks the final value with
-// [go.jacobcolvin.com/niceyaml/schema.Schema.ValidateValue] and places the
-// result with Node.Bind.
-//
-// The walk follows the value, and each error binds where its path resolves
-// in the document. An error under a field or an element that the document
-// lacks binds at the nearest node the document holds. That node can be the
-// mapping that lacks the field or the sequence that lacks the element.
+// value. The program decodes with [WithSelfValidation] set to false,
+// lets the library fill the value, and then calls SelfValidate with the
+// same functions of WithValueCheck and WithNodeCheck.
 // [Source.SelfValidate] runs the step through the one document of a
-// Source. An empty Source represents an optional file that does not exist.
+// Source. An error under a field or an element that the document lacks
+// binds at the nearest node the document holds.
 //
-// A check on a value that did not come from a document, such as the body
-// of a request, does not have a line to report. [SelfValidateValue] runs
-// the Validate or ValidateContext method of every value below such a
-// value, and the functions of WithValueCheck and WithNodeCheck that it
-// gets. It binds the result with [BindValue], so the text names each path,
-// as in "$.close: closes before it opens". A caller that later learns
-// where the value stands places the error there with [Rebase] and
-// Node.Bind.
+// A Validator does not see a value that the library sets this way. A
+// program that keeps its constraints in a schema checks the final value
+// with [go.jacobcolvin.com/niceyaml/schema.Schema.ValidateValue] and
+// places the result with Node.Bind.
+//
+// A check on a value that did not come from a document, such as the
+// body of a request, does not have a line to report.
+// [SelfValidateValue] runs the self-validation step on such a value,
+// and its text names each path, as in "$.close: closes before it
+// opens".
 //
 // # Scoped Nodes
 //
@@ -1720,12 +1251,6 @@
 //
 //	h, err := hours.Decode[Hours](ctx, niceyaml.WithValidator(hoursSchema))
 //
-// A value at an alias reports other lines in one case. A decode of the
-// Node at the alias binds a rejection of the whole value at the root of
-// the Node, which is the alias. A decode of an enclosing Node binds the
-// same rejection at the anchor, as the Decoding section describes. Both
-// errors carry the path of the alias.
-//
 // A Node encodes as the value that it decodes to, so
 // [go.jacobcolvin.com/niceyaml/encoder.Marshal] prints the nodes that a
 // path selects. [Node.MarshalYAML] describes what the encode keeps of the
@@ -1753,17 +1278,11 @@
 // caller thus validates at the root and decodes the nodes below it without
 // that validator.
 //
-// A decode of a scoped Node reports the path of each use inside the scope,
-// as the Decoding section describes. An alias or a `<<` merge key of the
-// document can bring in a value from an anchor outside the scope. Such a
-// value thus reports a path inside the scope, at the position of the
-// anchor. The Decoding section lists the rejections that keep the path
-// where the document writes the value, such as the merge of an alias to a
-// scalar. Such a rejection can report a path outside the scope. A value of
-// a reference document reports its path below the alias that reads it, as
-// the References section describes. That path lies inside the scope when
-// the alias does. An alias inside an anchor of the document puts the path
-// at the place where that anchor defines it, which can lie outside the
+// A decode of a scoped Node reports `$` paths inside the scope. A value
+// that an alias or a `<<` merge key brings in from an anchor outside
+// the scope reports the path of its use, at the position of the anchor.
+// The Decoding section describes the rejections that report the path
+// where the document writes the value. That path can lie outside the
 // scope.
 //
 // [Node.DecodeAt] scopes and decodes a value that the document must hold.
@@ -1793,59 +1312,40 @@
 // Validate method of a [SelfValidator] does not get the context, so a type
 // whose check does I/O implements SelfValidatorContext instead.
 //
-// The decoder checks the context after each few hundred nodes that it
-// reads, so a deadline stops a decode in progress between nodes. The
-// decode then returns the error of the context. A type that reads its own
-// text, such as one with an UnmarshalText method, gets that text with each
-// alias written out. The decoder does not check the context during that
-// write, so a deadline does not stop it. A decode also checks the context
-// before the decoder starts.
+// An ended context stops each step that loops. Those steps are the
+// decoder, the self-validation walk, [MultiValidator], [Each],
+// [NewSourceFromLayers], and the search of a
+// [go.jacobcolvin.com/niceyaml/diff.Differ]. The call then returns the
+// error of the context, which can take the place of the errors and the
+// panics that the call found before.
 //
-// An ended context stops each step that loops:
-//
-//   - The self-validation walk stops. It returns the error of the context
-//     in place of the errors it found, and it gives the warnings it found
-//     to the collector of the context.
-//   - [MultiValidator] does not run another validator. It returns the
-//     error of the context, or the error of the validator that saw the
-//     context end.
-//   - [Each] does not run its validator on another Node. It returns the
-//     error of the context, or the error that its validator returned on
-//     the Node where the context ended.
-//   - [NewSourceFromLayers] returns the error of the context.
-//   - [go.jacobcolvin.com/niceyaml/diff.Diff] and
-//     [go.jacobcolvin.com/niceyaml/diff.Differ.Diff] stop the search for
-//     the edits between two revisions, and return the error of the context
-//     in place of a result.
+// A deadline does not stop one step of a decode. A type that reads its
+// own text, such as one with an UnmarshalText method, gets that text
+// with each alias written out. The decoder does not check the context
+// during that write. The Limits section describes the bounds on that
+// text.
 //
 // Only the context of the call stops these steps. A check can hold a
-// deadline of its own, such as one that a function from WithValueCheck
-// derives from its context, or the Timeout of a [net/http.Client]. The
-// error of that deadline matches [context.DeadlineExceeded] when the
-// context of the call is still live.
-//
-// The self-validation walk reports such an error as it reports any other
-// error of a check, under the path of the value. It then validates the
-// values that remain. MultiValidator and Each keep such an error beside
-// the other failures of their run. A caller that wants the first timeout
-// to stop the call cancels the context that it passed.
+// deadline of its own, such as the Timeout of a [net/http.Client]. The
+// call reports the error of that deadline as it reports any other error
+// of the check, and it runs the checks that remain. A caller that wants
+// the first timeout to stop the call cancels the context that it
+// passed.
 //
 // Niceyaml does not presume the document at fault for the result of a
 // check that matches [context.Canceled] or [context.DeadlineExceeded],
-// whether the walk or [Node.Validate] runs the check. That rule reads the
-// whole result, as [Invalid] does. One such branch in a join thus turns
-// the presumption off for each problem of the join. An [Unchecked] around
-// that branch does not keep the presumption for the other branches. A
-// check that returns other problems beside a timeout should declare each
-// of them with [NewError] or Invalid, and each declared problem is then a
-// fault.
+// or that holds a [PanicError]. That rule reads the whole result, so
+// one such branch in a join turns the presumption off for each problem
+// of the join. An [Unchecked] around that branch does not change the
+// rule. A check that returns other problems beside a timeout should
+// declare each of them with [NewError] or [Invalid], and each declared
+// problem is then a fault.
 //
-// The error of a context that ended matches [context.Canceled] or
-// [context.DeadlineExceeded], but not [ErrDecode]. Invalid does not
-// declare a fault for it, and [IsInvalid] does not report it. A binding
-// does not give it a location, even through a scoped Node. The error of
-// the context of a call thus names at most the source, as in "cfg.yaml:
-// context canceled".
+// The error of a context that ended does not match [ErrDecode]. Invalid
+// does not declare a fault for it, and [IsInvalid] does not report it.
+// A binding does not give it a location, even through a scoped Node.
+// The error of the context of a call thus names at most the source, as
+// in "cfg.yaml: context canceled".
 //
 // # References
 //
@@ -1882,21 +1382,17 @@
 // ReferenceReaders options of go-yaml, which a decode does not take.
 //
 // An alias reads an anchor of the reference documents only when its own
-// document does not define an anchor of its name before it. When the
-// reference documents define one anchor name more than once, the last of
-// them in the text wins, even an anchor inside another anchor of that
-// name. The reference documents keep the order that the caller gives them.
-// So an anchor of a later one overrides an anchor of the same name in an
-// earlier one. A Source among them puts its own reference documents ahead
-// of its own text, so its own anchors override theirs.
+// document does not define an anchor of its name before it. The
+// reference documents keep the order that the caller gives them, and
+// the last anchor of a name wins. So an anchor of a later one overrides
+// an anchor of the same name in an earlier one. A Source among them
+// puts its own reference documents ahead of its own text, so its own
+// anchors override theirs.
 //
 // An alias inside a reference document reads only the anchors of the
 // reference documents, whatever anchors the document that reads it
-// defines. It reads the last anchor of its name by the same rule, even one
-// after it or in a later reference document.
-//
-// A typed decode, a decode into an any value, and [NewSourceFromLayers]
-// read each alias by the same rule.
+// defines. It reads the last anchor of its name too, even one after it
+// or in a later reference document.
 //
 // A decode reads the anchors of the reference documents that its aliases
 // reach, and every anchor that an alias inside those anchors reaches. Its
@@ -1917,15 +1413,11 @@
 // path that enters the alias returns it, such as At, Node.Nodes,
 // [Node.DecodeAt], [Node.DecodeIfPresent], and [Node.Ranges].
 //
-// A `<<` merge key that reads such an alias brings in the names of the
-// mapping of its anchor. A path through a name whose entry the merge key
-// brings in returns the same error, because the value lies in the
-// reference document. A path through a name that the mapping writes
-// selects the entry of the mapping, before or after the merge key, because
-// that entry wins over the merge key. A path through any other name does
-// not select anything. A path also returns the error when the reference
-// document merges an anchor that no reference document defines. A decode of
-// the Node of the mapping reads the entries that the merge key brings in.
+// A path through a key whose entry a `<<` merge key brings in from a
+// reference document returns the same error. A path through a key that
+// the mapping writes selects that entry, because the entry wins over
+// the merge key. A decode of the Node of the mapping reads the entries
+// that the merge key brings in.
 //
 // A validator that reads a value below such an alias decodes the Node it
 // gets, as [Each] hands it, rather than call Node.DecodeAt with a path
@@ -1947,20 +1439,11 @@
 //	items := paths.Current().Child("items").IndexAll()
 //	err := doc.Validate(ctx, niceyaml.Each(items, price))
 //
-// An Each path that continues below such an alias, such as
-// `@.items[*].price`, returns the error before the validator runs on any
-// Node. A rule for a value inside each element thus selects the element,
-// as the example does, and reads below it in the validator.
-//
 // A decode of the scoped Node starts from the defaults of its type, as
-// Node.Decode does. A decode of the document starts the value at such an
-// alias from the defaults of its place. The defaults of a place can differ
-// from the defaults of its type, such as for a field that the function of
-// [TypeDefaults] for its parent sets. A validator that decodes the scoped
-// Node thus might see a default that the decode of the document does not
-// hold. Inside the anchor, each value that the decoder creates starts from
-// the defaults of its type in both decodes, as the Defaults section
-// describes.
+// Node.Decode does. A decode of the document starts the value at such
+// an alias from the defaults of its place, which can differ. A
+// validator that decodes the scoped Node thus might see a default that
+// the decode of the document does not hold.
 //
 // A [go.jacobcolvin.com/niceyaml/matcher.Content] or
 // [go.jacobcolvin.com/niceyaml/matcher.Text] matcher whose path ends at
@@ -1981,100 +1464,26 @@
 // A caller can thus distinguish this position from one at the value
 // itself.
 //
-// A `<<` merge key that reads a reference document brings in the entries
-// of a mapping there. A path through a key of the mapping that holds the
-// merge key reads those entries as the decoder reads them. An entry of the
-// mapping replaces the entry of its key that the merge key brings in,
-// before or after the merge key, as YAML's merge spec reads it. An error
-// at a key that the merge key brings in binds at the alias of the merge
-// key. SourceError.Nearest then reports the path of the mapping that holds
-// the merge key, and SourceError.Unresolved returns the error that wraps
-// ErrReferenceAlias, as it does for an alias. An error at any other key
-// binds as it does in a mapping without the merge key.
+// A `<<` merge key that reads a reference document brings in entries
+// the same way. An error at a key that the merge key brings in binds at
+// the alias of the merge key. SourceError.Nearest then reports the path
+// of the mapping that holds the merge key.
 //
-// The decoder rejects a value or a key of the anchor with a token of the
-// reference document. The decode binds that error at the alias that led
-// the decoder to the token, and its path names the value or the key below
-// the alias. The error binds as the error of the price validator binds, so
-// SourceError.Nearest reports the path of the alias:
+// The error of a decode binds in the same way, for a value that the
+// decoder rejects and for a value that decodes itself. It binds at the
+// alias that led the decoder to the value, and its path names the value
+// below the alias:
 //
 //	app.yaml:2:5: $.items[0].price: expected integer, got string
 //
-// A `<<` merge key brings in entries from a reference document, or from a
-// mapping that it writes in place. For such an entry, the path names the
-// entry in the mapping that holds the merge key, as a path through the
-// merge reads it. The path does not name the merge key or an index of a
-// sequence there, so `services: {<<: {q: *img}}` gives
-// `$.services.q.port`. A merge key that reads an anchor of the document
-// brings in the entries where the anchor defines them. The error then
-// binds at the alias of the reference document inside the anchor, so
-// `base: &b {q: *img}` with `services: {<<: *b}` gives `$.base.q.port`.
-// Its path names the place of that alias in the anchor, as the Scoped
-// Nodes section describes for an alias inside an anchor.
-//
-// Another entry of the key can take the path through the merge. Such an
-// entry lies in the mapping that holds the merge key, or in an earlier
-// source of the same merge key. The path then names the merge key instead,
-// and the index of the source in a sequence of sources. That path binds at
-// the alias. `services: {<<: {q: *img}, q: {port: 1}}` thus gives
-// `$.services.<<.q.port`, and `services: {<<: [{q: {port: 1}}, {q:
-// *img}]}` gives `$.services.<<[1].q.port`.
-//
-// Where the path through the merge key does not bind at the alias either,
-// the error keeps the path through the merge and binds at the position of
-// the alias.
-//
-// Every decode first reads its whole node, whatever the target type is. A
-// value that its tag refuses, such as `!!int http`, fails the decode there,
-// and so does a `<<` merge of a value that is not a mapping. The decode then
-// reports only the first such read. It reads in document order, but it
-// checks that each source of a `<<` merge is a mapping before it reads the
-// entries of any source. For an anchor of a reference document, the error
-// binds at the alias of that read, although later aliases can lead to the
-// same value.
-//
-// The decoder reports a rejected token once for each read, with the way
-// that it took to the token. Each error binds at the alias that led the
-// decoder to the token on that way. Another entry can take the path of the
-// read, such as a later entry of the same key or an entry that overrides a
-// merged one. The error does not bind at an alias in that other entry.
-// When a document allows duplicate keys and writes `i: *x` on two lines, a
-// rejected value in the anchor `x` thus gives an error at each of the two
-// aliases.
-//
-// Merged aliases can lead to the same node of a reference document, such
-// as when a `<<` merge key lists two aliases of one anchor. The error then
-// binds at the first of those aliases in the order of the merges.
-//
-// No path spells a key that is a collection, such as `? {a: 1}`. The error
-// of a token inside such a key or in its value binds at the alias in the
-// same way.
-//
-// The decoder returns the error of a value that decodes itself, such as a
-// [time.Duration], without a token. The error binds at the path on which
-// the decoder read the value, which passes the alias of the reference
-// document:
-//
-//	app.yaml:2:4: $.w: time: invalid duration "soon"
-//
-// For a value inside the anchor, the path continues to that value, as in
-// `$.w.timeout`. An `@` path in the error reads from that value. A `<<`
-// merge key that reads a reference document stands for each field whose
-// entry it brings in. The error binds as an error at the path of the field
-// binds. When another entry takes the path of the read, the error binds at
-// the alias that led the decoder to the value, as a rejection does.
-//
-// A reference document brings its anchors and its own reference documents.
-// Its Source parses it once, with its [WithAllowDuplicateKeys],
-// [WithByteLimit], [WithDocumentByteLimit], and [WithDepthLimit] options,
-// and every Source that reads it shares the parse. A reference document
-// that does not parse fails every decode of the Source that reads it, with
-// the error of the parse. The type rules of its Source, defaults included,
-// and its [WithAliasLimit] option do not reach any decode of a Source that
-// reads it. A decode checks the keys of each mapping of the reference
-// document that it reads. It applies the WithAllowDuplicateKeys option of
-// the Source that decodes, and not the option of the Source of the
-// reference.
+// A reference document brings its anchors and its own reference
+// documents. Its Source parses it once, with its
+// [WithAllowDuplicateKeys], [WithByteLimit], [WithDocumentByteLimit],
+// and [WithDepthLimit] options, and every Source that reads it shares
+// the parse. A reference document that does not parse fails every
+// decode of the Source that reads it, with the error of the parse. The
+// type rules of its Source, defaults included, and its [WithAliasLimit]
+// option do not reach any decode of a Source that reads it.
 //
 // An encode of the AST of such a document writes each alias of a reference
 // anchor as the alias, as in `server: *base`. The encode accepts that
@@ -2117,18 +1526,11 @@
 //		),
 //	)
 //
-// The sequence at each of those paths adds its elements to the sequence
-// below it. The merged sequence thus holds the elements of the lowest
-// layer first. Each path holds `.name` and `.*` selectors only, because
-// the merge matches it against the keys of the mappings that merge.
+// MergeAppend describes the paths that it takes and the order of the
+// elements.
 //
-// A layer cannot replace a sequence that appends. An empty sequence there
-// keeps the elements below it. A written null still removes the key with
-// every element below it, and a sequence of a higher layer then starts the
-// sequence again.
-//
-// An untagged null that a layer writes as `null` or `~` removes its key
-// and the value below it, at any depth:
+// A null that a layer writes as `null` or `~`, without a tag or under a
+// `!!null` tag, removes its key and the value below it, at any depth:
 //
 //	# base.yaml                # prod.yaml
 //	proxy:                     proxy: ~
@@ -2136,108 +1538,40 @@
 //	env: {A: 1, B: 2}
 //
 // The merged document holds env.A alone. A null of a higher layer keeps
-// the key removed, and a higher layer that sets a value there restores the
-// key with only that value.
+// the key removed, and a higher layer that sets a value there restores
+// the key with only that value.
 //
-// A `!!null` tag on such a null does not change what the null does, before
-// or after an anchor. So `proxy: !!null ~`, `proxy: !!null &x ~`, and
-// `proxy: &x !!null ~` each remove the key as `proxy: ~` does. The tag on
-// an alias of a null, as in `proxy: !!null *x` with `x: &x ~`, instead
-// keeps the value of the layer below.
+// A written null never adds its key. The file of a user thus turns a
+// default off with `proxy: ~`, and that line reads the same after the
+// defaults gain or lose the key. The lowest layer that holds a value
+// keeps each null it writes. In every layer, a sequence keeps each
+// written null inside it.
 //
-// A written null never adds its key. Where the layers below do not hold
-// the key, the merged document lacks it too, at any depth of a mapping
-// that the layer adds. A null of a higher layer keeps that key out as
-// well, and a value of a higher layer sets it. The file of a user thus
-// turns a default off with `proxy: ~`, and that line reads the same after
-// the defaults gain or lose the key.
-//
-// The lowest layer that holds a value is the document that the layers
-// above it change, so it keeps each null it writes. A merge of one layer
-// thus holds what its file holds. A written null of a higher layer removes
-// a null that a layer below holds under its key, written or not, as it
-// removes any other value. In every layer, a sequence keeps each written
-// null inside it, because an element never merges with an element of a
-// layer below.
-//
-// A layer without content, such as a file of comments, does not hold a
-// value. A layer with content holds one, even where its document is an
-// empty mapping or a null, as in a file that holds only `{}` or `~`. A
-// file above such a layer thus does not keep its written nulls.
-//
-// A null that a layer leaves unwritten keeps the value below it. A key
-// that does not have anything after it holds such a null, and so does a
-// tag without a value. A key whose entries are all commented out thus does
-// not change anything. A null at the root of a layer keeps the document
-// below it.
-//
-// An unwritten null also keeps a key out where a written null of a layer
-// below removes the key or does not add it. It remains a null where no
-// layer below holds a value or writes a null under its key. A layer above
-// the lowest one thus sets a null with `proxy:`, and only there.
+// A key that does not have anything after it keeps the value below it.
+// A key whose entries are all commented out thus does not change
+// anything. A layer without content, such as a file of comments, does
+// not change anything either.
 //
 // Two keys are one key when a decode into an any value reads them under
-// one name, as [WithAllowDuplicateKeys] describes. The keys 80, 0x50, and
-// "80" thus merge, but the string "0x50" is a key of its own. A key that
-// is a sequence or a mapping does not have a name that a path selects it
-// by, and the merge fails with [ErrUnnamedKey].
-//
-// A path selects a merged key by the text that the lowest layer that holds
-// the key gives it. So where that layer writes 80 and a higher one writes
-// 0x50, `$.ports.80` selects the value in the merged document. An error at
-// the value that the higher layer sets binds in its file, at
-// `$.ports.0x50`. Several layers can give the key the text of the path.
-// The merged document spells the key as the highest of them that holds a
-// value under it.
-//
-// A mapping can hold both 0x50 and "0x50", which share their text. The
-// merged document then writes the integer as 80, so `$.ports.80` selects
-// the one value and `$.ports.0x50` the other. An error at either value
-// binds in the file that sets it. The merge respells a bool, a null, or a
-// float in the same way. It does not respell a key under a !!binary or a
-// !!timestamp tag. A path thus selects the later of such a key and a
-// string of its text.
-//
-// A path in one file also selects the later of two keys that share their
-// text. When the file of one layer holds both 0x50 and "0x50", an error at
-// either value thus binds at the later one in that file. [Node.Origin]
-// returns the later one for either.
-//
-// A tag on an alias can convert the key. So when x anchors 0x10, the key
-// `!!str *x` merges with "16" and not with "0x10". A path in the merged
-// document selects it by 16, and a path in the file of the layer selects
-// it by 0x10. An error and [Node.Origin] each give the path in that file.
+// one name, as [WithAllowDuplicateKeys] describes. The keys 80, 0x50,
+// and "80" thus merge. A path selects a merged key by the text that the
+// lowest layer that holds the key gives it. So where that layer writes
+// 80 and a higher one writes 0x50, `$.ports.80` selects the value in
+// the merged document. An error at the value that the higher layer sets
+// binds in its file, at `$.ports.0x50`. The merge fails with
+// [ErrUnnamedKey] for a key that is a sequence or a mapping.
 //
 // The merged Source stands for one layer, which is the layer that
-// [MergeAs] names or else the lowest layer. It holds the merged value as
-// block-style YAML below the preamble of that layer. So a schema directive
-// in the comments of that file names the schema of the merged document. It
-// does not keep any other comment. Each scalar keeps the spelling of its
-// layer, such as 0x10 or 1.50, except that a block scalar or a string of
-// several lines becomes one double-quoted line. A key that shares its text
-// with another key takes the other text that the merge gives it.
+// [MergeAs] names or else the lowest layer. It takes the name, the file
+// path, and the file system of that layer. It holds the merged value as
+// block-style YAML below the preamble of that layer. So a schema
+// directive in the comments of that file names the schema of the merged
+// document. It does not keep any other comment.
 //
-// A tag on an alias of a scalar reads the value of the anchor, and the
-// merged document reads the same value. When the tag reads the spelling of
-// the scalar as another value, the merged text holds the value in quotes.
-// So `a: !!str *x` becomes `a: !!str "16"` when x anchors 0x10. An alias
-// under a tag that does not convert scalars, such as `!t *x`, reads as the
-// alias alone. The merged text leaves out such a tag where the tag turns
-// the scalar into a string.
-//
-// The merged text leaves out the %TAG directives of that preamble, because
-// they do not govern the tags of the other layers. Each tag whose handle a
-// %TAG directive of its own document declares takes its verbatim form. So
-// `!e!y` becomes `!<tag:x,2000:y>` when a directive gives `!e!` the prefix
-// `tag:x,2000:`, and each tag names in the merged text the tag that it
-// names in its own document.
-//
-// The Source takes its name, its file path, and its file system from the
-// Source of that layer. It also takes the type rules of that Source,
-// unless a [MergeTypeRules] option sets them. Its text holds the values of
-// every layer. The Source thus does not show an excerpt when the Source of
-// a layer, or of a reference document that a layer reads, has excerpts
-// off, by [WithExcerpts] or [WithPositions].
+// The text of the merged Source holds the values of every layer. The
+// Source thus does not show an excerpt when the Source of a layer, or
+// of a reference document that a layer reads, has excerpts off, by
+// [WithExcerpts] or [WithPositions].
 //
 // That text is not a file of the program. [Node.View], [Node.Span],
 // [Node.Ranges], and [Node.PathAt] read the merged lines, so a position
@@ -2265,49 +1599,27 @@
 // defaults. Every decode of the merged Source applies cidr, including the
 // decode inside a [Validator].
 //
-// A merge without MergeTypeRules takes the rules that [WithTypeRules]
-// gives the Source of the layer that the merged Source stands for. When
-// the file that MergeAs names is missing, the merged Source stands for the
-// lowest layer instead. Rules that a program gives to that file alone thus
-// apply only when it exists. A program gives its rules to MergeTypeRules,
-// or the same rules to the Source of every layer. Every decode of the
-// merged Source then reads the types of the program the same way whichever
-// files exist.
-//
-// A Node that [Node.Origin] returns decodes with the rules of its layer,
-// defaults included. A program that decodes origins thus gives the same
-// rules to the Source of every layer.
+// Without MergeTypeRules, the merged Source takes the rules of the
+// layer that it stands for, and [MergeAs] describes when that layer
+// changes. A Node that [Node.Origin] returns decodes with the rules of
+// its own layer.
 //
 // Each error of the merged Source binds in the file of a layer and never
 // in the merged text, so it names the line that a user edits:
 //
 //	base.yaml:3:9: $.server.port: port must be at least 1
 //
-// An error with a path binds in the highest layer whose document holds a
-// value at that path, through the aliases and merge keys of that layer. A
-// layer that leaves a null unwritten there does not hold a value. An error
-// at a mapping that several layers hold binds in the highest of them whose
-// Source reports positions, as [WithPositions] sets them. It binds in a
-// layer with positions off only when no other layer holds the mapping. An
-// error under a sequence binds in the layer that holds the sequence. An
-// error with a position or a range in the merged text binds at the value
-// that lies there.
-//
-// Several layers hold a sequence that [MergeAppend] names, and each
-// element keeps the layer that wrote it. An error at an element or under
-// one binds in that layer. An error at the sequence itself binds in the
-// highest layer that holds the sequence, as an error at a mapping does. An
-// error under an element can bind at a value above the element, such as a
-// sequence that decodes itself, or at the key of such a value. It then
-// still binds in the layer of that element.
+// An error with a path binds in the highest layer whose document holds
+// a value at that path. An error at a mapping that several layers hold
+// binds in the highest of them whose Source reports positions, as
+// [WithPositions] sets them. An error at or under an element of a
+// sequence that [MergeAppend] names binds in the layer that wrote the
+// element. An error with a position or a range in the merged text binds
+// at the value that lies there.
 //
 // An error for a path that every layer misses binds at the nearest node
-// that a layer holds along the path, such as the key of the mapping that
-// lacks a key. It binds in the layer whose node lies deepest along the
-// path. Among several such layers, it binds in the highest that reports
-// positions, as an error at the mapping does. An error at a key that a
-// written null removes or does not add binds at that null, in the highest
-// layer that writes one there. An error without a location binds without a
+// that a layer holds along the path, such as the key of the mapping
+// that lacks a key. An error without a location binds without a
 // position in the layer that the Source stands for, as in "base.yaml:
 // quota service: connection refused".
 //
@@ -2320,21 +1632,9 @@
 // the merged Source, and [SourceError.Excerpt] shows the lines of the
 // layer.
 //
-// A layer holds each element of a sequence that MergeAppend names at the
-// index the element has in its own file. An error at `$.plugins[2]` thus
-// reads `$.plugins[0]` in the file whose first plugin it is. [Node.Origin]
-// returns the Node at that path of the file.
-//
 // A merged Source is a layer like any other, and so is a Node of its
-// document. A merge that holds one reads it as a file of the same text.
-// That text lacks each key that a written null of its own layers removed
-// or did not add, but the layer keeps the null. The null thus removes the
-// key that a layer below the merged Source holds. The merge binds each
-// error in the file that holds the value, so every error and every origin
-// belongs to a document that a merge did not build. For an error at a
-// mapping, a merged layer reports positions only where a layer inside it
-// that reports positions holds the mapping. A nested merge thus binds as
-// the flat merge of the same layers does.
+// document. A merge that holds one binds each error in the file that
+// holds the value, as the merge of all those files at once does.
 //
 // The decode fills the Go value from the merged document as the Decoding
 // section describes. A default that the value holds thus survives where
@@ -2394,24 +1694,8 @@
 // document past the alias limit". That alias can lie outside the node that
 // the call reads.
 //
-// The value of a Node at a local alias without a tag that lies outside the
-// content of its anchor is the content of the anchor. So the check weighs
-// that content, not the alias. A decode of such a Node in a document past
-// the limit thus passes when that content does not hold an alias. The
-// value of a Node at a tagged alias is the tag, which holds the alias. The
-// value of a Node at an alias that reads a reference document, or at an
-// alias inside the content of its own anchor, is the alias itself. A
-// decode of either Node fails in a document past the limit.
-//
-// A path through a mapping whose `<<` merge key reads a reference document
-// finds its entry by reading the merge sources of that mapping, as the
-// References section describes. A path reads those sources as it reads the
-// merge sources of the document, so the count does not stop the read.
-// While [WithAliasLimit] is on, the limit behind
-// [go.jacobcolvin.com/niceyaml/paths.ErrExcessiveMerging] bounds it
-// instead. When the merge reads of such a path do not exceed that limit,
-// an error at the path binds in a document past the limit as it binds with
-// the limit off.
+// The count covers the whole document. But a decode of a Node whose
+// value does not hold an alias passes in a document past the limit.
 //
 // A path read applies the limits of its resolver, as
 // [go.jacobcolvin.com/niceyaml/paths.WithAliasLimit] describes them.
@@ -2455,40 +1739,17 @@
 // the setting of the Source of the edited document.
 //
 // The count reads through each alias that a reference document of
-// [WithReferences] resolves. Such an alias counts what the anchor of its
-// name holds there, through the aliases inside that anchor. The decoder
-// reads a reference anchor only at an alias, and it can read the anchor
-// again at every alias.
-//
-// The definition of an anchor counts once in its own document. So the
-// count also adds one read of each reference anchor that the aliases of a
-// document reach. That read holds each anchor inside that anchor. A decode
-// does not run it. A document thus gets the verdict that it gets with
-// those anchors defined inside it. Defaults that a few aliases or `<<`
-// merge keys share pass as they do in one file. An upload that repeats a
-// large reference anchor many times fails, and the error binds at an alias
-// of the upload:
+// [WithReferences] resolves. Defaults that a few aliases or `<<` merge
+// keys share pass as they do in one file. An upload that repeats a
+// large reference anchor many times fails, and the error binds at an
+// alias of the upload:
 //
 //	upload.yaml:1:5: aliases expand the document past the alias limit
 //
-// The reference documents can define one anchor name more than once. The
-// count then weighs the anchor of the name that the rule of the References
-// section picks, the anchor that every decode reads for an alias of the
-// name. One file that defines the same anchors reads each alias by the
-// position of its anchors, so that file can get another verdict.
-//
-// Reference anchors that reach each other by name in a loop count as past
-// the limit, so a document whose aliases reach the loop fails. An anchor
-// that holds an alias of its own name, as in "m: &m {k: *m}", is a loop of
-// one name. A decode takes the alias inside m as null and ends, whatever
-// its target. The content that an alias of m stands for does not end. The
-// count thus refuses a document whose aliases reach such an anchor,
-// whatever reads the document. One file that defines the anchor reads the
-// alias as null in every decode, so that file can pass.
-//
+// A document whose aliases reach a loop of reference anchors fails too,
+// such as two anchors that hold an alias of each other. Only
 // [WithAliasLimit] on the Source that reads the reference documents
-// decides whether the count runs. The option on a reference Source does
-// not change anything.
+// decides whether the count runs.
 //
 // [NewSourceFromLayers] expands each alias of a layer in full, so a layer
 // must pass the limit as a decode into a type that reads text does. The
@@ -2543,98 +1804,49 @@
 //		}
 //	}
 //
-// The go-yaml decoder writes the node of each value that reads text out as
-// text, with each alias in full. It then reads the value from that text.
-// The text reads as the document reads the value, with rare exceptions,
-// such as some aliases with a tag. A method that decodes the text of such
-// a value gets an error or another value.
+// The go-yaml decoder writes the node of each value that reads text out
+// as text, with each alias in full, and then reads the value from that
+// text. Types that read text include those with an UnmarshalText method
+// or an UnmarshalYAML method that takes bytes. A type that a function
+// of [CustomUnmarshaler] decodes counts too, and so does a type whose
+// UnmarshalYAML method takes a decode function. Either one can decode
+// its value into a type that reads text, such as a [yaml.RawMessage]. A
+// target reads text when any type that a decode into it reaches reads
+// text, such as one field of type [net/netip.Addr].
 //
-// The text does not hold a %TAG directive. It writes each tag whose handle
-// a %TAG directive of the document declares in its verbatim form, so "!e!x"
-// becomes "!<tag:y:x>" when a directive gives "!e!" the prefix "tag:y:". A
-// tag that names a tag of the YAML core schema takes its short form
-// instead, such as "!!int". The go-yaml scanner ends a tag at a "," in a
-// flow collection, so the text writes each "," of a verbatim tag there as
-// "%2C", as in "[!<tag:y%2C2000:x> 1]". A method that compares the names of
-// such tags must compare the escaped name too.
+// The aliases of a small document can make the text that the decoder
+// and [NewSourceFromLayers] write far longer and deeper than the
+// document. So the limits of the Source bound that text, for each
+// decode into a target that reads text and for each layer of a merge:
 //
-// Types that read text include those with an UnmarshalText method or an
-// UnmarshalYAML method that takes bytes. A type that a function of
-// [CustomUnmarshaler] decodes counts too, and so does a type whose
-// UnmarshalYAML method takes a decode function. Either one can decode its
-// value into a type that reads text, such as a [yaml.RawMessage], and the
-// decoder writes the text of the value only then. A target reads text when
-// any type that a decode into it reaches reads text, such as one field of
-// type [net/netip.Addr]. [NewSourceFromLayers] writes each layer out in
-// its own way.
+//   - The text that the aliases write must fit in the document byte
+//     limit.
+//   - The text of every alias must fit in the depth limit.
 //
-// The aliases of a small document can make the text that the decoder and
-// [NewSourceFromLayers] write far longer and deeper than the document. So
-// the limits of the Source bound what the aliases add. The decoder and the
-// merge count the text that they write for aliases, as they write it:
-//
-//   - The text that the aliases write must fit in the document byte limit.
-//     Each alias counts the bytes of its text with the indent of each of
-//     its lines, less the bytes that the aliases inside it counted. So
-//     each byte counts one time. The decoder counts the text that it
-//     writes for the values that read text, and the whole text of such a
-//     value that it reads through an alias. The merge counts the text that
-//     it writes for the aliases of each layer, also for the entries that a
-//     `<<` merge key of an alias brings in.
-//   - The text of every alias must fit in the depth limit. The decoder
-//     counts the levels from the root of the text of each value that reads
-//     text, and the merge counts them from the root of the layer.
-//
-// An alias that a reference document of [WithReferences] resolves writes
-// the text of its anchor there, with the text of the aliases inside the
-// anchor. Those aliases are not aliases of the document, so the error of
-// such text binds at the alias of the document that reads the anchor.
-//
-// Such a decode or merge fails at the first alias whose text passes either
-// bound. The error matches both [ErrLimit] and [ErrExcessiveAliasing], as
-// in "app.yaml:30:5: aliases repeat more than 256 KiB of text". Its
-// [*LimitError] names the document byte limit or the depth limit, and its
-// Aliases field is true. The error binds at the outermost alias that the
-// decoder or the merge was writing when the text passed the bound. A decode
-// returns that error also when an unmarshaler drops the error of its
-// callback. The decoder applies the bounds as it fills the target, so a
-// decode that fails at them can leave the target partly filled.
-//
-// A decode writes text only for the values that read text. So these bounds
-// do not apply to an alias that a plain string field reads, or to a decode
-// into a value that does not read text. The alias limit still applies.
+// An alias that a reference document of [WithReferences] resolves
+// counts too. A decode or a merge fails at the first alias whose text
+// passes either bound. The error matches both [ErrLimit] and
+// [ErrExcessiveAliasing], as in "app.yaml:30:5: aliases repeat more
+// than 256 KiB of text". It binds at an alias of the document. Its
+// [*LimitError] names the document byte limit or the depth limit, and
+// its Aliases field is true. A decode returns that error also when an
+// unmarshaler drops the error of its callback.
 //
 // A [go.jacobcolvin.com/niceyaml/matcher.Content] matcher that decodes
 // into a type that reads text applies the same bounds. [WithAliasLimit]
 // set to false turns both bounds off with the alias limit.
-// [WithDocumentByteLimit] or [WithDepthLimit] set to [NoLimit] turns off
-// the bound that its limit sets. A Source of [NewSourceFromDerived] then
-// keeps the bound of its home document.
+// [WithDocumentByteLimit] or [WithDepthLimit] set to [NoLimit] turns
+// off the bound that its limit sets, except in a Source of
+// [NewSourceFromDerived]. Such a Source then keeps the bound of its
+// home document.
 //
-// The decoder and the merge write the whole prefix of a %TAG directive at
-// each tag of its handle. Many tags under a long prefix can thus make the
-// text far longer than the document. So a decode into a target that reads
-// text fails when the document passes the document byte limit with each
-// tag prefix written out. NewSourceFromLayers fails when a layer does. The
-// error matches ErrLimit and not ErrExcessiveAliasing, as in
-// "app.yaml:9:3: with each tag prefix written out: document is larger than
-// 256 KiB". It binds at the first tag that takes the document past the
-// limit.
-//
-// The count covers the whole document, also when the decode or the layer
-// reads a Node inside it. A decode checks the count before the decoder
-// runs, whatever values of the document read text. A larger
-// WithDocumentByteLimit raises this bound, and NoLimit turns it off.
-// WithAliasLimit does not change it. A tag that an alias copies counts as
-// text of that alias instead.
-//
-// A Source of NewSourceFromDerived whose document byte limit is NoLimit
-// keeps the tag bound of its home document. Its text can be longer than
-// that bound, so only the bytes that its tag prefixes add count.
-//
-// The merged text of NewSourceFromLayers skips both byte limits and the
-// depth limit. It holds the content of its layers in block style, plus at
-// most what the bounds let their aliases and their tag prefixes add.
+// The decoder and the merge write the whole prefix of a %TAG directive
+// at each tag of its handle, so many tags under a long prefix make the
+// text longer too. A decode into a target that reads text thus fails
+// when the document passes the document byte limit with each tag prefix
+// written out. NewSourceFromLayers fails when a layer does. The error
+// matches ErrLimit and not ErrExcessiveAliasing. WithDocumentByteLimit
+// sets this bound, and WithAliasLimit does not change it.
 //
 // # Diffs
 //
@@ -2737,31 +1949,21 @@
 // unmarshaler that go-yaml calls, as a [PanicError] that does not match
 // any of those sentinels.
 //
-// The go-yaml settings that niceyaml supports have named options, such as
-// [WithAllowDuplicateKeys], [CustomUnmarshaler], or
-// [go.jacobcolvin.com/niceyaml/encoder.WithIndent]. A parse and a decode
-// take only named options, so niceyaml knows what each one changes and
-// applies it to every decoder that a call runs. An option or a method that
-// takes or yields a go-yaml value carries a YAML prefix. So a caller can
-// see at the call site where the go-yaml dependency shows.
+// The go-yaml settings that niceyaml supports have named options, such
+// as [WithAllowDuplicateKeys], [CustomUnmarshaler], or
+// [go.jacobcolvin.com/niceyaml/encoder.WithIndent]. An option or a
+// method that takes or yields a go-yaml value carries a YAML prefix. So
+// a caller can see at the call site where the go-yaml dependency shows.
 // [Node.YAMLComments] returns go-yaml's comment map,
-// [go.jacobcolvin.com/niceyaml/encoder.WithYAMLComments] takes it, and a
-// decode under [WithYAMLOrderedMaps] yields its ordered map. The encoder
-// takes only named options too, because it rewrites the output of go-yaml
-// and a go-yaml option that it cannot inspect can undo that work.
+// [go.jacobcolvin.com/niceyaml/encoder.WithYAMLComments] takes it, and
+// a decode under [WithYAMLOrderedMaps] yields its ordered map.
 //
-// A test in this package checks every exported declaration. It fails when
-// a declaration names a go-yaml type outside the allowlist of the test. It
-// also fails when a declaration names the comment map and its identifier
-// lacks the YAML prefix.
-//
-// The [go.jacobcolvin.com/niceyaml/schema] package follows the same rule
-// for the JSON Schema library it builds on.
-// [go.jacobcolvin.com/niceyaml/schema.Compile] takes a schema document as
-// bytes, and the options that pass the values of that library through
-// carry a JSONSchema prefix, as in
-// [go.jacobcolvin.com/niceyaml/schema.WithJSONSchemaOptions]. The same
-// test enforces that rule.
+// The [go.jacobcolvin.com/niceyaml/schema] package follows the same
+// rule for the JSON Schema library it builds on.
+// [go.jacobcolvin.com/niceyaml/schema.Compile] takes a schema document
+// as bytes, and the options that pass the values of that library
+// through carry a JSONSchema prefix, as in
+// [go.jacobcolvin.com/niceyaml/schema.WithJSONSchemaOptions].
 //
 // Rendering builds on lipgloss, and the
 // [go.jacobcolvin.com/niceyaml/style] package exposes the lipgloss Style
@@ -2782,6 +1984,5 @@
 // [go.jacobcolvin.com/niceyaml/style], and
 // [go.jacobcolvin.com/niceyaml/style/theme] link lipgloss and the other
 // charm libraries. A program that loads, decodes, or edits YAML without
-// rendering it does not link them. A test of this module fails when
-// another public package starts to link one.
+// rendering it does not link them.
 package niceyaml

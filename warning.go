@@ -327,12 +327,12 @@ func AsWarnings(err error) error {
 // holds an error and does not hold a warning.
 //
 // Any other error that holds both becomes the join of its errors. Such
-// errors include a summary from [NewSummary] and an error that [Node.Bind]
-// or a [Source] has bound, even when the bound error has the method. The
-// join drops the heading and the type of the error, so [errors.As] does
-// not find that type in the result. Each error of the join keeps the text
-// of the wrappers above it as its [ErrorTree.Context]. The Warnings
-// section of the package documentation describes the split.
+// errors include a summary from [NewSummary] and an error that
+// [Node.Bind] or a [Source] has bound, even when the bound error has
+// the method. The join drops the heading and the type of the error, so
+// [errors.As] does not find that type in the result. Each error of the
+// join keeps the text of the wrappers above it as its
+// [ErrorTree.Context].
 func WithoutWarnings(err error) error {
 	failure, _ := splitWarnings(err) //nolint:errcheck // The warnings are the second error, which the call drops.
 

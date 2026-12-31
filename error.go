@@ -4286,12 +4286,12 @@ func (e *SourceError) Message() string {
 // in front, so the result starts at `$`. An error written as `@.price` and
 // bound through the Node at `$.items[1]` reports `$.items[1].price`.
 //
-// The Decoding section of the package documentation lists the rejections
-// of the go-yaml decoder that report the path where the document writes
-// the value. That path might lie outside the scope of the Node, as the
-// Scoped Nodes section describes. An error that binds at a range or a
-// position beside its path reports that path, resolved or not. A nil
-// SourceError does not have a path.
+// The Decoding section of the package documentation describes the
+// rejections of the go-yaml decoder that report the path where the
+// document writes the value. That path might lie outside the scope of
+// the Node, as the Scoped Nodes section describes. An error that binds
+// at a range or a position beside its path reports that path, resolved
+// or not. A nil SourceError does not have a path.
 func (e *SourceError) Path() (paths.Path, bool) {
 	if e == nil {
 		return paths.Path{}, false

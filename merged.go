@@ -56,8 +56,8 @@ var (
 //
 // A decode of the Source validates the merged document once. Each error
 // binds in the file that holds the value that the error is about. The
-// Layers section of the package documentation gives the merge rules in
-// full and says where each error binds:
+// Layers section of the package documentation gives the merge rules and
+// says where each error binds:
 //
 //	merged, err := niceyaml.NewSourceFromLayers(ctx, []*niceyaml.Source{base, prod})
 //	if err != nil {

@@ -12434,6 +12434,18 @@ func TestWithReferences(t *testing.T) {
 			})
 		}
 
+		t.Run("At below a merge of an anchor that merges an undefined one", func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, "server: {<<: *base}\n", yamltest.References(
+				stringtest.LinesLF("base: &base", "  <<: *nope", "  host: localhost"),
+			))
+
+			_, err := doc.At(alias.Child("missing"))
+			require.ErrorIs(t, err, paths.ErrReferenceAlias)
+			assert.False(t, niceyaml.IsInvalid(err))
+		})
+
 		t.Run("Ranges at the alias", func(t *testing.T) {
 			t.Parallel()
 

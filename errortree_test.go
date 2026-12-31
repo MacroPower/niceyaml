@@ -4789,6 +4789,27 @@ func TestProblems_WrapperBranches(t *testing.T) {
 			}
 		})
 	}
+
+	// A branch that does not declare anything reads as a sentinel, so the
+	// wrapper is the one warning beside it.
+	sentinels := map[string]error{
+		"a plain error":                         fs.ErrPermission,
+		"a Locate result without a location":    niceyaml.Locate(fs.ErrPermission),
+		"an Invalid result of an ended context": niceyaml.Invalid(context.Canceled),
+	}
+
+	for name, sentinel := range sentinels {
+		t.Run(name+" and a warning", func(t *testing.T) {
+			t.Parallel()
+
+			err := fmt.Errorf("%w; %w", sentinel, niceyaml.NewWarning("legacy layout"))
+
+			problems := slices.Collect(niceyaml.Problems(err))
+			require.Len(t, problems, 1)
+			assert.True(t, problems[0].Warning)
+			assert.False(t, niceyaml.HasErrors(err))
+		})
+	}
 }
 
 // reportExcerpts returns each excerpt of rep: its view as plain text,

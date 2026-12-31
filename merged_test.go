@@ -1148,6 +1148,13 @@ func TestNewSourceFromLayers_Decode_KeyIdentity(t *testing.T) {
 			want:    stringtest.LinesLF("m:", `  "": a`, `  !!binary "": b`),
 			decoded: map[string]any{"": "a", "[]": "b"},
 		},
+		"a timestamp and a string of its text are two keys": {
+			layers:  []string{"m: {!!timestamp 2001-12-14: a}\n", `m: {"2001-12-14": b}` + "\n"},
+			want:    stringtest.LinesLF("m:", "  !!timestamp 2001-12-14: a", `  "2001-12-14": b`),
+			decoded: map[string]any{"2001-12-14 00:00:00 +0000 UTC": "a", "2001-12-14": "b"},
+			// The two keys share their text, so the path selects the later.
+			binds: map[string]string{"$.m.2001-12-14": "prod.yaml:1:19: $.m.2001-12-14: here"},
+		},
 		"a null removes the key": {
 			layers:  []string{"m: {80: a, 443: a}\n", "m: {0x50: ~}\n"},
 			want:    stringtest.LinesLF("m:", "  443: a"),
