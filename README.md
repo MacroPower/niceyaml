@@ -11,7 +11,7 @@
 
 The `niceyaml` modules build on libraries such as [go-yaml][goccy/go-yaml] and [Bubble Tea][bubbletea].
 
-It enables **friendly and predictable handling of YAML-compatible documents** in your **CLI** or **TUI** applications. It suits applications that users configure through complex or multi-document YAML files.
+They enable **friendly and predictable handling of YAML-compatible documents** in your **CLI** or **TUI** applications. They suit applications that users configure through complex or multi-document YAML files.
 
 `niceyaml` gives you a single interface to:
 
