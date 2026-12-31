@@ -25,9 +25,10 @@ import (
 // [go.jacobcolvin.com/niceyaml/printer.Printer.PrintError] renders one
 // with styles. A program can draw the tree with a renderer of its own,
 // such as a viewer that lists violations. That renderer then agrees with
-// the renderers of niceyaml about which error each line belongs to. Each
-// node holds its row in parts. So a renderer can style the location, the
-// "warning:" label, and the path of a row apart from its text, as
+// the renderers of niceyaml about which error each line belongs to.
+//
+// Each node holds its row in parts. So a renderer can style the location,
+// the "warning:" label, and the path of a row apart from its text, as
 // [ErrorRow] describes.
 //
 // Each node also holds the error it stands for and the binding that
@@ -38,13 +39,16 @@ import (
 // node, and [ErrorTree.Name], [ErrorTree.FilePath], and
 // [ErrorTree.Position] from its binding. A problem bound to a whole
 // document does not have a position, so such a report takes its line from
-// [ErrorTree.DocumentSpan] instead. [Problems] yields the nodes that such
-// a report lists, one per problem, and [ErrorTree.All] yields every node
-// of the tree. [ErrorTree.MarshalJSON] encodes a node as a JSON object of
-// the message, the context, the name, the file path, the document, and the
-// text of the path. The document holds [ErrorTree.DocumentIndex] and
+// [ErrorTree.DocumentSpan] instead.
+//
+// [Problems] yields the nodes that such a report lists, one per problem,
+// and [ErrorTree.All] yields every node of the tree.
+// [ErrorTree.MarshalJSON] encodes a node as a JSON object of the message,
+// the context, the name, the file path, the document, and the text of the
+// path. The document holds [ErrorTree.DocumentIndex] and
 // [ErrorTree.DocumentSpan]. The object holds [ErrorTree.Range] in place of
-// the position. A report in JSON writes each node as it is.
+// the position, and it holds the Children, Warning, and Detail fields. A
+// report in JSON writes each node as it is.
 //
 // Each node with Detail set explains its parent, and a renderer that draws
 // details apart from problems reads that field. [ErrorTree.IsInvalid]
@@ -186,11 +190,11 @@ func (t ErrorTree) Label() string {
 }
 
 // NewErrorTree creates a new [ErrorTree] from err. The root holds the
-// message of err without the errors below it. The context that a wrapper
-// added thus stays in front of the message, and each error shows once.
-// Each problem err heads and each of its details is a child, and a child
-// with children of its own is a subtree. A nil err yields the zero
-// ErrorTree.
+// message of err without the errors below it. The root thus keeps the
+// context that a wrapper added in front of the message, and each error
+// shows once. Each problem err heads and each of its details is a child,
+// and a child with children of its own is a subtree. A nil err yields the
+// zero ErrorTree.
 //
 // The root of a binding keeps the "name:line:col:" position
 // [SourceError.Error] gives it. So does the node of a wrapper around a
@@ -199,12 +203,13 @@ func (t ErrorTree) Label() string {
 // [fmt.Errorf] builds for the wrapper holds it in front. Each child reads
 // "line:col:" without the name. A child bound to a document other than
 // that of its parent names its document and the first line of it instead,
-// as "4: document 2: msg". The children of a binding sort by position
-// within their source, with the sources in the order they first appear and
-// the children whose location did not resolve last. Outside a binding,
-// children keep the order the error lists them in. The node of an error
-// that is not bound to a source puts the path of its [*Error] in front of
-// the message, as "@.path: msg".
+// as "4: document 2: msg".
+//
+// The children of a binding sort by position within their source, with the
+// sources in the order they first appear and the children whose location
+// did not resolve last. Outside a binding, children keep the order the
+// error lists them in. The node of an error that is not bound to a source
+// puts the path of its [*Error] in front of the message, as "@.path: msg".
 //
 // An [errors.Join] error is a node that does not have text. So is any
 // other error that unwraps to several and whose message is theirs one per
@@ -474,10 +479,10 @@ func declaresInvalid(err error) bool {
 // leaves out the position, the document, and the path of the node, the
 // "warning:" label, and the text of each wrapper above the problem. A
 // report carries that field beside the position and the path, and reads
-// the text of the wrappers from [ErrorTree.Context]. The message of a
-// problem thus stays the same however many other problems a wrapper holds
-// beside it. Row holds the row that a renderer draws instead, in a form
-// that depends on where the node sits in the tree.
+// the text of the wrappers from [ErrorTree.Context]. A problem thus has
+// the same message however many other problems a wrapper holds beside it.
+// Row holds the row that a renderer draws instead, in a form that depends
+// on where the node sits in the tree.
 //
 // The problem is the innermost [*Error] or binding along the cause chain
 // of Err:
@@ -506,15 +511,15 @@ func declaresInvalid(err error) bool {
 // source. The node message "main.yaml: $.other.deep: bad deep" thus
 // becomes "$.other.deep: bad deep".
 //
-// The line of that binding holds the message of its problem alone. The
-// "warning:" label of the binding stays out, whether or not a source bound
-// the result. The Warning field of the node reports the severity. The text
-// of each wrapper that the binding binds stays out, and Context returns
-// it, as it does for a wrapper above the binding. Take a check of an
-// included file that wraps its error with "check:". The result then has
-// the message "inc.yaml:1:6: $.key: bad key" and the context "check". A
-// binding without a message, such as the binding of a wrapper around a
-// join, gives the result an empty message.
+// The line of that binding holds the message of its problem alone. It
+// leaves out the "warning:" label of the binding, whether or not a source
+// bound the result. The Warning field of the node reports the severity.
+// The line also leaves out the text of each wrapper that the binding
+// binds. Context returns that text, as it does for a wrapper above the
+// binding. Take a check of an included file that wraps its error with
+// "check:". The result then has the message "inc.yaml:1:6: $.key: bad key"
+// and the context "check". A binding without a message, such as the
+// binding of a wrapper around a join, gives the result an empty message.
 //
 // A heading reports its own message, as "2 violations" for a summary from
 // [NewSummary]. So does any other error that heads several problems and
@@ -531,7 +536,7 @@ func (t ErrorTree) Message() string {
 	switch {
 	case t.Bound != nil && inner != t.Bound:
 		// The walk did not reach the binding of a node built by hand, so
-		// the text of its wrappers stays in its message.
+		// its message keeps the text of its wrappers.
 		return t.rowMessage()
 
 	case t.Bound != nil:
@@ -664,8 +669,8 @@ func (t ErrorTree) wrapperText() wrapperText {
 	wrappers, core := problemOf(t.Err)
 	inner := asBinding(core)
 
-	// The walk did not reach the binding of a node built by hand, so the
-	// text of its wrappers stays in its message.
+	// The walk did not reach the binding of a node built by hand, so its
+	// message keeps the text of its wrappers.
 	if t.Bound != nil && inner != t.Bound {
 		return wrapperText{}
 	}
@@ -886,8 +891,8 @@ func problemOf(err error) ([]wrapper, error) {
 	)
 
 	// The walk sets core at each candidate and counts the wrappers above
-	// it, so a wrapper below the last candidate stays out of the result.
-	// That wrapper might not wrap any error.
+	// it, so the result leaves out each wrapper below the last candidate.
+	// Such a wrapper might not wrap any error.
 	follow := func(w wrapper) error {
 		wrappers = append(wrappers, w)
 
@@ -938,8 +943,8 @@ func problemOf(err error) ([]wrapper, error) {
 // problems. The wrappers of the headings that stood over err wrote that
 // text. A tree that holds the result outside those headings then reports
 // the context that each problem had below them. The result has the text,
-// the locations, and the children of err. An err that did not stand below
-// such a wrapper stays as it is.
+// the locations, and the children of err. When the text above is empty,
+// underHeadings returns err itself.
 //
 // A problem gets an [*Error] above it that adds the text alone. So does a
 // heading with a row of its own, such as a wrapper around a join.
@@ -967,7 +972,8 @@ func underHeadings(err error, above wrapperText) error {
 		switch {
 		case x.headings != (wrapperText{}):
 			// The Error carries the text of a heading that stood below
-			// those of above, so the text above goes on top of it.
+			// those of above, so a new Error on top of it carries the text
+			// above.
 
 		case heads(x.err):
 			c := *x
@@ -1003,9 +1009,9 @@ func underHeadings(err error, above wrapperText) error {
 // its own carries the text on the error that it binds, as
 // [SourceError.remarked] puts a severity there. The copy keeps the
 // location and the children of e. A binding without a row gives the text
-// to each problem that it heads, and its details stay as they are. The
-// error that [BindValue] bound carries the text too, so a document that
-// places that error later keeps the text.
+// to each problem that it heads, but not to its details. The error that
+// [BindValue] bound carries the text too, so a document that places that
+// error later keeps the text.
 func (e *SourceError) underHeadings(above wrapperText) *SourceError {
 	c := e.copied()
 	c.free = underHeadings(e.free, above)
@@ -1421,8 +1427,8 @@ func holdsBinding(err error) bool {
 
 // unboundRow gives row the path of the located [*Error] nearest the
 // problem on the cause chain of err, as a binding does. The binding that
-// [bindingOf] finds for err names its own path, so row then stays as it
-// is.
+// [bindingOf] finds for err names its own path, so unboundRow then returns
+// row unchanged.
 func unboundRow(err error, row ErrorRow) ErrorRow {
 	if bindingOf(err) != nil {
 		return row
@@ -1662,7 +1668,8 @@ func holdsFirst(multi error, msg string, branches []error) bool {
 
 // walkChildren reports to onChild the children that a binding and
 // [NewErrorTree] both place under err. A [*SourceError] bound its children
-// already, so it ends the walk and goes to onBinding in their place.
+// already, so it ends the walk, and walkChildren reports it to onBinding
+// in their place.
 func walkChildren(
 	err error,
 	onBinding func(x *SourceError, base childBase),
@@ -1747,8 +1754,9 @@ func followBranches(err error, branches []error) ([]error, error) {
 // returns the index in branches of the one that followBranches returns as
 // the next link, or -1 when err does not have a next link.
 func keepBranches(err error, branches []error) ([]error, int) {
-	// The type check runs first, so an error of any other type never
-	// formats its message here, where the result goes unused.
+	// The type check runs first. So keepBranches does not format the
+	// message of an error of any other type, because it does not read that
+	// message.
 	wrapper := multierr.IsWrapErrors(err) && !multierr.JoinMessage(err.Error(), branches)
 
 	var (
@@ -1848,7 +1856,7 @@ type childBase struct {
 	// the chain, as [errorConfig.relocates] marks it. A [Rebase] below
 	// ends the replacement, unless crosses is set.
 	replacing bool
-	// Whether the replacement of at goes on across each Rebase below, as
+	// Whether the replacement of at continues across each Rebase below, as
 	// [errorConfig.crosses] marks it.
 	crosses bool
 	// Whether the replacement of at also replaces the base of a Rebase
@@ -1870,19 +1878,22 @@ type childBase struct {
 
 // cross returns the base below x. The base is c with the move of x after
 // its own, as [move.then] joins them. It also takes the fault that x
-// passes down, as [declaration.under] gives it. A location on x becomes
-// the location that the children below inherit, unless an Error above x
-// replaces it. A Rebase ends the replacement. So a location on the Rebase
-// itself becomes the location that the children inherit, as [findAnchor]
-// lets it win for the line of the heading. A Rebase that does not carry a
-// location points the children below it at its base, so it ends what they
-// inherit from above. An Error with the mark of [replacing] keeps its
-// location for the children across a Rebase, as findAnchor keeps it for
-// the line of the heading. An Error with the mark of [relocating] keeps it
-// across a Rebase only when a located Error lies below that Rebase. Its
-// location replaces only the locations that it meets, so the children
-// below a Rebase without one bind at its base. The base below x stands in
-// the error of a located Error when c does.
+// passes down, as [declaration.under] gives it.
+//
+// A location on x becomes the location that the children below inherit,
+// unless an Error above x replaces it. A Rebase ends the replacement. So a
+// location on the Rebase itself becomes the location that the children
+// inherit, as [findAnchor] lets it win for the line of the heading. A
+// Rebase that does not carry a location points the children below it at
+// its base, so it ends what they inherit from above.
+//
+// An Error with the mark of [replacing] keeps its location for the
+// children across a Rebase, as findAnchor keeps it for the line of the
+// heading. An Error with the mark of [relocating] keeps it across a Rebase
+// only when a located Error lies below that Rebase. Its location replaces
+// only the locations that it meets, so the children below a Rebase without
+// one bind at its base. The base below x stands in the error of a located
+// Error when c does.
 func (c childBase) cross(x *Error) childBase {
 	next := c
 	next.move = c.move.then(x.move)
@@ -1961,10 +1972,10 @@ func (c childBase) rebase(n error, detail bool) error {
 // markTree returns t with the declaration of the base on the error of each
 // node that is not a detail, as [markFault] puts it on that error. A node
 // whose error declares a fault already keeps its error. A node whose error
-// holds an Error from [Unchecked] stops a presumed fault. So the nodes
-// below it stay as they are, as [declaration.under] stops it on a chain.
-// Below an Unchecked, each node takes its mark, so a fault presumed later
-// does not reach it either.
+// holds an Error from [Unchecked] stops a presumed fault. So the fault
+// does not reach the nodes below it either, as [declaration.under] stops
+// it on a chain. Below an Unchecked, each node takes its mark, so a fault
+// presumed later does not reach it either.
 func (c childBase) markTree(t ErrorTree) ErrorTree {
 	d := c.fault.on(t.Err)
 	if d == undeclared || t.Detail {
@@ -1988,27 +1999,28 @@ func (c childBase) markTree(t ErrorTree) ErrorTree {
 }
 
 // inherit returns n with the location of the heading above it on each
-// problem of n for which [anchorOf] does not find a location. Each such
-// problem goes inside an Error that carries only that location, as one
-// from [Locate] does. A join stays a join, so the tree still reads it as
-// one and each of its branches takes the location on its own. Any other
-// heading n gives the location to each of its own problems that does not
-// carry one. A [BindValue] binding takes the location as the error it was
-// made from, as a document places it. The moves of the base above the
-// heading apply to the location as they apply to the heading. Only a
-// heading with the mark of [replacing] or [relocating] lies above a Rebase
-// that lies above n. The moves of that Rebase apply to each problem of n.
-// The Error that carries the location of the heading goes above them, so
-// they do not move that location. A problem below a Rebase whose base the
-// heading does not replace binds at that base instead, as
-// [childBase.cross] describes.
+// problem of n for which [anchorOf] does not find a location. It wraps
+// each such problem in an Error that carries only that location, as one
+// from [Locate] does. It rejoins the branches of a join, so the tree still
+// reads the result as a join, and each branch takes the location on its
+// own. Any other heading n gives the location to each of its own problems
+// that does not carry one. A [BindValue] binding takes the location as the
+// error it was made from, as a document places it.
+//
+// The moves of the base above the heading apply to the location as they
+// apply to the heading. Only a heading with the mark of [replacing] or
+// [relocating] lies above a Rebase that lies above n. The moves of that
+// Rebase apply to each problem of n. The Error that carries the location
+// of the heading stands above them, so they do not move that location. A
+// problem below a Rebase whose base the heading does not replace binds at
+// that base instead, as [childBase.cross] describes.
 func (c childBase) inherit(n error) error {
 	if c.at == nil || isNothing(n) {
 		return n
 	}
 
-	// An Error that adds nothing to the join it wraps stays around the
-	// join, so the copy keeps what the Error declares.
+	// A copy of an Error that adds nothing to the join it wraps stands
+	// around the new join, so it keeps what the Error declares.
 	x, ok := n.(*Error) //nolint:errorlint // The node itself, not a chain search.
 	if ok && x.addsNothing() {
 		if _, _, joined := joinBranches(x.err); joined {
@@ -2200,9 +2212,9 @@ func placed(child *SourceError) positioned {
 // whose children each come from the binding of a join of bindings, as
 // [SourceError.joinsBindings] reports. When each such child with a
 // position falls in a document, the children of that source sort by
-// document before position. A child without a position then stays in its
-// document, after the children there with one. The children of a file in
-// which several documents fail thus read in file order.
+// document before position. A child without a position then sorts within
+// its document, after the children there that have one. The children of a
+// file in which several documents fail thus read in file order.
 func arrange(kids []positioned) []positioned {
 	seen := make([]excerptSource, 0, 1)
 	// Whether a child of the group keeps the group from sorting by
@@ -2328,7 +2340,8 @@ type treeCut struct {
 }
 
 // limitTree returns t with its first limit problems, along with the
-// problems it left out. A heading stays when any problem below it stays.
+// problems it left out. The result keeps each heading above a problem that
+// it keeps.
 func limitTree(t ErrorTree, limit int) (ErrorTree, []ErrorTree) {
 	c := &treeCut{budget: limit}
 
@@ -2398,8 +2411,8 @@ func skippedBindings(cut ErrorTree, left []ErrorTree) map[*SourceError]bool {
 }
 
 // cut returns t without the problems past the budget, and whether any of t
-// remains. A heading keeps its details, and it stays when any of its
-// problems stays.
+// remains. A heading keeps its details, and it remains when any of its
+// problems remains.
 func (c *treeCut) cut(t ErrorTree) (ErrorTree, bool) {
 	if t.isProblem() {
 		if c.budget == 0 {
@@ -2527,10 +2540,10 @@ type ErrorReport struct {
 	// whose message and details match those of an earlier warning keeps
 	// its row and loses its details. The message is that of its binding,
 	// without the text that a wrapper above the binding added, such as the
-	// name of a file. That text stays out when a source binds the wrapper
-	// again too. Fifteen files with one deprecated version thus print
-	// fifteen rows and one set of details, and so do fifteen documents of
-	// one file.
+	// name of a file. The comparison also leaves out that text when a
+	// source binds the wrapper again. Fifteen files with one deprecated
+	// version thus print fifteen rows and one set of details, and so do
+	// fifteen documents of one file.
 	//
 	// A repeat does not mark an excerpt that nothing else in the tree
 	// marks, when an earlier copy marks an excerpt already. A source whose
@@ -2648,8 +2661,9 @@ func NewErrorReport(err error, opts ...ExcerptOption) ErrorReport {
 			continue
 		}
 
-		// A document with no content has no line to show for any path, so
-		// that reason explains nothing the tree leaves out.
+		// A document without content does not have a line to show for any
+		// path, so that reason does not explain anything that the tree
+		// leaves out.
 		reason := bound.Unresolved()
 		if reason == nil || errors.Is(reason, paths.ErrNoDocument) {
 			continue
@@ -2716,15 +2730,16 @@ func wrapperMarks(t ErrorTree) map[*SourceError]wrapperMark {
 // dropRepeats returns t without the details of each repeated warning, and
 // adds the bindings that the excerpts do not mark to quiet. A warning
 // repeats when its message and its details match those of an earlier
-// warning under the same heading, from any source. Its row stays, so each
-// file with the warning still shows in the tree.
+// warning under the same heading, from any source. The tree keeps its row,
+// so each file with the warning still shows there.
 //
-// The bindings of the dropped details go into quiet. The binding of a
-// repeat goes there too when an earlier copy marks an excerpt and nothing
-// else in the tree marks the source of the repeat. Such a source then does
-// not get an excerpt. The excerpt of every other source marks its repeats
-// too. A binding that a node other than a repeat holds stays out of quiet,
-// so a binding that the error reaches twice keeps its marks.
+// DropRepeats adds the bindings of the dropped details to quiet. It adds
+// the binding of a repeat too when an earlier copy marks an excerpt and
+// nothing else in the tree marks the source of the repeat. Such a source
+// then does not get an excerpt. The excerpt of every other source marks
+// its repeats too. DropRepeats does not add a binding that a node other
+// than a repeat holds, so a binding that the error reaches twice keeps its
+// marks.
 func dropRepeats(t ErrorTree, quiet map[*SourceError]bool) ErrorTree {
 	if !t.heads() {
 		return t
@@ -2843,9 +2858,10 @@ func marksExcerpt(bound *SourceError) bool {
 
 // repeatKey returns the text that two warnings share when one repeats the
 // other. The text holds the message of the binding of t and the rows of
-// its details. The text that a wrapper above the binding adds stays out of
-// the key. So does the text of a wrapper that a binding adopted, as
-// [SourceError.innermost] leaves it out. Take a program that wraps the
+// its details. For a t without a binding, it holds the message of the row
+// of t instead. The key leaves out the text that a wrapper above the
+// binding adds. It also leaves out the text of a wrapper that a binding
+// adopted, as [SourceError.innermost] does. Take a program that wraps the
 // error of each file with the name of the file. It still gets the repeats
 // of a warning that the files share, whether or not a source binds the
 // wrapper.

@@ -45,14 +45,14 @@ var (
 )
 
 // NewSourceFromLayers creates a new [*Source] that holds the one document
-// that the given layers merge into. The layers go lowest first, such as a
-// base file with the file of one environment over it. Each mapping merges
-// into the mapping below it key by key. Each sequence and each scalar
-// replaces what lies below it whole, so a layer cannot set one element of
-// a sequence. [MergeAppend] names the sequences that add their elements to
-// the sequence below them instead. A null that a layer writes as `null` or
-// `~` removes its key and never adds one. The lowest layer that holds a
-// value keeps the nulls it writes.
+// that the given layers merge into. The caller gives the layers lowest
+// first, such as a base file with the file of one environment over it.
+// Each mapping merges into the mapping below it key by key. Each sequence
+// and each scalar replaces what lies below it whole, so a layer cannot set
+// one element of a sequence. [MergeAppend] names the sequences that add
+// their elements to the sequence below them instead. A null that a layer
+// writes as `null` or `~` removes its key and never adds one. The lowest
+// layer that holds a value keeps the nulls it writes.
 //
 // A decode of the Source validates the merged document once. Each error
 // binds in the file that holds the value that the error is about. The
@@ -88,7 +88,7 @@ var (
 //   - A Source of several documents.
 //   - A document that did not parse.
 //   - A document that a decode of it alone into an any value rejects.
-//   - A document that goes past the alias limit of [WithAliasLimit].
+//   - A document that exceeds the alias limit of [WithAliasLimit].
 //
 // The merge expands each alias in full. A layer fails with an error that
 // matches [ErrLimit] when the text that the merge writes for its aliases
@@ -99,14 +99,17 @@ var (
 // passes the document byte limit with each tag prefix written out.
 // [WithDocumentByteLimit] on the Source of the layer raises that bound. A
 // key that is a sequence or a mapping fails its layer with
-// [ErrUnnamedKey]. The merge returns the error of each such layer, bound
-// in its file, and a nil Source. The error of one layer comes back as that
-// layer returns it, and the errors of several layers come back as one
-// [errors.Join] of them. A layer given more than once reports its error
-// once, and so does a Source given beside its own [Node]. Layers that fail
-// with the same error also report it once. Such layers include Node layers
-// of two documents that parse together because a directive sits between
-// them, and layers that read one reference document that does not parse.
+// [ErrUnnamedKey].
+//
+// The merge returns the error of each such layer, bound in its file, and a
+// nil Source. The error of one layer comes back as that layer returns it,
+// and the errors of several layers come back as one [errors.Join] of them.
+// A layer given more than once reports its error once, and so does a
+// Source given beside its own [Node]. Layers that fail with the same error
+// also report it once. Such layers include Node layers of two documents
+// that parse together because a directive sits between them, and layers
+// that read one reference document that does not parse.
+//
 // When ctx ends, the merge returns the error of ctx alone and does not
 // read another layer. A layer of MergeAs that the layers do not hold fails
 // the call with [ErrUnknownLayer] before any layer merges. So does a path
@@ -163,9 +166,9 @@ type mergeConfig struct {
 // registry.
 //
 // A nil layer, a nil Source, and a nil Node each keep the lowest layer, so
-// an optional file goes to MergeAs as it is. The Source stands for the
-// lowest layer when that file is missing, so rules given to that file
-// alone apply only when it exists. A program gives its rules to
+// a program passes an optional file to MergeAs as it is. The Source stands
+// for the lowest layer when that file is missing, so rules given to that
+// file alone apply only when it exists. A program gives its rules to
 // MergeTypeRules instead. Every decode then reads the types of the program
 // the same way whichever files exist.
 //
@@ -214,8 +217,8 @@ func MergeTypeRules(rules ...TypeRule) MergeOption {
 	}
 }
 
-// MergeAppend is a [MergeOption] that makes the sequence at each of at add
-// its elements to the sequence below it, in place of replacing that
+// MergeAppend is a [MergeOption] that makes the sequence at each path of
+// at add its elements to the sequence below it, in place of replacing that
 // sequence. A format whose lists grow from layer to layer names them here,
 // such as the plugins of a tool or the ports of a service:
 //
@@ -241,12 +244,12 @@ func MergeTypeRules(rules ...TypeRule) MergeOption {
 // thus cannot name a sequence that two layers hold.
 //
 // The merged sequence holds the elements of the lowest layer first and
-// those of each higher layer behind them, each as its layer writes it. The
-// merge does not drop an element that two layers hold. A list whose
-// elements merge by name goes in a mapping under those names instead,
-// which merges key by key without the option.
+// those of each higher layer after them, each as its layer writes it. The
+// merge does not drop an element that two layers hold. To merge the
+// elements of a list by name, write them in a mapping under those names
+// instead. The mapping merges key by key without the option.
 //
-// A sequence appends only to a sequence. A sequence that at names still
+// A sequence appends only to a sequence. A sequence at a path of at still
 // replaces a scalar or a mapping below it, and a scalar or a mapping still
 // replaces that sequence.
 //
@@ -264,9 +267,9 @@ func MergeTypeRules(rules ...TypeRule) MergeOption {
 // An error at the sequence itself binds in the highest layer that holds
 // the sequence, as an error at a mapping does. A layer whose [Source] has
 // positions off, as [WithPositions] sets them, gives way to a lower layer
-// that holds the sequence. An error under an element stays in the file of
-// that element when it binds at a value above the element, or at the key
-// of such a value. An error below a sequence that decodes itself thus
+// that holds the sequence. An error under an element binds in the file of
+// that element also when it binds at a value above the element, or at the
+// key of such a value. An error below a sequence that decodes itself thus
 // binds at that sequence in the file that wrote the element.
 //
 // Each MergeAppend adds its paths to the ones before it. MergeAppend
@@ -427,8 +430,8 @@ type layerPath func(paths.Path) paths.Path
 //
 // The error is about the value at through. Through is path itself, unless
 // the error binds at a value above its own path. Below path, through can
-// go into an element of a sequence that [MergeAppend] names. The error
-// then binds in the layer of that element, because no other layer holds
+// enter an element of a sequence that [MergeAppend] names. The error then
+// binds in the layer of that element, because no other layer holds
 // through. A path that ends in `~` names the key of an entry, and that key
 // lies above the value of the entry. So such a path counts there as the
 // path of that value.
@@ -496,11 +499,12 @@ func (l *layering) value(path paths.Path) *layermerge.Value {
 type resolvedLayer struct {
 	// The Source of the layer, where its errors bind.
 	source *Source
-	// The Node that the layer merges, or nil for a Source that does not
-	// hold exactly one document.
+	// The Node that the layer merges, or nil for a Source whose
+	// [Source.Document] returns an error.
 	node *Node
 	// The error that [Source.Document] returns for a Source that does not
-	// hold exactly one document, or nil.
+	// hold exactly one document or that holds one that does not parse, or
+	// nil.
 	err error
 }
 
@@ -905,7 +909,7 @@ func mergeLayers[L Layer](ctx context.Context, given []L, cfg mergeConfig) (*Sou
 	named := layers[identity]
 	text := layermerge.Text(preambleText(named.node), root)
 
-	// An error with no location binds in the layer the merged Source
+	// An error without a location binds in the layer the merged Source
 	// stands for, as the Layers section of the package documentation
 	// describes.
 	err = ctx.Err()
@@ -959,8 +963,8 @@ func isTagDirective(line string) bool {
 
 // showsLayers reports whether an error can show the merged text of layers.
 // That text holds values of every layer and of the reference documents
-// they read, so showsLayers reports false when any of them has excerpts
-// off, which includes a Source with positions off.
+// they read. So showsLayers reports false when any of them has excerpts
+// off, as a Source with positions off does.
 func showsLayers(layers []resolvedLayer) bool {
 	for _, layer := range layers {
 		if !layer.source.ShowsExcerpts() || layer.source.noReferenceExcerpts {
@@ -981,11 +985,11 @@ func positionsLayers(layers []resolvedLayer) bool {
 }
 
 // newMergedSource returns a new [*Source] that holds text, with the name,
-// the file, and the settings of from. It drops the references of from. Its
-// excerpts are on when excerpts is true, and it reports positions when
-// positions is true. It takes the rules of merge when merge sets its own.
-// It parses text before it returns, so it binds each syntax error before
-// the caller sets layers.
+// the file, and the settings of from. It drops the references of from and
+// turns off the limits. The excerpts of the new Source are on when
+// excerpts is true, and it reports positions when positions is true. It
+// takes the rules of merge when merge sets its own. It parses text before
+// it returns, so it binds each syntax error before the caller sets layers.
 func newMergedSource(from *Source, text string, excerpts, positions bool, merge mergeConfig) *Source {
 	src := NewSourceFromString(text, func(c *sourceConfig) {
 		*c = from.sourceConfig

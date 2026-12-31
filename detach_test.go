@@ -52,12 +52,13 @@ func detachedRows(err error) []string {
 }
 
 var (
-	// ReferenceSource is the source that [lookupValue] binds its error in.
+	// The source referenceSource is the one that [lookupValue] binds its
+	// error in.
 	referenceSource = niceyaml.NewSourceFromString("ref: 1\n", niceyaml.WithName("ref.yaml"))
 
-	// WrappingValidator wraps a warning at `a` and an error at `b` in one
-	// wrapper. The call that runs it splits the wrapper, so the call
-	// returns the error alone under the message of the wrapper.
+	// The validator wrappingValidator wraps a warning at `a` and an error
+	// at `b` in one wrapper. The call that runs it splits the wrapper, so
+	// the call returns the error alone under the message of the wrapper.
 	wrappingValidator = niceyaml.ValidatorFunc(func(_ context.Context, n *niceyaml.Node) error {
 		return fmt.Errorf("check: %w", errors.Join(
 			niceyaml.NewWarning("old a", niceyaml.AtPath(paths.Doc().Child("a"))),
@@ -76,8 +77,8 @@ func (*lookupValue) UnmarshalYAML(func(any) error) error {
 
 // requireDetaches detaches err with opts and requires the result to read
 // and render as err does with opts. It renders the result with options of
-// its own too. Those hold as they do for err, but the context lines stay
-// within those that opts set. It returns the result.
+// its own too. Those options apply as they do for err, but the result
+// shows at most the context lines that opts set. It returns the result.
 func requireDetaches(t *testing.T, err error, opts ...niceyaml.ExcerptOption) error {
 	t.Helper()
 
@@ -1269,9 +1270,9 @@ func TestDetach_YAMLError(t *testing.T) {
 			assert.Equal(t, liveTk.Value, tk.Value)
 			assert.Equal(t, *liveTk.Position, *tk.Position)
 
-			// The copy links only to the tokens of its excerpt, which
-			// shows three lines on each side of the lines of its token,
-			// and to one more token on each side.
+			// The copy links only to the tokens of its excerpt and to one
+			// more token on each side. The excerpt shows three lines on
+			// each side of the lines of its token.
 			first, last = chainLines(tk)
 			assert.GreaterOrEqual(t, first, line-4)
 			assert.LessOrEqual(t, last, line+strings.Count(tk.Origin, "\n")+4)

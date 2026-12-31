@@ -1470,14 +1470,16 @@ func TestErrorTree_Bound(t *testing.T) {
 		return yamltest.RequireSourceError(t, yamltest.Bind(t, source, err))
 	}
 
-	// Node is one node of a tree, as [niceyaml.ErrorTree.All] yields it.
+	// The type node is one node of a tree, as [niceyaml.ErrorTree.All]
+	// yields it.
 	type node struct {
 		err   error
 		bound *niceyaml.SourceError
 		text  string
 	}
 
-	// Tree is the error a case builds and the nodes its tree holds.
+	// The type tree holds the error a case builds and the nodes of its
+	// tree.
 	type tree struct {
 		err  error
 		want []node
@@ -1992,7 +1994,7 @@ func TestErrorTree_Problems(t *testing.T) {
 		},
 		"detail above a join and a reason": {
 			// The branches of the join explain the error as the detail
-			// does, so the error stays one row.
+			// does, so the error is one row.
 			err: yamltest.Bind(t, source, niceyaml.NewError("ports conflict", niceyaml.WithDetails(
 				niceyaml.Invalid(errors.Join(badA(), badB()), niceyaml.WithDetails(errors.New("see docs"))),
 			))),
@@ -2290,8 +2292,8 @@ func TestErrorTree_New_Detail(t *testing.T) {
 		)
 	}
 
-	// Marks returns each node of t below the root as its text and its
-	// Detail mark, indented by its depth.
+	// The function marks returns each node of t below the root as its text
+	// and its Detail mark, indented by its depth.
 	var marks func(t niceyaml.ErrorTree, indent string) []string
 
 	marks = func(t niceyaml.ErrorTree, indent string) []string {
@@ -2393,7 +2395,7 @@ func TestErrorTree_Problems_Reasons(t *testing.T) {
 
 	problem := yamltest.OnlyProblem(t, err)
 
-	// The reasons stay below the node that yields.
+	// The node that Problems yields keeps the reasons below it.
 	assert.Equal(t, textNode("f.yaml: no matching schema",
 		textNode("no schema directive"),
 		textNode("no catalog entry matches"),
@@ -2948,7 +2950,8 @@ func TestErrorTree_MessageContextAndPath(t *testing.T) {
 		return got
 	}
 
-	// DetailOf returns the first detail of the first problem of err.
+	// The function detailOf returns the first detail of the first problem
+	// of err.
 	detailOf := func(err error) niceyaml.ErrorTree {
 		detail := problems(err)[0].Children[0]
 		require.True(t, detail.Detail)
@@ -3178,7 +3181,7 @@ func TestErrorTree_MessageContextAndPath(t *testing.T) {
 			wantContext: "load config",
 		},
 		"unbound warning": {
-			// The label of the severity stays out of the message.
+			// The message leaves out the label of the severity.
 			node:        niceyaml.NewErrorTree(niceyaml.NewWarning("old layout")),
 			want:        "old layout",
 			wantWarning: true,
@@ -4459,7 +4462,8 @@ func TestErrorTree_MarshalJSON(t *testing.T) {
 
 		require.NoError(t, json.Unmarshal(buf.Bytes(), &record))
 
-		// The error stays the string that its LogValue method gives.
+		// The handler writes the error as the string that its LogValue
+		// method gives.
 		assert.Contains(t, record.Err, "f.yaml: 2 problems")
 		require.Len(t, record.Problems, 2)
 
@@ -5150,7 +5154,7 @@ func TestNewErrorReport_JoinOfNothing(t *testing.T) {
 
 			rep := niceyaml.NewErrorReport(tc.err)
 
-			// The tree of the error itself stays empty, so a report of its
+			// The tree of the error itself is empty, so a report of its
 			// problems lists none.
 			assert.Equal(t, niceyaml.ErrorTree{}, niceyaml.NewErrorTree(tc.err))
 
@@ -5258,7 +5262,7 @@ func TestNewErrorReport_SeveralSources(t *testing.T) {
 		}
 
 		// Each source gets two children on line 1 and one on line 2, in
-		// turn, so the tree leaves every source and comes back to it.
+		// turn, so the tree leaves every source and returns to it.
 		var children []error
 
 		for _, spec := range []struct{ key, msg string }{
@@ -5422,8 +5426,8 @@ func TestNewErrorReport_RepeatedWarnings(t *testing.T) {
 		want  string
 	}{
 		"two files with one warning each": {
-			// The second file shows only its row, so the report stays
-			// short for many files that share one deprecation.
+			// The second file shows only its row, so the report is short
+			// for many files that share one deprecation.
 			build: func() error {
 				return errors.Join(
 					deprecated(docs("hours-01.yaml", hours)[0], "apiVersion"),
@@ -5581,8 +5585,8 @@ func TestNewErrorReport_RepeatedWarnings(t *testing.T) {
 			),
 		},
 		"the same binding twice": {
-			// The repeat is the first copy, so its mark is the mark of
-			// that copy and stays.
+			// The repeat is the first copy itself, so the report keeps its
+			// mark, which is the mark of that copy.
 			build: func() error {
 				w := deprecated(docs("hours.yaml", hours)[0], "apiVersion")
 
@@ -5600,7 +5604,7 @@ func TestNewErrorReport_RepeatedWarnings(t *testing.T) {
 		},
 		"the same binding twice with a detail in another source": {
 			// The detail of the repeat is the detail of the first copy, so
-			// the excerpt of its source stays too.
+			// the report keeps the excerpt of its source too.
 			build: func() error {
 				a, b := docs("a.yaml", hours+"name: x\n")[0], docs("b.yaml", hours+"z: 1\n")[0]
 				taken := b.Bind(niceyaml.NewError("taken here", niceyaml.AtPath(paths.Doc().Child("z"))))
@@ -5648,8 +5652,8 @@ func TestNewErrorReport_RepeatedWarnings(t *testing.T) {
 			),
 		},
 		"two files each wrapped with their name": {
-			// The text of each wrapper stays out of the match, so the
-			// second file still shows only its row.
+			// The match ignores the text of each wrapper, so the second
+			// file still shows only its row.
 			build: func() error {
 				return errors.Join(
 					fmt.Errorf("check hours-01.yaml: %w", deprecated(docs("hours-01.yaml", hours)[0], "apiVersion")),
@@ -5669,8 +5673,7 @@ func TestNewErrorReport_RepeatedWarnings(t *testing.T) {
 		},
 		"two files each wrapped with their name and bound again": {
 			// Each source binds the wrapper of its file again inside a
-			// join, and the text of the wrapper still stays out of the
-			// match.
+			// join, and the match still ignores the text of the wrapper.
 			build: func() error {
 				one, two := docs("hours-01.yaml", hours)[0], docs("hours-02.yaml", hours)[0]
 

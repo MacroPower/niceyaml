@@ -76,8 +76,8 @@ var policies = []dependencyPolicy{
 		passThrough: []string{
 			// The comments Node.YAMLComments returns and
 			// encoder.WithYAMLComments adds. The encoder applies them
-			// itself, since go-yaml's own option for them works only when
-			// go-yaml writes the document.
+			// itself, because go-yaml's own option for them works only
+			// when go-yaml writes the document.
 			"yaml.CommentMap",
 		},
 		prefix: "YAML",
@@ -90,7 +90,7 @@ var policies = []dependencyPolicy{
 			// wraps.
 			"jsonschema.Validator",
 		},
-		// Escape hatch.
+		// The options that schema.WithJSONSchemaOptions passes through.
 		passThrough: []string{"jsonschema.ValidateOption"},
 		prefix:      "JSONSchema",
 	},
@@ -98,9 +98,9 @@ var policies = []dependencyPolicy{
 
 // TestExportedAPI_DependencyPolicy walks every exported declaration in the
 // repository's public packages. It checks that any third-party type a
-// declaration names is on the allowlist of its library's policy, and that
-// the pass-through types appear only in identifiers with the library's
-// prefix.
+// declaration names is on the allowlist of its library's policy. It also
+// checks that the pass-through types appear only in identifiers with the
+// library's prefix.
 func TestExportedAPI_DependencyPolicy(t *testing.T) {
 	t.Parallel()
 
@@ -135,7 +135,7 @@ func TestExportedAPI_DependencyPolicy(t *testing.T) {
 }
 
 // TestDependencies_RenderingBoundary checks that each public package of
-// the module outside the rendering packages links none of the charm
+// the module outside the rendering packages does not link any of the charm
 // libraries. A program that only loads YAML then does not link them. The
 // test skips the internal and example packages, because no program can
 // import them.

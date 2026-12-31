@@ -40,8 +40,8 @@ import (
 // reports JSON Pointers splits each pointer into its names and unescapes
 // `~1` and `~0` in each.
 //
-// The self-validation step of a decode reads the names from the typed
-// value that the check saw instead. That step runs each [SelfValidator],
+// The self-validation step of a decode instead reads the names from the
+// typed value that the check saw. That step runs each [SelfValidator],
 // each [SelfValidatorContext], and each function of [WithValueCheck] or
 // [WithNodeCheck]. In that step, the names are the field names that the
 // decode reads, the keys of each map as [fmt.Sprint] prints them, and the
@@ -59,13 +59,14 @@ import (
 // names from such a value on read as Decode[any] of its node gives them.
 // Every error below a slice, an array, or a map that decodes itself binds
 // at that value. So the names that a check of such a value or of a value
-// below it writes keep the form the check wrote. An `@` base that [Rebase]
-// puts in front of the names reads through the typed value in that step
-// too. It matches a key by its source text, as a path does. The names
-// under a `$` base read as Decode[any] of the document gives them.
-// [SelfValidateValue] keeps an `@` base of `.name` and `[n]` selectors as
-// such a path between the names of the value it walks and the names of the
-// error.
+// below it writes keep the form the check wrote.
+//
+// An `@` base that [Rebase] puts in front of the names reads through the
+// typed value in the self-validation step too. It matches a key by its
+// source text, as a path does. The names under a `$` base read as
+// Decode[any] of the document gives them. [SelfValidateValue] keeps an `@`
+// base of `.name` and `[n]` selectors as such a path between the names of
+// the value it walks and the names of the error.
 //
 // Before a Node binds the error, [Error.Path] reports the names as an `@`
 // path. The text that [BindValue] writes shows the same names as a `$`
@@ -193,10 +194,12 @@ type dataLocus struct {
 // selector then follows the names of d as a step that matches a key by its
 // source text, as the base does. Any other path of l reads below the value
 // at d. A dataLocus does not hold names on both sides of any other path,
-// so l then reads as the path it shows. Below the key that d locates, l
-// reads as the path it shows too. A key is a scalar, so the data lacks
-// every value below it. The path of a key that l names there by
-// [AtDataKey] loses its `~`, but a path that [AtPath] writes keeps it.
+// so l then reads as the path it shows.
+//
+// Below the key that d locates, l reads as the path it shows too. A key is
+// a scalar, so the data lacks every value below it. The path of a key that
+// l names there by [AtDataKey] loses its `~`, but a path that [AtPath]
+// writes keeps it.
 func (d *dataLocus) over(l locus) *dataLocus {
 	if l.data != nil && !d.key && d.below.Len() == 0 && spellable(l.data.base) {
 		names := slices.Clone(d.names)
@@ -236,20 +239,22 @@ func (d *dataLocus) over(l locus) *dataLocus {
 }
 
 // translate returns l with the names of decoded data it holds written as a
-// `$` path that the document of b spells, and reports whether it wrote
-// one. The names read from the value at the base of l, as the Decode[any]
-// of that value names its data. Every translation of one bind call reads
-// the mappings through one [datapath.Index]. The path below the names
-// follows the result. Where the names lead to a value that the path does
-// not select, l also takes the position of that value. A position or a
-// range that l holds already wins.
+// `$` path that the document of b spells. It reports whether it changed l.
+// The names read from the value at the base of l, as the Decode[any] of
+// that value names its data. Every translation of one bind call reads the
+// mappings through one [datapath.Index]. The path below the names follows
+// the result. Where the names lead to a value that the path does not
+// select, l also takes the position of that value. A position or a range
+// that l holds already wins.
 //
 // The result is l as it is when l does not hold names, when its path is
-// ambiguous, and when b binds outside any document. It is l as it is too
-// when the base does not resolve in a document that parsed. The path of l
-// then names the data as the names do, and it binds as [AtPath] of that
-// path binds. Where the data lacks the value that such a locus names, the
-// path of a key loses its `~`, because that value does not have a key.
+// ambiguous, and when b binds outside any document or in one that did not
+// parse. It is also l as it is when the base does not start at `$` or does
+// not resolve in the document. The path of l then names the data as the
+// names do, and it binds as [AtPath] of that path binds. But where the
+// data lacks the value at a base that does not resolve, the path of a key
+// loses its `~`, as [binder.unkeyed] describes. A value that the data
+// lacks does not have a key.
 func (b binder) translate(l locus) (locus, bool) {
 	d := l.data
 	if d == nil || !l.hasPath || l.ambiguous || b.unplaced || !d.base.IsAbsolute() {
@@ -302,7 +307,7 @@ func (b binder) translate(l locus) (locus, bool) {
 // reports whether it dropped one. The data lacks that value where the
 // value above the first selector of the base that does not resolve lacks
 // the name of that selector, as [datapath.Index.Lacks] reports. The data
-// of a document with no content is null. So it lacks every value that a
+// of a document without content is null. So it lacks every value that a
 // name or a selector of the base leads to, and only a key of the whole
 // data keeps its `~`. Where the binding cannot tell, such as behind an
 // alias that does not resolve, the result is l as it is.
@@ -315,9 +320,10 @@ func (b binder) unkeyed(n *Node, l locus) (locus, bool) {
 
 	above, err := resolver.Node(l.data.base.Prefix(0))
 	if err != nil {
-		// The root of a document resolves unless the document has no
-		// content. The data of such a document is null, so it lacks every
-		// member and element. Only the whole data keeps its key.
+		// The root of a document resolves only when the document has
+		// content. The data of a document without content is null, so it
+		// lacks every member and element. Only the whole data keeps its
+		// key.
 		if l.data.base.Len() == 0 && len(l.data.names) == 0 {
 			return l, false
 		}
@@ -417,15 +423,15 @@ type typedRead struct {
 	// It is a `$` path where a step of the walk holds one, as
 	// [selfWalker.holder] adds such a step.
 	path paths.Path
-	// Whether the walk translated the location. A location that it did not
-	// translate stays as it is, and the binding reads its names.
+	// Whether the walk translated the location. When it did not, the
+	// binding reads the names of the location.
 	ok bool
 }
 
 // translate returns l with the names of decoded data that it reads from
 // the value of t written as an `@` path from that value. Names below a
-// value that decodes itself stay names of decoded data under that path, as
-// [selfWalker.dataPath] describes. It does not translate the names of
+// value that decodes itself remain names of decoded data under that path,
+// as [selfWalker.dataPath] describes. It does not translate the names of
 // any other l, such as names that read from a `$` base. Below an inline
 // alias struct, the path of the result reads from the anchor, as
 // [typedNames.relocate] writes it.
@@ -537,8 +543,9 @@ func (t *typedNames) translateNames(l locus) locus {
 	return l
 }
 
-// read returns the translation of d. After the walk releases t, a location
-// that the walk did not translate stays as it is.
+// read returns the translation of d. After the walk releases t, read
+// returns the zero [typedRead] for a location that the walk did not
+// translate.
 func (t *typedNames) read(d *dataLocus) typedRead {
 	id := dataID(d)
 	if r, ok := t.reads[id]; ok {
@@ -566,7 +573,10 @@ func (t *typedNames) release() {
 	t.walker, t.value, t.at = nil, reflect.Value{}, place{}
 }
 
-// dataID returns a text that the base and the names of d alone give.
+// dataID returns a text that identifies d without the path below its
+// names. The text holds the base of d, the path that d shows, its names
+// with the selectors that stand in place of some, and whether d locates a
+// key.
 func dataID(d *dataLocus) string {
 	var sb strings.Builder
 
@@ -588,7 +598,7 @@ func dataID(d *dataLocus) string {
 // data returns the location in decoded data of the value at p, for a walk
 // of a value outside any document. The first n steps of p become names. A
 // field gives its name, an element its index, and a map entry the text of
-// its key, as the path of p spells them. The steps past them stay a path
+// its key, as the path of p spells them. The steps past them form a path
 // below the names. It returns nil when n is 0, and when a `~` lies among
 // the names before the last of them.
 func (p place) data(n int) *dataLocus {
@@ -659,20 +669,23 @@ func (p place) depth() int {
 // through the steps of [selfWalker.pathStep]. Each name then reads from
 // the typed value, as [selfWalker.dataStep] reads it, and takes the
 // spelling of the document. A path selector that stands in place of a name
-// reads as a step of the base does. The result does not translate d where
-// the base does not lead to a value of v.
+// reads as a step of the base does. The result reports that the walk did
+// not translate d where the base does not lead to a value of v.
 //
-// The names below a value that decodes itself stay names of decoded data.
-// The binding reads them from the document under the path of that value,
-// because the typed value need not mirror the data there. So does every
-// name where the document does not hold v. So do the names from the first
-// one that the walk cannot read, and from the first one whose value the
-// document does not hold. The binding then locates them as it locates them
-// outside the decode. A name that the data lacks thus loses the `~` of a
-// key. With sealed set, v lies below a slice, an array, or a map that
-// decodes itself, and every error binds at that value. The keys and
-// indices below it need not name its entries in the document, so the names
-// there keep the selectors that d shows for them.
+// The names below a value that decodes itself remain names of decoded
+// data, because the typed value need not mirror the data there. The
+// binding reads them from the document under the path of that value. Where
+// the document does not hold v, every name of d remains a name of decoded
+// data. So do the names from the first one that the walk cannot read, and
+// from the first one whose value the document does not hold. The binding
+// then locates them as it locates them outside the decode. A name that the
+// data lacks thus loses the `~` of a key.
+//
+// With sealed set, v lies below a slice, an array, or a map that decodes
+// itself, and every error binds at that value. The keys and indices below
+// it need not name its entries in the document. So the names from the
+// first one that the walk cannot read keep the selectors that d shows for
+// them.
 func (w *selfWalker) dataPath(v reflect.Value, at place, d *dataLocus, sealed bool) typedRead {
 	for sel := range d.base.Selectors() {
 		var ok bool
@@ -1054,8 +1067,8 @@ func (w *selfWalker) entriesOf(v reflect.Value, at place) *entryIndex {
 }
 
 // keyName returns the name of a key of a decoded map, as
-// [datapath.MemberName] gives the value it holds. A pointer key names the
-// value it points to, as the decode reads it.
+// [datapath.MemberName] gives it for the value of the key. A pointer key
+// names the value it points to, as the decode reads it.
 func keyName(key reflect.Value) string {
 	for key.Kind() == reflect.Interface || key.Kind() == reflect.Pointer {
 		if key.IsNil() {

@@ -59,8 +59,8 @@ func BenchmarkNode_Decode_FirstDecode(b *testing.B) {
 
 // BenchmarkNode_Decode_ProblemsNested decodes a document nested many
 // levels deep whose innermost value the decoder rejects. The decoder reads
-// each level once, so the time per level stays flat as the document
-// deepens.
+// each level once, so the time per level does not grow with the depth of
+// the document.
 func BenchmarkNode_Decode_ProblemsNested(b *testing.B) {
 	for _, depth := range []int{500, 1000, 2000, 4000} {
 		doc := yamltest.FirstDocument(b, deepDocument(depth), yamltest.NoSizeLimits()...)
@@ -135,7 +135,7 @@ func benchProblemLayouts[T any](b *testing.B, counts []int, server, last, each s
 // BenchmarkNode_Decode_ProblemsWide decodes a list of servers. In the
 // first layout the decoder rejects the last server alone. In the second it
 // rejects each server, and it reports every problem in one pass. The time
-// per server stays flat as the list grows.
+// per server does not grow with the list.
 func BenchmarkNode_Decode_ProblemsWide(b *testing.B) {
 	bad := "  - {name: n%d, port: http}"
 
@@ -145,7 +145,7 @@ func BenchmarkNode_Decode_ProblemsWide(b *testing.B) {
 // BenchmarkNode_Decode_ProblemsMap decodes a map of servers. In the first
 // layout the decoder rejects the last server alone. In the second it
 // rejects each server, and it reports every problem in one pass. The time
-// per server stays flat as the map grows.
+// per server does not grow with the map.
 func BenchmarkNode_Decode_ProblemsMap(b *testing.B) {
 	bad := "  s%[1]d: {name: n%[1]d, port: http}"
 
@@ -176,7 +176,7 @@ func BenchmarkNode_Decode_ProblemsText(b *testing.B) {
 // and a sequence in the second. Each problem binds through the path of its
 // entry, which the resolver cannot read beside such a merge key. The
 // lookups of those paths keep the keys of each merge source that they
-// read. So the time per entry stays flat as the map grows.
+// read. So the time per entry does not grow with the map.
 func BenchmarkNode_Decode_ProblemsBesideReferenceMerge(b *testing.B) {
 	ref := yamltest.References("b: &b {zz: 1}\n")
 
@@ -204,15 +204,18 @@ type addrItem struct {
 // BenchmarkNode_DecodeScoped decodes each item of a list through the node
 // of the item. The items of a merge layout take their value from defaults
 // through a merge key. The items of the anchored layout also define an
-// anchor each. The items of the text layout decode into a type with a field
-// that reads text, which the items leave out. The document has a byte limit
-// there, so each decode checks its tags against the limit. The items of the
-// addr layout set such a field. The items of the reference_addr layout set
-// it with an alias, each to an anchor of its own in a reference document. The
-// items of the raw layout decode into a type that reads the whole item as
-// text. The raw_flow_key layout does the same for items with a flow sequence
-// as a key, and the raw_empty_key layout does so for items that start at an
-// empty key. The time for each item does not grow with the number of items.
+// anchor each.
+//
+// The items of the text layout decode into a type with a field that reads
+// text, which the items leave out. The document has a byte limit there, so
+// each decode checks its tags against the limit. The items of the addr layout
+// set such a field. The items of the reference_addr layout set it with an
+// alias, each to an anchor of its own in a reference document. The items of
+// the raw layout decode into a type that reads the whole item as text. The
+// raw_flow_key layout does the same for items with a flow sequence as a key,
+// and the raw_empty_key layout does so for items that start at an empty key.
+//
+// The time for each item does not grow with the number of items.
 func BenchmarkNode_DecodeScoped(b *testing.B) {
 	type item struct {
 		Name  string `yaml:"name"`
@@ -351,7 +354,7 @@ func benchFreshDecode[T any](b *testing.B, name, input string, count int, unit s
 
 // BenchmarkNode_DecodeReusedAnchorStream decodes every document of a
 // stream whose documents each reuse an anchor name. The time per document
-// stays flat as the stream grows.
+// does not grow with the stream.
 func BenchmarkNode_DecodeReusedAnchorStream(b *testing.B) {
 	for _, count := range []int{500, 2000} {
 		input := strings.Repeat(stringtest.LinesLF("---", "a: &x 1", "b: &x 2", "c: *x"), count)
@@ -363,7 +366,7 @@ func BenchmarkNode_DecodeReusedAnchorStream(b *testing.B) {
 // BenchmarkNode_DecodeTextStream decodes every document of a stream into a
 // type with a field that reads text. The decoder reads the tokens of the
 // stream once for all of its documents. So the time and the memory per
-// document stay flat as the stream grows.
+// document do not grow with the stream.
 func BenchmarkNode_DecodeTextStream(b *testing.B) {
 	for _, count := range []int{100, 1000} {
 		input := yamltest.GenerateLines(count, stringtest.JoinLF("---", "a: 10.0.0.1", "b: x%d"))
@@ -376,7 +379,7 @@ func BenchmarkNode_DecodeTextStream(b *testing.B) {
 // decoder rejects at a token of a reference document. The document also
 // holds many anchors that one sequence reads through aliases. The
 // rejection looks through the aliases of each anchor the decode reads, so
-// the time per alias stays flat as the anchors grow.
+// the time per alias does not grow with the number of anchors.
 func BenchmarkNode_DecodeReferenceAliases(b *testing.B) {
 	type config struct {
 		Item struct{ X int } `yaml:"item"`
@@ -406,8 +409,8 @@ func BenchmarkNode_DecodeReferenceAliases(b *testing.B) {
 // rejects a value in each. The collection layout writes a collection as
 // each key, so no path spells the key. The decode finds the alias of each
 // rejection from the place where the decoder read the value. It does not
-// test the aliases of the other entries, so the time per entry stays flat
-// as the mapping grows.
+// test the aliases of the other entries, so the time per entry does not
+// grow with the mapping.
 func BenchmarkNode_Decode_RejectionsThroughReferenceAliases(b *testing.B) {
 	type point struct {
 		A int `yaml:"a"`
@@ -440,8 +443,8 @@ func BenchmarkNode_Decode_RejectionsThroughReferenceAliases(b *testing.B) {
 // read one anchor of a shared file of defaults, each file from a Source of
 // its own. A validator decodes each file too, so each file runs two
 // decodes. Every Source shares the parse of the defaults, and each decode
-// reads the anchors its aliases reach. The time per file thus stays flat
-// as the defaults grow.
+// reads the anchors its aliases reach. So the time per file does not grow
+// with the defaults.
 func BenchmarkNode_DecodeOverReferences(b *testing.B) {
 	type config struct {
 		Server struct {
@@ -495,7 +498,7 @@ func BenchmarkNode_DecodeOverReferences(b *testing.B) {
 // BenchmarkNode_DecodeSelfAliases decodes a document whose one anchor
 // holds many aliases to itself, which the decoder reads as null. The
 // decode walks the anchor once rather than once per alias, so the time per
-// alias stays flat as the aliases grow.
+// alias does not grow with the number of aliases.
 func BenchmarkNode_DecodeSelfAliases(b *testing.B) {
 	for _, count := range []int{2000, 8000} {
 		input := "a: &a\n" + strings.Repeat("  - *a\n", count)
@@ -508,12 +511,15 @@ func BenchmarkNode_DecodeSelfAliases(b *testing.B) {
 // of a reference anchor u whose values are aliases of an anchor b. The
 // values of b are in turn aliases of an anchor a. The text of the
 // reference grows with the count of keys of each anchor. The decoder reads
-// u as a value of the count cubed. In the root layout, the decoder rejects
-// u itself. In the repeated layout, it rejects b, which every value of u
-// repeats. The decode finds the path to the rejected token through the
-// anchors on the way to it. So the time per key stays flat as the anchors
-// grow. The metric retained-B is the heap that the first decode leaves
-// live on a new document and its Source.
+// u as a value of the count cubed.
+//
+// In the root layout, the decoder rejects u itself. In the repeated layout,
+// it rejects b, which every value of u repeats. The decode finds the path
+// to the rejected token through the anchors on the way to it. So the time
+// per key does not grow with the anchors.
+//
+// The metric retained-B is the heap that the first decode leaves live on a
+// new document and its Source.
 func BenchmarkNode_Decode_RejectionInRepeatedReferenceAnchor(b *testing.B) {
 	flow := func(count int, format string) string {
 		parts := make([]string, count)
@@ -585,16 +591,19 @@ func BenchmarkNode_Decode_RejectionInRepeatedReferenceAnchor(b *testing.B) {
 // [niceyaml.UnknownFieldsReject], mappings whose `<<` merge key brings in
 // keys of a reference document that the struct does not declare. The
 // decoder reports each such key at the alias of its merge key, in one
-// pass. The keys layout reads one mapping that merges an anchor of more
-// and more keys. The mappings layout reads more and more mappings that
-// each merge one anchor of 200 keys. The merge keys of its larger
-// documents repeat more than the alias limit allows, so each Source turns
-// the limit off. The go-yaml decoder reads each key that each merge key
-// brings in, so the time per merged key stays flat in both layouts. The
-// metric retained-B is the heap that the first decode leaves live on a new
-// document and its Source. The documents of each size read one reference
-// Source. It keeps the keys of its anchor that the decodes before the
-// count read, so the count does not hold them.
+// pass.
+//
+// The keys layout reads one mapping that merges an anchor of more and more
+// keys. The mappings layout reads more and more mappings that each merge
+// one anchor of 200 keys. The merge keys of its larger documents repeat
+// more than the alias limit allows, so each Source turns the limit off. The
+// go-yaml decoder reads each key that each merge key brings in, so the time
+// per merged key does not grow with the number of keys in either layout.
+//
+// The metric retained-B is the heap that the first decode leaves live on a
+// new document and its Source. The documents of each size read one
+// reference Source. It keeps the keys of its anchor that the decodes before
+// the count read, so the count does not hold them.
 func BenchmarkNode_Decode_UnknownFieldsFromReferenceMerge(b *testing.B) {
 	// The anchor writes each key on a line of its own, as a file of
 	// defaults does.
@@ -649,7 +658,7 @@ func BenchmarkNode_Decode_UnknownFieldsFromReferenceMerge(b *testing.B) {
 // BenchmarkNode_Decode_OrderedMergeOverride decodes into ordered maps a
 // mapping that merges a large anchor and then writes each key of the
 // anchor again. Each own key takes the place of the item that the merge
-// key brought in. So the time per key stays flat as the anchor grows.
+// key brought in. So the time per key does not grow with the anchor.
 func BenchmarkNode_Decode_OrderedMergeOverride(b *testing.B) {
 	for _, count := range []int{1000, 4000, 16000} {
 		yaml := "big: &big\n" + yamltest.GenerateLines(count, "  k%d: 0") +
@@ -676,12 +685,14 @@ func BenchmarkNode_Decode_OrderedMergeOverride(b *testing.B) {
 // decodes the chain into maps, into ordered maps, into typed maps, and
 // into structs with an inline map. The decoder reads each mapping through
 // every mapping before it, so the document holds count*(count+1)/2 keys to
-// read. The decoder writes each key that a merge brings in one time,
-// straight into the map of the mapping that it decodes. At each merge key,
-// the decoder adds one anchor to the anchors that it has entered. It does
-// not copy them, so the time per key stays flat as the chain grows. The
-// Source of each document turns the alias limit off, because the longest
-// chain is past it.
+// read.
+//
+// The decoder writes each key that a merge brings in one time, straight
+// into the map of the mapping that it decodes. At each merge key, the
+// decoder adds one anchor to the anchors that it has entered. It does not
+// copy them, so the time per key does not grow with the chain. The Source
+// of each document turns the alias limit off, because the longest chain is
+// past it.
 func BenchmarkNode_Decode_MergeChain(b *testing.B) {
 	loose := func(opts ...niceyaml.DecodeOption) func(context.Context, *niceyaml.Node) error {
 		return func(ctx context.Context, doc *niceyaml.Node) error {
@@ -744,7 +755,7 @@ func BenchmarkNode_Decode_MergeChain(b *testing.B) {
 // explicit key with a string tag and without content. The decoder adds
 // each entry to the text without a copy of the entries before it. It finds
 // the end of the sequence one time for all of its entries. So the time and
-// the memory per entry stay flat as the sequence grows.
+// the memory per entry do not grow with the sequence.
 func BenchmarkNode_Decode_TextOfFlowSequence(b *testing.B) {
 	for _, count := range []int{1000, 4000, 16000} {
 		doc := yamltest.FirstDocument(
@@ -774,7 +785,7 @@ func BenchmarkNode_Decode_TextOfFlowSequence(b *testing.B) {
 // a value that decodes itself from text. So the decoder writes the text of
 // the mapping for that value. The decoder adds each pair to the text
 // without a copy of the pairs before it. So the time and the memory per
-// pair stay flat as the mapping grows.
+// pair do not grow with the mapping.
 func BenchmarkNode_Decode_TextOfFlowMapping(b *testing.B) {
 	for _, count := range []int{1000, 4000, 16000} {
 		var pairs strings.Builder

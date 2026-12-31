@@ -206,8 +206,8 @@ func TestAtData(t *testing.T) {
 	tcs := map[string]struct {
 		input string
 		names []string
-		// Whether the names go through AtDataKey, which locates the key of
-		// the member they name, rather than through AtData.
+		// Whether the case passes the names to AtDataKey, which locates
+		// the key of the member they name, rather than to AtData.
 		key  bool
 		want string
 		// The path of the node the error binds at, for names that the
@@ -342,8 +342,8 @@ func TestAtData(t *testing.T) {
 			wantNear: "$.m",
 		},
 
-		// A name that is no index of its sequence binds at the sequence,
-		// and a name below a scalar binds at the scalar.
+		// A name that is not an index of its sequence binds at the
+		// sequence, and a name below a scalar binds at the scalar.
 		"index past the end": {
 			input:    shapesDoc,
 			names:    []string{"seq", "9"},
@@ -686,7 +686,8 @@ func TestAtData_Names(t *testing.T) {
 	}
 
 	// A decode into another type names some of those keys another way, so
-	// the names of such a decode lead nowhere.
+	// a binding outside that decode does not find those keys by the names
+	// that the decode gives them.
 	t.Run("typed decodes", func(t *testing.T) {
 		t.Parallel()
 
@@ -721,8 +722,8 @@ func TestAtData_Scope(t *testing.T) {
 	// The names read from the Node that binds the error.
 	require.EqualError(t, spec.Bind(err), want)
 
-	// A base goes in front of the names, which then read from the value at
-	// the base.
+	// Rebase puts a base in front of the names, which then read from the
+	// value at the base.
 	require.EqualError(t, doc.Bind(niceyaml.Rebase(err, paths.Doc().Index(1).Child("spec"))), want)
 	require.EqualError(t, doc.Bind(niceyaml.Rebase(err, paths.Current().Index(1).Child("spec"))), want)
 	require.EqualError(t, spec.Bind(niceyaml.Rebase(err, paths.Current())), want)
@@ -854,8 +855,8 @@ func schemaLocations(t *testing.T, doc *niceyaml.Node, v *jsonschema.Validator) 
 
 	var got []string
 
-	// The summary of several violations is no violation, so Problems
-	// passes over it.
+	// The summary of several violations is not a violation, so Problems
+	// skips it.
 	for problem := range niceyaml.Problems(err) {
 		got = append(got, describeLocation(problem.Bound))
 	}
@@ -868,8 +869,8 @@ func schemaLocations(t *testing.T, doc *niceyaml.Node, v *jsonschema.Validator) 
 // locatorLocations returns where doc binds an error from [niceyaml.AtData]
 // for each failure v finds in the data of doc. The error takes the
 // instance location of the failure as names. A failure about a missing
-// member takes the name of that member too. One about a key, which
-// additionalProperties and propertyNames report, goes through
+// member takes the name of that member too. For a failure about a key,
+// which additionalProperties and propertyNames report, the error uses
 // [niceyaml.AtDataKey].
 func locatorLocations(t *testing.T, doc *niceyaml.Node, v *jsonschema.Validator) []string {
 	t.Helper()
@@ -1531,7 +1532,7 @@ func (pathKey) Validate() error {
 	return niceyaml.NewError("key below", niceyaml.AtPath(paths.Current().Child("a")))
 }
 
-// pathKeys holds a map whose keys are [pathKey]s.
+// pathKeys holds a map whose keys are [pathKey] values.
 type pathKeys struct {
 	M map[pathKey]int `yaml:"m"`
 }

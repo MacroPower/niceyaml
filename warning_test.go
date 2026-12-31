@@ -598,8 +598,8 @@ func TestAsErrors(t *testing.T) {
 			want: `cafe.yaml:3:1: $.legacyPricing~: deprecated field "legacyPricing"`,
 		},
 		"a wrapped warning in a join loses its label": {
-			// The row holds the text of the wrapper, which now marks an
-			// error, so the label of the binding inside it stays out.
+			// The row holds the text of the wrapper, which marks an error,
+			// so the row leaves out the label of the binding inside it.
 			err: doc.Bind(errors.Join(fmt.Errorf("lint: %w", doc.Bind(legacy)), unknown)),
 			want: stringtest.JoinLF(
 				`cafe.yaml:3:1: $.legacyPricing~: lint: deprecated field "legacyPricing"`,
@@ -692,7 +692,7 @@ func TestAsErrors(t *testing.T) {
 		t.Parallel()
 
 		// The message of the wrapper does not hold the text of the join,
-		// so the labels that the wrapper wrote stay in its message. Each
+		// so its message keeps the labels that the wrapper wrote. Each
 		// problem below it still reads as an error.
 		wrapper := yamltest.IndentError{Err: errors.Join(doc.Bind(legacy), doc.Bind(open))}
 
@@ -2300,7 +2300,7 @@ func TestWarnings(t *testing.T) {
 			},
 			"validator wrappers around errors and around a wrapper of several warnings": {
 				// The call takes two wrappers away from the wrapper around
-				// the warnings, and the text of the outer one stays in
+				// the warnings, and it keeps the text of the outer one in
 				// front.
 				run: func(ctx context.Context) error {
 					return doc.Validate(ctx, returns(fmt.Errorf("check: %w", errors.Join(badExtra(),
@@ -2455,7 +2455,7 @@ func TestWarnings(t *testing.T) {
 
 		// A call takes the warnings of a hook out of the result of the
 		// hook, then binds and sorts them. The warnings below a heading
-		// must stay below it, as they do in a result without an error.
+		// must remain below it, as they do in a result without an error.
 		// Otherwise two warnings at one position swap rows, and two
 		// sources swap places, when an error appears beside them.
 		tcs := map[string]struct {
@@ -2599,7 +2599,7 @@ func TestWarnings(t *testing.T) {
 		}
 
 		// The collector keeps one row of the warning, whichever reaches it
-		// first, and the row stays bound to the Source of doc.
+		// first, and that row is bound to the Source of doc.
 		tcs := map[string]struct {
 			warn []error
 			want string
@@ -4199,7 +4199,8 @@ func TestNode_Warn(t *testing.T) {
 		// The wrapper keeps the text that fmt wrote. The row of the tree
 		// holds the text of the wrapper and takes its severity, although
 		// the binding inside it is an error. The text of the wrapper is
-		// the context of the problem and stays out of its message.
+		// the context of the problem, and the message of the problem
+		// leaves it out.
 		got := warnings.Err()
 		require.Error(t, got)
 		assert.Equal(t, "check: menu.yaml:1:1: $.items: odd", got.Error())

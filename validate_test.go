@@ -938,8 +938,8 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				}),
 				input: stringtest.LinesLF("b: &b {port: 1}", "a: [{<<: *b}, {port: 3}]"),
 			},
-			// Nor do the elements of a slice that a struct with a decode
-			// function holds.
+			// The same holds for the elements of a slice that a struct
+			// with a decode function holds.
 			"an anchor struct inside a slice of a struct with a decode function does not validate a field it did not read": {
 				target: new(struct {
 					B any                 `yaml:"b"`
@@ -1758,7 +1758,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 			},
 			// A key type that reads YAML bytes or a node reads a key as it
 			// reads a value. It reads past the `?` and each anchor and
-			// through each alias, but a tag stays with the key.
+			// through each alias, but it takes a tag with the key.
 			"unmarshaled anchored key": {
 				input:   "&a x: {price: -1}\n",
 				targets: []any{new(map[bytesKey]item), new(map[nodeKey]item)},
@@ -1947,7 +1947,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 			},
 			// Where a key of the mapping and a merged key decode to the
 			// same value, the key of the mapping holds the value the
-			// decode keeps, and the error reports its text.
+			// decode keeps. The error then reports the text of that key.
 			"merge after a key of the mapping": {
 				input: stringtest.LinesLF(
 					"b: &b {0x10: {price: 1}}",
@@ -2695,7 +2695,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				dd := yamltest.FirstDocument(t, tc.input, tc.opts...)
 
 				// The map iterates in a new order on each decode, and the
-				// errors come back in one order.
+				// decode returns the errors in one order.
 				for _, target := range tc.targets {
 					for range 20 {
 						v := target()
@@ -2844,7 +2844,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 		t.Parallel()
 
 		// No path selects a collection key, so the type stands for it. The
-		// text holds no address from inside the node.
+		// text does not hold an address from inside the node.
 		tcs := map[string]struct {
 			target any
 			input  string
@@ -3316,8 +3316,8 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 			err    string
 		}{
 			// Every empty slice, every pointer to a zero-size value, and
-			// every nil slice or map of one type can share one address,
-			// which must not make them one value.
+			// every nil slice or map of one type can share one address. A
+			// shared address must not make them one value.
 			"empty slices each validate": {
 				target: new(withRules),
 				input:  stringtest.LinesLF("a: []", "b: []"),
@@ -4240,12 +4240,12 @@ func TestNode_Decode_SelfValidatorEndedContext(t *testing.T) {
 	passes := func(context.CancelFunc) error { return nil }
 
 	// Each of the four elements runs the next step of the probe when it
-	// validates. Only the context of the decode stops the walk. Its error
-	// then comes back alone, with no location. The error of any other
-	// context is a problem at the value whose Validate returned it, and
-	// the document is not at fault for it. A join with such an error loses
-	// the presumed fault of each branch, and a branch that declares its
-	// own fault keeps it.
+	// validates. Only the context of the decode stops the walk. The decode
+	// then returns the error of that context alone, with no location. The
+	// error of any other context is a problem at the value whose Validate
+	// returned it, and the document is not at fault for it. A join with
+	// such an error loses the presumed fault of each branch, and a branch
+	// that declares its own fault keeps it.
 	tcs := map[string]struct {
 		steps        []func(cancel context.CancelFunc) error
 		cancelBefore bool
@@ -4677,8 +4677,8 @@ func TestNode_SelfValidate_Node(t *testing.T) {
 		    url: http://a
 	`)
 
-	// Scoped returns a function that scopes the document of the input to
-	// one of its keys.
+	// The function scoped returns a function that scopes the document of
+	// the input to one of its keys.
 	scoped := func(key string) func(t *testing.T) *niceyaml.Node {
 		return func(t *testing.T) *niceyaml.Node {
 			t.Helper()
@@ -5424,7 +5424,7 @@ func TestSelfValidateValue_Place(t *testing.T) {
 func TestSelfValidateValue_Options(t *testing.T) {
 	t.Parallel()
 
-	// CheckedRing leads from each element to the next, and the last
+	// A checkedRing leads from each element to the next, and the last
 	// element leads back to the first.
 	type checkedRing struct {
 		Next   *checkedRing  `yaml:"next"`
@@ -6127,7 +6127,7 @@ type chain struct {
 	B *chain `yaml:"b"`
 }
 
-// ring points at itself once decoded, and reports errRing from each
+// ring points at itself after a decode, and reports errRing from each
 // Validate that runs.
 type ring struct {
 	Name string `yaml:"name"`
@@ -6442,7 +6442,7 @@ func (a *anchorBelowSelf) UnmarshalYAML(unmarshal func(any) error) error {
 	return unmarshal((*plain)(a))
 }
 
-// positive is a scalar that requires a value above zero.
+// positive is a scalar that requires a value greater than zero.
 type positive int
 
 func (p positive) Validate() error {
@@ -7453,8 +7453,9 @@ func (v *bindingValidator) Check(_ context.Context, n *niceyaml.Node) error {
 	return n.Bind(v.err) //nolint:wrapcheck // The test inspects the error as it is.
 }
 
-// negativePrice rejects a price below zero. It is a validator of a type of
-// its own, with a body a [niceyaml.ValidatorFunc] can hold as it is.
+// negativePrice rejects a price less than zero. It is a validator of a
+// type of its own, with a body a [niceyaml.ValidatorFunc] can hold as it
+// is.
 type negativePrice struct{}
 
 func (negativePrice) Check(ctx context.Context, n *niceyaml.Node) error {
@@ -8176,7 +8177,7 @@ func TestChainValidator(t *testing.T) {
 
 		var order []string
 
-		// A typed nil pointer is no failure, so the chain goes on.
+		// A typed nil pointer is not a failure, so the chain continues.
 		err := doc.Validate(t.Context(), niceyaml.ChainValidator(
 			recordingValidator(&order, "before"),
 			typedNilValidator(),
@@ -8490,8 +8491,8 @@ func TestSkipEmpty(t *testing.T) {
 
 	errBad := errors.New("bad")
 
-	// Rejecting returns a validator that fails every Node and counts its
-	// runs.
+	// The function rejecting returns a validator that fails every Node and
+	// counts its runs.
 	rejecting := func(calls *int) niceyaml.Validator {
 		return niceyaml.ValidatorFunc(func(context.Context, *niceyaml.Node) error {
 			*calls++
@@ -8700,8 +8701,8 @@ func TestEach(t *testing.T) {
 	namePath := paths.Current().Child("name")
 	items := paths.Current().Child("items").IndexAll()
 
-	// Reserved rejects a Node named admin, with an `@` path that reads
-	// from the Node it gets.
+	// The validator reserved rejects a Node named admin, with an `@` path
+	// that reads from the Node it gets.
 	reserved := niceyaml.ValidatorFunc(func(ctx context.Context, n *niceyaml.Node) error {
 		name, err := n.DecodeAt[string](ctx, namePath)
 		if err != nil {
@@ -8884,8 +8885,8 @@ func TestEach(t *testing.T) {
 				err := doc.Validate(t.Context(), niceyaml.Each(items, rejectingValidator(tc.err)))
 				require.Error(t, err)
 
-				// One problem comes back for each element, bound at the
-				// value of the element.
+				// The call returns one problem for each element, bound at
+				// the value of the element.
 				problems := yamltest.ProblemsOf(err)
 				assert.Equal(t, []string{
 					"svc.yaml:3:3: $.items[0]: bad",
@@ -9011,8 +9012,8 @@ func TestEach(t *testing.T) {
 	t.Run("a wrapper around the error of a Node method names one location", func(t *testing.T) {
 		t.Parallel()
 
-		// DecodePrice wraps the error of DecodeAt, which is bound already,
-		// as a caller adds context to an error.
+		// The validator decodePrice wraps the error of DecodeAt, which is
+		// bound already, as a caller adds context to an error.
 		decodePrice := niceyaml.ValidatorFunc(func(ctx context.Context, n *niceyaml.Node) error {
 			_, err := n.DecodeAt[int](ctx, paths.Current().Child("price"))
 			if err != nil {
@@ -9701,7 +9702,7 @@ func TestSelfValidateValue_AtData(t *testing.T) {
 
 	// The walk names each entry by its decoded key. So a document that
 	// places the result reads those names as it reads the names of AtData.
-	// The names go on below a value that decodes itself.
+	// The names continue below a value that decodes itself.
 	tcs := map[string]struct {
 		value   any
 		doc     string
@@ -9751,9 +9752,9 @@ func TestSelfValidateValue_AtData(t *testing.T) {
 
 		// The decoder does not decode a collection key into a key of a
 		// typed map, so these cases read the unbound text alone. A path
-		// through a key that holds a check stays a path. Below a key that
-		// decodes itself, the path past the key stays a path under the
-		// names.
+		// through a key that holds a check remains a path. Below a key
+		// that decodes itself, the path past the key remains a path under
+		// the names.
 		tcs := map[string]struct {
 			value any
 			want  string

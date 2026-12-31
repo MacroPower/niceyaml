@@ -51,11 +51,16 @@ import (
 // The zero Source holds an empty text and one empty document, and it does
 // not hold any tokens. A nil Source does not hold any text, tokens, or
 // options. [Source.Name], [Source.FilePath], [Source.FS], [Source.Text],
-// [Source.Offset], [Source.PositionAt], [Source.Tokens], and
-// [Source.Lines] return zero values or false for it, [Source.View] returns
-// a view without lines, and [Source.ShowsExcerpts] and
-// [Source.ReportsPositions] report true. The methods that need the parse
-// panic on a nil Source. They are [Source.Documents],
+// [Source.Offset], [Source.UTF16Column], [Source.PositionAt],
+// [Source.PositionAtUTF16], [Source.DocumentAt], [Source.Tokens],
+// [Source.Lines], [Source.References], [Source.Layers],
+// [Source.TypeRules], and [Source.AllowsDuplicateKeys] return zero values
+// or false for it. [Source.View] returns a view without lines.
+// [Source.ShowsExcerpts], [Source.ReportsPositions], and
+// [Source.LimitsAliases] report true. [Source.ByteLimit],
+// [Source.DocumentByteLimit], and [Source.DepthLimit] return [NoLimit].
+//
+// These methods panic on a nil Source: [Source.Documents],
 // [Source.AllDocuments], [Source.Document], [Source.File],
 // [Source.DecodeInto], [Source.Decode], [Source.SelfValidate],
 // [Source.ValidateDocuments], and [Source.Bind] of an error that is not
@@ -85,8 +90,8 @@ type Source struct {
 	lines line.Lines
 	// The parse of the tokens, made on the first call that needs it.
 	parsed lazy[*parsedFile]
-	// The index that maps a position to an offset in input, built on the
-	// first call of [Source.Offset].
+	// The index that maps a position to an offset in input and back, built
+	// on the first call that needs it.
 	offsets lazy[bom.Index]
 	// The tokens that lines holds, in order, which [Source.Tokens]
 	// returns.
@@ -146,8 +151,8 @@ func (l *lazy[T]) get(f func() T) T {
 // the types of the program read the documents of this Source and what
 // their values start from. Every decode of those documents applies it too,
 // wherever the decode runs. Every setting that depends on the target of
-// one decode, such as [WithUnknownFields], stays a [DecodeOption] of each
-// call.
+// one decode, such as [WithUnknownFields], is a [DecodeOption] of each
+// call instead.
 //
 // [WithExcerpts] sets whether errors show the text in excerpts, for every
 // renderer of the errors of the Source. [WithPositions] sets whether
@@ -159,8 +164,9 @@ type SourceOption func(*sourceConfig)
 // takes it in place of the [Source] that embeds it, so only a constructor
 // can apply one.
 type sourceConfig struct {
-	// The error of the parse of a reference document from WithReferences.
-	// The error fails every decode of the Source.
+	// The error of the parse of the first reference Source from
+	// WithReferences that did not parse, or nil. The error fails every
+	// decode of the Source.
 	referenceErr error
 	// The file system that filePath names a file in, or nil when the
 	// options did not set one. With nil, filePath names a file on disk.
@@ -269,7 +275,7 @@ func (c *sourceConfig) depth() int {
 // aliases of a document write out, as [aliasing.Budget] describes.
 // [Node.checkTagText] applies its Bytes to the tag prefixes that a decode
 // or a merge writes out. A limit that is [NoLimit] takes its bound from
-// aliasBudget, which is zero, and thus off, unless the text holds the
+// aliasBudget. That bound is zero, and thus off, unless the text holds the
 // aliases and the tags of another document.
 func (c *sourceConfig) budget() aliasing.Budget {
 	b := aliasing.Budget{Bytes: c.docBytes(), Depth: c.depth()}
@@ -459,9 +465,10 @@ func newSourceConfig(opts []SourceOption) sourceConfig {
 // [NewSourceFromDerived] thus keeps the bounds of its home document on
 // aliases and tag prefixes wherever a limit of the copy is [NoLimit].
 //
-// The references of the result have no room past their length. A
-// [WithReferences] applied over the result thus appends to a slice of its
-// own. The slice of c and of every other copy stays unchanged.
+// The slice of references of the result does not have room past its
+// length. A [WithReferences] applied over the result thus appends to a
+// slice of its own. The append does not change the slice of c or of any
+// other copy.
 func (c *sourceConfig) pinned() sourceConfig {
 	out := *c
 	out.references = slices.Clip(c.references)
@@ -500,7 +507,7 @@ func readLimited(r io.Reader, limit int) ([]byte, error) {
 // option, [Source.Name] returns the path [NewSourceFromFile] took, or else
 // the file path. A message draws the name as
 // [go.jacobcolvin.com/niceyaml/escape.Line] draws it, so a file name that
-// holds a line feed stays on one line. Source.Name returns the name as
+// holds a line feed prints on one line. Source.Name returns the name as
 // given.
 //
 // The name opens the error of a read that fails too, as in "defaults: no
@@ -543,15 +550,15 @@ func WithFilePath(path string) SourceOption {
 	}
 }
 
-// WithFS is a [SourceOption] that sets the file system the file path of
-// the [Source] names a file in. Each document of the Source reports the
-// file system from [Node.FS]. A schema reference written beside the
+// WithFS is a [SourceOption] that sets the file system in which the file
+// path of the [Source] names a file. Each document of the Source reports
+// the file system from [Node.FS]. A schema reference written beside the
 // document, such as a yaml-language-server directive, then resolves in
 // that file system rather than as a path on disk. A schema registry reads
 // each path that a directive names from fsys, so fsys decides which files
 // the directive can read. The [go.jacobcolvin.com/niceyaml/schema.Access]
-// of the registry does not apply to those reads, but each URL still goes
-// through it. An [os.DirFS] serves the files that its symbolic links lead
+// of the registry does not apply to those reads, but it still applies to
+// each URL. An [os.DirFS] serves the files that its symbolic links lead
 // to, wherever they are. The FS of an [os.Root] refuses a link that leads
 // out of its directory.
 //
@@ -613,8 +620,8 @@ func WithFS(fsys fs.FS) SourceOption {
 // With the option, a decode into a map keeps the later entry, and a decode
 // with [WithYAMLOrderedMaps] keeps both items.
 //
-// A key that a `<<` merge key brings in is no duplicate. The decode reads
-// the merge in the order of YAML's merge spec. A key of the mapping
+// A key that a `<<` merge key brings in is not a duplicate key. The decode
+// reads the merge in the order of YAML's merge spec. A key of the mapping
 // overrides a key that the merge adds, before or after the merge key, so
 // server and other both read port 8080:
 //
@@ -648,11 +655,12 @@ func WithAllowDuplicateKeys(allow bool) SourceOption {
 // [go.jacobcolvin.com/niceyaml/schema.Schema], and a
 // [go.jacobcolvin.com/niceyaml/matcher.Content] or
 // [go.jacobcolvin.com/niceyaml/matcher.Text] matcher refuse to read a
-// value of such a document that holds an alias. The value of a [Node] at a
-// local alias without a tag that lies outside the content of its anchor is
-// the content of the anchor. The Alias Limit section of the package
-// documentation describes the value at other aliases. The error matches
-// [ErrExcessiveAliasing], and [IsInvalid] reports it.
+// value of such a document that holds an alias. A [Node] can stand at a
+// local alias without a tag that lies outside the content of its anchor.
+// The value of such a Node is the content of the anchor. The Alias Limit
+// section of the package documentation describes the value at other
+// aliases. The error matches [ErrExcessiveAliasing], and [IsInvalid]
+// reports it.
 //
 // The limit follows the rule of gopkg.in/yaml.v3, which weighs the share
 // of the nodes that aliases repeat rather than a size. So the option takes
@@ -702,18 +710,20 @@ func WithAliasLimit(enabled bool) SourceOption {
 //
 //	source, err := niceyaml.NewSourceFromFile("app.yaml", niceyaml.WithReferences(defaults))
 //
-// When two of refs define the same anchor name, their order decides which
-// anchor wins. WithReferences skips a nil Source. It parses each Source of
-// refs, and a reference document that does not parse fails every decode of
-// the Source with the error of that parse.
+// When two of refs define the same anchor name, the anchor of the later
+// one wins. WithReferences skips a nil Source. It parses the Sources of
+// refs in the order given, and it stops at the first one that holds a
+// document that does not parse. Every decode of the Source then fails with
+// the error of that parse. A Source of refs whose own reference Sources
+// hold such a document fails those decodes the same way.
 //
 // The edit package does not edit a document that defines and aliases an
 // anchor name that refs define too. [go.jacobcolvin.com/niceyaml/edit.New]
 // refuses such a document with an error that matches
 // [go.jacobcolvin.com/niceyaml/edit.ErrUnsupported]. A reference anchor
 // that a server adds thus blocks the edits of each upload that defines and
-// aliases its name. A document that defines the name and does not alias it
-// stays editable.
+// aliases its name. A document that defines the name but does not alias it
+// remains editable.
 //
 // Every Source that reads a reference Source shares its parse. A decode
 // reads the anchors of refs that its aliases reach, so its cost grows with
@@ -807,9 +817,9 @@ func WithTypeRules(rules ...TypeRule) SourceOption {
 // WithExcerpts is a [SourceOption] that sets whether errors show the text
 // of the [Source] in excerpts. The default is true. Pass false for a file
 // whose text holds secrets, such as a file of credentials that a user
-// edits. A text that the program writes itself, such as the values it read
-// from its environment, takes [WithPositions] set to false instead, which
-// turns excerpts off too.
+// edits. For a text that the program writes itself, such as the values it
+// read from its environment, pass [WithPositions] set to false instead.
+// That option turns excerpts off too.
 //
 // An error bound in a Source with excerpts off keeps its position, its
 // path, and its message, as in "secrets.yaml:3:9: $.db.port: port must be
@@ -879,20 +889,21 @@ func WithExcerpts(enabled bool) SourceOption {
 //
 // Positions off turn excerpts off too, as [WithExcerpts] set to false
 // does, so [Source.ShowsExcerpts] reports false. Renderers print neither
-// an excerpt nor a "no excerpt:" line for such an error. The text, the
-// lines, and the Nodes of the Source stay as they are. [Annotate] does not
-// mark an error that lacks a position, so it does not mark the errors of
-// such a Source.
+// an excerpt nor a "no excerpt:" line for such an error. The option does
+// not change the text, the lines, or the Nodes of the Source. [Annotate]
+// does not mark an error that lacks a position, so it does not mark the
+// errors of such a Source.
 //
-// [NewSourceFromLayers] binds an error at a mapping that several layers
-// hold in the highest of them whose Source reports positions. So does an
-// error for a key that the mapping lacks. A layer with positions off thus
-// sets a key of a mapping and leaves the error about a missing key in the
-// file of the user. The Layers section of the package documentation gives
-// the rules. The Source that NewSourceFromLayers builds reports positions
-// when the Source of any of its layers does. It has excerpts off when the
-// Source of any layer, or of a reference document a layer reads, has
-// positions off, because its text holds the values of that Source.
+// A Source of [NewSourceFromLayers] binds an error at a mapping that
+// several layers hold in the highest of them whose Source reports
+// positions. It binds an error for a key that the mapping lacks in the
+// same layer. A layer with positions off thus sets a key of a mapping and
+// leaves the error about a missing key in the file of the user. The Layers
+// section of the package documentation gives the rules. The Source that
+// NewSourceFromLayers builds reports positions when the Source of any of
+// its layers does. It has excerpts off when the Source of any layer, or of
+// a reference document a layer reads, has positions off, because its text
+// holds the values of that Source.
 func WithPositions(enabled bool) SourceOption {
 	return func(c *sourceConfig) {
 		c.noPositions = !enabled
@@ -914,11 +925,11 @@ func WithPositions(enabled bool) SourceOption {
 // to, as the OS steps. The file path then holds the target of the link,
 // all of its links resolved, in place of the path up to that link. So
 // "link/../config.yaml" takes the path of the config.yaml beside the
-// target of link. A path whose ".." elements do not follow a link keeps
-// every element as written, so a symlinked name or working directory stays
-// in the file path. On Windows, which drops each ".." element as text, the
-// file path is the form that [path/filepath.Abs] builds. A program that
-// wants that form everywhere passes it to WithFilePath.
+// target of link. For a path without such a ".." element, the file path
+// does not resolve any link. It thus keeps a symlinked name or a symlinked
+// working directory. On Windows, which drops each ".." element as text,
+// the file path is the form that [path/filepath.Abs] builds. A program
+// that wants that form everywhere passes it to WithFilePath.
 //
 // NewSourceFromFile returns a nil Source and an error when it cannot read
 // the file. The error is a [*SourceError] that names the Source, as in
@@ -928,8 +939,8 @@ func WithPositions(enabled bool) SourceOption {
 // [IsInvalid] does not report it. A file past the byte limit gives an
 // error that names the Source too, as [WithByteLimit] describes.
 func NewSourceFromFile(path string, opts ...SourceOption) (*Source, error) {
-	// Abs fails only when the working directory has no name, and the path
-	// as given is then the closest one left.
+	// Abs fails only when the working directory does not have a name, and
+	// the path as given is then the closest one left.
 	filePath, err := filepaths.Abs(path)
 	if err != nil {
 		filePath = path
@@ -994,9 +1005,9 @@ func NewSourceFromFS(fsys fs.FS, path string, opts ...SourceOption) (*Source, er
 // NewSourceFromReader returns a nil Source and an error when it cannot
 // read r. The error is a [*SourceError] that names the Source, as in
 // "<stdin>: unexpected EOF". It matches the error of r, and [IsInvalid]
-// does not report it. Without WithName, the message is the error of r
-// alone. A text past the byte limit gives an error that names the Source
-// too, as [WithByteLimit] describes.
+// does not report it. Without WithName and WithFilePath, the message is
+// the error of r alone. A text past the byte limit gives an error that
+// names the Source too, as [WithByteLimit] describes.
 func NewSourceFromReader(r io.Reader, opts ...SourceOption) (*Source, error) {
 	cfg := newSourceConfig(opts)
 
@@ -1049,8 +1060,10 @@ func newStringSource(src string, cfg sourceConfig) *Source {
 // WithText returns a new [*Source] of text that holds every setting of the
 // [Source], with opts applied over them. The settings are its name, its
 // file path, its file system, its references, its type rules, its limits,
-// and its excerpts. A program that rewrites the file of the Source parses
-// the new text through it, as the next read of the file does:
+// and its alias limit. They also include whether it allows duplicate keys
+// and whether its errors show excerpts and report positions. A program
+// that rewrites the file of the Source parses the new text through it, as
+// the next read of the file does:
 //
 //	next := source.WithText(formatted)
 //	next = source.WithText(formatted, niceyaml.WithName("formatted"))
@@ -1087,17 +1100,17 @@ func (s *Source) WithText(text string, opts ...SourceOption) *Source {
 }
 
 // readSourceError returns err, the error of a read that failed, bound to a
-// [Source] of cfg without text. The read did not take the text in, so the
-// Source does not hold the text or any of its lines. The error names the
-// Source as the error of a Source from [NewSourceFromString] names it.
+// [Source] of cfg without text. Such a read does not give a whole text, so
+// the Source does not hold any text or lines. The error names the Source
+// as the error of a Source from [NewSourceFromString] names it.
 //
 // The error of a text past the byte limit declares the document at fault
 // already. Any other err is no fault of the document, so the result wraps
 // it in [Unchecked]. [os.Open] and a file read return a [*fs.PathError]
 // itself. For such an err, the message is the reason that the system gives
 // without the path, because the name of the Source opens the message. Any
-// other err keeps its whole message, so the context that a reader adds
-// around a [*fs.PathError] stays in it.
+// other err keeps its whole message, so the message holds the context that
+// a reader adds around a [*fs.PathError].
 func readSourceError(cfg sourceConfig, err error) error {
 	if !errors.Is(err, ErrLimit) {
 		reason := err.Error()
@@ -1360,8 +1373,8 @@ func (s *Source) FilePath() string {
 	return s.filePath
 }
 
-// FS returns the file system the file path of the [Source] names a file
-// in, which [NewSourceFromFS] or [WithFS] sets. It returns nil when
+// FS returns the file system in which the file path of the [Source] names
+// a file. [NewSourceFromFS] or [WithFS] sets it. FS returns nil when
 // neither set one, and the file path then names a file on disk. It also
 // returns nil for a nil Source. A Source that WithFS gave a file system
 // but not a path returns that file system.
@@ -1653,7 +1666,7 @@ func (s *Source) PositionAt(off int) (position.Position, bool) {
 // [Source.Lines], counted in the UTF-16 code units of its line, and true.
 // A language server sends that column to a client of the Language Server
 // Protocol (LSP). UTF-16 is the one position encoding that every LSP
-// client supports. The line of pos stays the same, so a diagnostic
+// client supports. The line of pos does not change, so a diagnostic
 // converts the Start and the End of its range:
 //
 //	for p := range niceyaml.Problems(err) {
@@ -1891,10 +1904,10 @@ func (s *Source) AllDocuments() []*Node {
 //		fmt.Println(niceyaml.FormatError(bound))
 //	}
 //
-// It leaves out the empty documents that Source.Documents leaves out. The
-// validator v thus runs on the documents with content, or on the one empty
-// document of a file without content. A schema that wants a mapping then
-// rejects an empty file, unless [SkipEmpty] wraps v.
+// ValidateDocuments leaves out the empty documents that Source.Documents
+// leaves out. The validator v thus runs on the documents with content, or
+// on the one empty document of a file without content. A schema that wants
+// a mapping then rejects an empty file, unless [SkipEmpty] wraps v.
 //
 // ValidateDocuments panics if v is nil, including a v that holds a nil
 // pointer or func. A caller that checks only the syntax of a file passes
@@ -2169,17 +2182,18 @@ func (s *Source) single() (*Node, error) {
 // describes. The error is a [*SourceError]. It is the error of the one
 // document that did not parse, or else a binding to the Source that heads
 // the error of each such document in file order. Each of those errors is
-// bound to its own document, and [Bindings] yields them. Every syntax
-// error matches [ErrSyntax], and its message draws each control character
-// as [go.jacobcolvin.com/niceyaml/escape.Control] draws it. The error of a
-// document past the depth limit or the document byte limit, or of a text
-// past the byte limit, matches [ErrLimit] and not ErrSyntax. The error of
-// a text that is not UTF-8 matches [ErrEncoding] and not ErrSyntax. The
-// error of a document that holds a character that YAML does not allow,
-// such as U+0001, matches ErrSyntax and binds at the character. A panic in
-// the parser comes back as a SourceError too, bound at the first token
-// with a position among those the parser was reading. It holds a
-// [PanicError] and does not match ErrSyntax.
+// bound to its own document, and [Bindings] yields them.
+//
+// Every syntax error matches [ErrSyntax], and its message draws each
+// control character as [go.jacobcolvin.com/niceyaml/escape.Control] draws
+// it. The error of a document past the depth limit or the document byte
+// limit, or of a text past the byte limit, matches [ErrLimit] and not
+// ErrSyntax. The error of a text that is not UTF-8 matches [ErrEncoding]
+// and not ErrSyntax. The error of a document that holds a character that
+// YAML does not allow, such as U+0001, matches ErrSyntax and binds at the
+// character. A panic in the parser comes back as a SourceError too, bound
+// at the first token with a position among those the parser was reading.
+// It holds a [PanicError] and does not match ErrSyntax.
 func (s *Source) File() (*ast.File, error) {
 	p := s.parsed.get(s.parse)
 	if p.err != nil {
@@ -2239,7 +2253,9 @@ func (s *Source) parse() *parsedFile {
 // text that is not UTF-8 fails whole with the error of
 // [Source.encodingError]. The parser does not read either text. The file
 // then holds one document, which carries that error and every token of
-// tks. The limit goes first, so the encoding check reads a bounded text.
+// tks. The limit check runs first, so the encoding check reads a bounded
+// text.
+//
 // The parse applies the document byte limit and the depth limit to each
 // run of documents, as [docparse.ParseLimits] describes. It also fails
 // each run that holds a character that YAML does not allow, as
@@ -2263,10 +2279,10 @@ func (s *Source) parseTokens(tks token.Tokens) *docparse.Result {
 // encodingError returns the error of a text that the Source read and that
 // is not UTF-8, or nil. A UTF-8 byte order mark can start the text. A text
 // whose byte order mark or leading zero bytes show UTF-16 or UTF-32 fails
-// with no location. Any other text fails at its first byte that UTF-8 does
-// not allow. The message calls a Source with a file path a file, and any
-// other Source a text. The error matches [ErrEncoding] and declares the
-// document at fault.
+// without a location. Any other text fails at its first byte that UTF-8
+// does not allow. The message calls a Source with a file path a file, and
+// any other Source a text. The error matches [ErrEncoding] and declares
+// the document at fault.
 func (s *Source) encodingError() error {
 	text := s.input
 
@@ -2515,8 +2531,8 @@ func newDocuments(src *Source, docs []docparse.Document, errs []error) []*Node {
 // run, the error binds to the last document of the run that starts before
 // it. The "---" of a quoted scalar that does not close lies there, on the
 // header line of the next document. An error that lacks a location binds
-// to the first document of the run. The parser bound each such error to
-// the source alone.
+// to the first document of the run. Before that, [Source.parseError] bound
+// each syntax error to the source alone.
 func bindSyntaxErrors(docs []*Node) {
 	for i, doc := range docs {
 		if doc.doc.err == nil {

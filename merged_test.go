@@ -800,8 +800,8 @@ func TestNewSourceFromLayers_Decode_Nulls(t *testing.T) {
 	t.Parallel()
 
 	var (
-		// The document of base.yaml, which is the merged text where its
-		// proxy stays.
+		// The document of base.yaml, which is the merged text where the
+		// merge keeps its proxy.
 		kept = stringtest.LinesLF("proxy:", "  url: http://proxy:3128", "port: 8080")
 		// The merged text where prod.yaml removed the proxy.
 		removed = "port: 8080\n"
@@ -877,7 +877,8 @@ func TestNewSourceFromLayers_Decode_Nulls(t *testing.T) {
 		},
 		// A decode reads a written null under a string tag by its text, so
 		// that null is a string, which replaces the value below it. An
-		// unwritten null under the tag stays a null and keeps that value.
+		// unwritten null under the tag is still a null, so the merge keeps
+		// that value.
 		"a written null under a string tag replaces": {
 			prod: "proxy: !!str ~\n",
 			want: stringtest.LinesLF("proxy: !!str ~", "port: 8080"),
@@ -2271,7 +2272,7 @@ func TestNewSourceFromLayers_Decode_SourceSettings(t *testing.T) {
 		head := stringtest.LinesLF("long: &long "+strings.Repeat("x", 10_000), "list:")
 		input := head + strings.Repeat("  - *long\n", 150)
 
-		// Thirty aliases stay within the alias limit.
+		// Thirty aliases are within the alias limit.
 		limited := yamltest.FirstDocument(t, head+strings.Repeat("  - *long\n", 30), niceyaml.WithName("prod.yaml"))
 
 		_, err := limited.Decode[any](t.Context())
@@ -2543,8 +2544,8 @@ func TestNewSourceFromLayers_MergedLayer(t *testing.T) {
 			err := layers.Bind(errors.New("quota service: connection refused"))
 			require.EqualError(t, err, "base.yaml: quota service: connection refused")
 
-			// The validator reads a position of the merged text, which is
-			// no line of base.yaml.
+			// The validator reads a position of the merged text, which
+			// does not name a line of base.yaml.
 			err = layers.ValidateDocuments(t.Context(), niceyaml.ValidatorFunc(
 				func(_ context.Context, n *niceyaml.Node) error {
 					port, err := n.Ranges(paths.Doc().Child("server", "port"))
@@ -2567,9 +2568,10 @@ func TestNewSourceFromLayers_MergedLayer(t *testing.T) {
 		})
 	}
 
-	// Each case layers its three files in every arrangement of tcs. A key
-	// that a file removes stays out of the merged text and binds at the
-	// null that removed it, whichever layers merged first.
+	// Each case layers its three files in every arrangement of tcs. The
+	// merged text leaves out a key that a file removes, and an error at
+	// the key binds at the null that removed it, whichever layers merged
+	// first.
 	removals := map[string]struct {
 		binds map[string]string
 		base  string
@@ -2834,7 +2836,7 @@ func TestNewSourceFromLayers_MergedLayer(t *testing.T) {
 	})
 }
 
-// endingContext is a context that ends once Err has answered lasts calls,
+// endingContext is a context that ends after Err has answered lasts calls,
 // so a test ends it between two steps of the call that reads it.
 type endingContext struct {
 	context.Context
@@ -3082,7 +3084,7 @@ server:
 
 	fmt.Println(host)
 
-	// The view holds the text the layers merge into, which is no file.
+	// The view holds the text the layers merge into, which no file holds.
 	fmt.Println(doc.View().Held().Content())
 
 	// An error binds in the file that holds its value.
@@ -5229,7 +5231,7 @@ func TestMergeAppend(t *testing.T) {
 				want:   "mid.yaml:1:1: $.svc.addrs[0]: here",
 			},
 			// The position lies in the plugin of prod.yaml, which the path
-			// does not go through. The error stays at its position.
+			// does not go through. The error binds at its position.
 			"an element of another file than the path names": {
 				layers: pluginLayers,
 				at:     at(3, 4),
@@ -5877,8 +5879,8 @@ func TestNewSourceFromLayers_SelfValidate(t *testing.T) {
 			odd:    []paths.Path{paths.Current().Child("unknown", "k")},
 			err:    "base.yaml:1:14: $.unknown.k: odd value",
 		},
-		// The alias brings in a host and no port, so the port of the base
-		// file stays, and only the backup lacks one.
+		// The alias brings in a host and no port, so the merge keeps the
+		// port of the base file, and only the backup lacks one.
 		"a value an alias brings in merges as one written in its place": {
 			layers: []string{
 				layerPort80,
@@ -6256,8 +6258,8 @@ func TestNewSourceFromLayers_DecodeInto(t *testing.T) {
 			`base.yaml:5:1: $.zone~: unknown field "zone"`,
 		))
 
-		// The merged document holds neither key once prod.yaml removes
-		// both.
+		// The file prod.yaml removes both keys, so the merged document
+		// holds neither.
 		layers := layerFiles(t, base, stringtest.LinesLF("server:", "  prot: ~", "zone: null"))
 
 		cfg, err := layers.Decode[layerConfig](t.Context(), strict)
@@ -6279,7 +6281,8 @@ func TestNewSourceFromLayers_DecodeInto(t *testing.T) {
 
 		// A field the layers leave out keeps its default. The mapping of
 		// the merged document replaces the map the value holds, so the
-		// default entry is gone, where the entry of the base file stays.
+		// decode drops the default entry and keeps the entry of the base
+		// file.
 		cfg := layerConfig{
 			Name:     "default",
 			Backends: map[string]layerServer{"d": {Host: "d", Port: 9}},
@@ -6490,7 +6493,7 @@ func TestNewSourceFromLayers_Validate(t *testing.T) {
 			require.NoError(t, layers.ValidateDocuments(t.Context(), typed), name)
 		}
 
-		// Alone, the file is the document, and its null stays.
+		// A merge of the file alone keeps its null.
 		alone := layerFiles(t, user)
 
 		assert.Equal(t, user, mergedText(t, alone))
@@ -6498,8 +6501,8 @@ func TestNewSourceFromLayers_Validate(t *testing.T) {
 		err := alone.ValidateDocuments(t.Context(), typed)
 		require.EqualError(t, err, `base.yaml:1:8: $.proxy: expected "string", got "null"`)
 
-		// A null the file leaves unwritten stays a null where the defaults
-		// lack the key.
+		// The merge keeps a null that the file leaves unwritten where the
+		// defaults lack the key.
 		unwritten := layerFiles(t, "other: 1\n", "proxy:\n")
 
 		assert.Equal(t, stringtest.LinesLF("other: 1", "proxy:"), mergedText(t, unwritten))
@@ -6589,8 +6592,8 @@ func TestNewSourceFromLayers_Validate(t *testing.T) {
 
 		nodes := layerNodes(t, baseInput, layerProdHost)
 
-		// The validator reads the positions of the merged text, which is
-		// no file, and each binds in the file that holds the value.
+		// The validator reads the positions of the merged text, which no
+		// file holds, and each binds in the file that holds the value.
 		byPosition := niceyaml.ValidatorFunc(func(_ context.Context, n *niceyaml.Node) error {
 			port, err := n.Ranges(paths.Doc().Child("server", "port"))
 			require.NoError(t, err)
@@ -7094,7 +7097,7 @@ func TestNode_Origin(t *testing.T) {
 		require.NoError(t, err)
 		assert.Same(t, scoped, origin)
 
-		// A document that did not parse is no merged document either.
+		// A document that did not parse is not a merged document either.
 		broken := yamltest.UnparsedDocument(t, "server: [\n")
 
 		origin, err = broken.Origin()
@@ -8287,10 +8290,10 @@ func TestNewSourceFromLayers_AliasExpansion(t *testing.T) {
 func TestNewSourceFromLayers_TagExpansion(t *testing.T) {
 	t.Parallel()
 
-	// The layer holds 41 bytes, and the verbatim form of its tag takes 10
+	// The layer holds 40 bytes, and the verbatim form of its tag takes 11
 	// bytes more than "!e!t".
 	named := "%TAG !e! tag:x,2000:\n---\na: !e!t 1\nb: x\n"
-	// The layer holds 39 bytes, and the verbatim form of its tag takes 11
+	// The layer holds 38 bytes, and the verbatim form of its tag takes 12
 	// bytes more than "!!t".
 	secondary := "%TAG !! tag:x,2000:\n---\na: !!t 1\nb: x\n"
 
@@ -8328,7 +8331,8 @@ func TestNewSourceFromLayers_TagExpansion(t *testing.T) {
 			limit: 42,
 		},
 		"prefix of 40,000 bytes at 4,000 tags": {
-			// Each tag adds about 40 KB, so the sixth passes 256 KiB.
+			// The document holds about 76 KB, and each tag adds about 40
+			// KB, so the fifth tag passes 256 KiB.
 			input: "%TAG !e! tag:" + strings.Repeat("a", 40000) + ":\n---\nv:\n" + strings.Repeat("- !e!t x\n", 4000),
 			limit: niceyaml.DefaultDocumentByteLimit,
 			err:   "prod.yaml:8:3: with each tag prefix written out: document is larger than 256 KiB",
@@ -8415,7 +8419,7 @@ func TestNewSourceFromLayers_TagExpansion(t *testing.T) {
 		t.Run("the prefixes of a derived layer pass the limit of its home with "+name, func(t *testing.T) {
 			t.Parallel()
 
-			// The document holds 98 bytes. Each tag adds 10 bytes, so the
+			// The document holds 98 bytes. Each tag adds 11 bytes, so the
 			// tenth takes the added bytes alone past 99.
 			text := "%TAG !e! tag:x,2000:\n---\nv:\n" + strings.Repeat("- !e!t\n", 10)
 			home := yamltest.FirstDocument(t, text,
@@ -8509,18 +8513,18 @@ var (
 		"    port: 0",
 	)
 
-	// MergedCorpus holds documents that spell their values in the ways the
-	// merged document must write again. Each has a mapping at its root, so
-	// an empty mapping above it changes nothing. An empty mapping below it
-	// changes nothing either, unless the document writes a null under a
-	// key.
+	// The map mergedCorpus holds documents that spell their values in the
+	// ways the merged document must write again. Each has a mapping at its
+	// root, so an empty mapping above it changes nothing. An empty mapping
+	// below it changes nothing either, unless the document writes a null
+	// under a key.
 	mergedCorpus = map[string]struct {
 		// Returns a pointer to a new value of a Go type the document
 		// decodes into, or nil for a document with none.
 		typed func() any
 		input string
-		// Whether the document writes a null under a key. Such a null
-		// stays only where its document is the lowest layer.
+		// Whether the document writes a null under a key. The merge keeps
+		// such a null only where its document is the lowest layer.
 		writesNull bool
 	}{
 		"tagged scalars": {

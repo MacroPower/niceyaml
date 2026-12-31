@@ -9,7 +9,7 @@
   <a href="https://github.com/macropower/niceyaml/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/macropower/niceyaml"></a>
 </p>
 
-Package `niceyaml` combines the powers of [go-yaml][goccy/go-yaml], [bubbletea][bubbletea], and more.
+The `niceyaml` modules build on libraries such as [go-yaml][goccy/go-yaml] and [Bubble Tea][bubbletea].
 
 It enables **friendly and predictable handling of YAML-compatible documents** in your **CLI** or **TUI** applications. It suits applications that users configure through complex or multi-document YAML files.
 
@@ -54,12 +54,12 @@ Two optional modules add [Bubble Tea][bubbletea] components ([`yamlviewport`][ni
 go get go.jacobcolvin.com/niceyaml@latest
 ```
 
-`niceyaml` requires Go 1.27 or later, since `Decode[T]` on `Source` and
+`niceyaml` requires Go 1.27 or later, because `Decode[T]` on `Source` and
 `Node` is a generic method, which Go 1.27 introduced.
 
 ## Usage
 
-Most programs only need a [`Source`][niceyaml.Source], which holds one YAML file. This example validates a file against a JSON schema, decodes it into a struct, and prints it:
+Most programs need only a [`Source`][niceyaml.Source], which holds one YAML file. This example validates a file against a JSON schema, decodes it into a struct, and prints it:
 
 ```go
 source, err := niceyaml.NewSourceFromFile("config.yaml")

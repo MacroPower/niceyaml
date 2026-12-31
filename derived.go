@@ -16,8 +16,8 @@ type Located struct {
 	// Range is the range of the derived text that an excerpt of the error
 	// marks, in the coordinates of [Source.Lines] of the derived [Source],
 	// when HasRange is set. It spans every range that the error marks,
-	// from the start of the first to the end of the last. The range of an
-	// error that marks nothing is empty at the position of the error.
+	// from the start of the first to the end of the last. An error that
+	// does not mark any text has an empty range at its position.
 	Range position.Range
 	// HasPath reports whether Path holds the path of the error. It is
 	// false for an error without a path, such as a refusal of the parser.
@@ -71,15 +71,17 @@ type Place struct {
 //
 //	niceyaml.WithTypeRules(slices.Concat(own, doc.Source().TypeRules())...)
 //
-// The limits stay those of home, as [Source.ByteLimit],
-// [Source.DocumentByteLimit], and [Source.DepthLimit] report them. A text
-// that grows past them fails as the text of home fails. [WithoutLimits]
-// turns them off for a copy that passed them already. Such a Source keeps
-// the bounds that the limits of home put on its aliases and its tag
-// prefixes, because the text holds the aliases and the tags of home. The
-// text itself can be longer than the limits of home. So a decode or a merge
-// of such a Source counts only the bytes that its tag prefixes add against
-// the document byte limit of home.
+// Unless opts set other limits, the limits are those of home, as
+// [Source.ByteLimit], [Source.DocumentByteLimit], and [Source.DepthLimit]
+// report them. A text that grows past them fails as the text of home
+// fails.
+//
+// [WithoutLimits] turns the limits off for a copy that passed them
+// already. Such a Source keeps the bounds that the limits of home put on
+// its aliases and its tag prefixes, because the text holds the aliases and
+// the tags of home. The text itself can be longer than the limits of home.
+// So a decode or a merge of such a Source counts only the bytes that its
+// tag prefixes add against the document byte limit of home.
 //
 // The example expands environment variables before the parse and binds
 // each error at the range that a map of the expansion gives:

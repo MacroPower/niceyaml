@@ -16,21 +16,24 @@ import (
 )
 
 // BenchmarkNode_Decode_SelfValidation decodes several kinds of document
-// with and without self-validation, which scans the decoded value for
-// validators and reads the keys of each map that holds one from the
-// document. The values go-yaml decodes into any hold none, so the walk
-// does not read any key for them. The documents include a list of small
-// mappings and a mapping that holds as many small mappings, both as any.
-// They also include a mapping of strings and a list of ints, whose types
-// do not hold a validator. A mapping of strings whose type validates
-// itself does not hold a validator below it, so the walk reads none of its
-// keys. A list of rows, each a struct of many scalar fields and one field
-// that validates itself, shows what the walk spends on fields whose types
-// do not hold a validator. A list of rows that each hold an inline struct
+// with and without self-validation. The walk of self-validation scans the
+// decoded value for validators and reads the keys of each map that holds
+// one from the document. The values go-yaml decodes into any hold none, so
+// the walk does not read any key for them.
+//
+// The documents include a list of small mappings and a mapping that holds
+// as many small mappings, both as any. They also include a mapping of
+// strings and a list of ints, whose types do not hold a validator. A
+// mapping of strings whose type validates itself does not hold a validator
+// below it, so the walk reads none of its keys.
+//
+// A list of rows, each a struct of many scalar fields and one field that
+// validates itself, shows what the walk spends on fields whose types do
+// not hold a validator. A list of rows that each hold an inline struct
 // with a field that validates itself shows what the walk spends on inline
 // fields. A list of rows that validate themselves and have a getter per
 // field, like generated message types, shows what the walk spends on types
-// with many methods. The time per item should stay flat as each grows.
+// with many methods. The time per item should remain flat as each grows.
 func BenchmarkNode_Decode_SelfValidation(b *testing.B) {
 	shapes := []struct {
 		decode func(opts ...niceyaml.DecodeOption) func(context.Context, *niceyaml.Node) error
@@ -112,7 +115,7 @@ func BenchmarkNode_Decode_SelfValidation(b *testing.B) {
 // the chains, each link holds a map of ports beside the next link, which a
 // struct field or a list element holds. So no map lies inside another. The
 // walk resolves the node of each value at most once, from the node above
-// it. So the time per level should stay close to flat as the document
+// it. So the time per level should remain close to flat as the document
 // deepens. The decoder rejects a tree of 3000 levels, so the depths stop
 // at 2000.
 func BenchmarkNode_Decode_SelfValidation_Nested(b *testing.B) {
@@ -154,7 +157,7 @@ func BenchmarkNode_Decode_SelfValidation_Nested(b *testing.B) {
 // and without self-validation. Only the leaf at the bottom validates
 // itself, so before the walk enters each map it scans the values below the
 // map for a validator. The scan reads each value once across the walk, so
-// the time per level should stay close to flat as the tree deepens.
+// the time per level should remain close to flat as the tree deepens.
 func BenchmarkNode_Decode_SelfValidation_DeepMap(b *testing.B) {
 	for _, depth := range []int{250, 1000, 2000} {
 		yaml := strings.Repeat("{kids: {a: ", depth) + "{leaf: 80}" + strings.Repeat("}}", depth)
@@ -166,7 +169,7 @@ func BenchmarkNode_Decode_SelfValidation_DeepMap(b *testing.B) {
 // BenchmarkNode_Decode_SelfValidation_Promoted decodes a list of rows with
 // and without self-validation. Each row embeds a struct and gets its
 // Validate from that struct, so the walk validates the embedded struct
-// rather than the row. The time per row should stay flat as the list
+// rather than the row. The time per row should remain flat as the list
 // grows.
 func BenchmarkNode_Decode_SelfValidation_Promoted(b *testing.B) {
 	for _, rows := range []int{4000, 16000} {
@@ -333,17 +336,19 @@ func (*methodRow) ProtoMessage() {}
 // document, as in `<<: [*big, *ref]`. The validator of each item fails at
 // the key v that the item writes, beside the merge key. A key that a
 // mapping writes wins over every merge key. So each binding finds v
-// without a read of the merge sources, and it binds at the value of v. The
-// trusted layout and the reference layout turn the alias limit off,
+// without a read of the merge sources, and it binds at the value of v.
+//
+// The trusted layout and the reference layout turn the alias limit off,
 // because their merge keys repeat more than the limit allows. The
 // reference layout merges a reference mapping of 1000 keys alone. The
 // past_limit layout keeps the limit on, and its aliases to big take each
 // document past the limit. The binding of v does not read an alias, so the
-// failures of that layout bind as those of the other layouts do. Each run
-// checks where each failure binds and whether the alias limit refuses the
-// document. The time per item remains flat as the list grows in each
-// layout. The metric retained-B is the heap that the first validation
-// leaves live on a new document and its Source.
+// failures of that layout bind as those of the other layouts do.
+//
+// Each run checks where each failure binds and whether the alias limit
+// refuses the document. The time per item remains flat as the list grows
+// in each layout. The metric retained-B is the heap that the first
+// validation leaves live on a new document and its Source.
 func BenchmarkNode_Validate_EachBesideReferenceMerge(b *testing.B) {
 	keys := func(count int) string {
 		parts := make([]string, count)
@@ -425,14 +430,15 @@ func BenchmarkNode_Validate_EachBesideReferenceMerge(b *testing.B) {
 // whose `<<` merge key brings in the keys of a reference anchor, with a
 // validator that warns at each of those keys through [niceyaml.Node.Warn].
 // Each warning binds in a call of its own, which looks the key up through
-// the anchor, and goes to the [niceyaml.Warnings] collector of the
-// context. The reference Source keeps the keys of the anchor after the
+// the anchor and hands the warning to the [niceyaml.Warnings] collector of
+// the context. The reference Source keeps the keys of the anchor after the
 // first lookup, so the lookups take time linear in the count of keys. The
-// collector adds its own cost for each warning that it holds. The metric
-// retained-B is the heap that the first validation leaves live on a new
-// document and its Source. The documents of each size read one reference
-// Source, which keeps the keys of its anchor from the validations before
-// the count. So the count does not hold them.
+// collector adds its own cost for each warning that it holds.
+//
+// The metric retained-B is the heap that the first validation leaves live
+// on a new document and its Source. The documents of each size read one
+// reference Source, which keeps the keys of its anchor from the
+// validations before the count. So the count does not hold them.
 func BenchmarkNode_Validate_WarnBesideReferenceMerge(b *testing.B) {
 	for _, keys := range []int{1000, 2000, 4000} {
 		ref := yamltest.References("u: &u\n" + yamltest.GenerateLines(keys, "  k%d: 1"))

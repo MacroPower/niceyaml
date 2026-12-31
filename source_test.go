@@ -888,9 +888,9 @@ func TestSource_File_BlankBlockScalarContent(t *testing.T) {
 	t.Parallel()
 
 	// The parser reads the blank content of a block scalar on the line
-	// after the header, so a comment below the content goes to the next
-	// key. The tree still holds each copy at the position of the Source's
-	// own token, and the scalar's node holds its content.
+	// after the header, so the parser gives a comment below the content to
+	// the next key. The tree still holds each copy at the position of the
+	// Source's own token, and the scalar's node holds its content.
 	tcs := map[string]struct {
 		input       string
 		wantComment string
@@ -1040,10 +1040,11 @@ func TestSource_File_LineCommentOfTagWithoutContent(t *testing.T) {
 func TestSource_File_LineCommentOfAnchorAboveNode(t *testing.T) {
 	t.Parallel()
 
-	// The comment after an anchor whose node starts on a later line stays
-	// out of the printed tree when the node prints on the line of the
-	// anchor. Go-yaml's printer wrote it between the anchor and the node,
-	// so the comment took the node.
+	// The printed tree leaves out the comment after an anchor whose node
+	// starts on a later line when the node prints on the line of the
+	// anchor. Go-yaml's printer writes a comment that the name of the
+	// anchor holds in front of the node, and there the comment takes in
+	// the node.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -1840,9 +1841,9 @@ func TestSource_File_FlowValueOfExplicitKey(t *testing.T) {
 			read:  []any{map[string]any{"map[b:[1]]": nil}},
 		},
 		// On the line of the ":", the comment of the key turns the value
-		// into comment text, so the value stays on a line of its own. The
-		// comment ends the key, and the line below does not hold a ":", so
-		// the printed text does not read back.
+		// into comment text, so the printer keeps the value on a line of
+		// its own. The comment ends the key, and the line below does not
+		// hold a ":", so the printed text does not read back.
 		"line comment of the key": {
 			input:   "- ? A # c\n  : [1]\n",
 			want:    "- ? A # c:\n    [1]\n",
@@ -1899,7 +1900,7 @@ func TestSource_File_FlowValueOfExplicitKey(t *testing.T) {
 			read:  map[string]any{"[[map[a:[1]]]]": nil},
 		},
 		// The printer writes the ":" of the outer key after the value of
-		// the inner key, so the inner value stays on a line of its own.
+		// the inner key, so it keeps the inner value on a line of its own.
 		"explicit key inside the node of an explicit key": {
 			input: "? ? b\n  : [1]\n: [2]\n",
 			want:  "?   ? b:\n    [1]: [2]\n",
@@ -2410,8 +2411,8 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 			want: map[string]any{"map[a:<nil> b:1]": nil},
 			kept: true,
 		},
-		// The parser gives the anchor a null value, and the comment that
-		// closes the document below the anchor stays in the tree.
+		// The parser gives the anchor a null value, and the tree keeps the
+		// comment that closes the document below the anchor.
 		"closing comment below an anchor after a key whose ? is on the line above": {
 			input: stringtest.LinesLF(
 				"  ? ",
@@ -2444,8 +2445,8 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 			kept: true,
 		},
 		// Above a comment left of its key that closes the document, the
-		// parser itself gives the anchor a null value. The comment stays
-		// in the tree, also left of the first key of the root.
+		// parser itself gives the anchor a null value. The tree keeps the
+		// comment, also left of the first key of the root.
 		"closing comment left of the key": {
 			input: stringtest.LinesLF(
 				"a:",
@@ -2472,8 +2473,8 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 			want: map[string]any{"a": nil},
 			kept: true,
 		},
-		// Below a comment left of the root, a closing comment stays in the
-		// tree too, left of the key of the anchor or in its column.
+		// Below a comment left of the root, the tree keeps a closing
+		// comment too, left of the key of the anchor or in its column.
 		"closing comment left of the key below one left of the root": {
 			input: stringtest.LinesLF(
 				"  - a: &x",
@@ -3379,10 +3380,10 @@ func TestSource_Parse(t *testing.T) {
 				all:  2,
 			},
 			"tag directive for the secondary handle": {
-				// The directive holds for the first document alone.
-				// Carried into the second, it made the parser panic on the
-				// !!str tag with no value. The parser puts the directive
-				// in a node of its own.
+				// The directive holds for the first document alone. A
+				// parser that carries it into the second document panics
+				// on the !!str tag with no value. The parser puts the
+				// directive in a node of its own.
 				input: stringtest.LinesLF(
 					"%TAG !! tag:example.com,2000:app/",
 					"---",
@@ -5119,7 +5120,7 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "--- !t ?\n",
 			want:  []bool{true},
 		},
-		// The anchor after a collection tag stays after it, so the "?"
+		// The anchor after a collection tag remains after it, so the "?"
 		// follows the anchor.
 		"explicit key after a mapping tag and an anchor in a pair value": {
 			input: "a: !!map &x ? b\n",
@@ -6684,7 +6685,7 @@ func TestSource_DecodeInto_TagUnderSecondaryTagDirective(t *testing.T) {
 		t.Parallel()
 
 		// The decoder shares the sequence at each alias, so the aliases
-		// stay within the alias limit.
+		// are within the alias limit.
 		input := prefix + "s: &s !!foo [" + strings.Repeat("x", 2000) + "]\n" +
 			"l: " + yamltest.FlowSequence("*s", 500) + "\n"
 
@@ -9468,8 +9469,8 @@ func TestSource_ValidateDocuments(t *testing.T) {
 	t.Run("the validator decides how many violations a document reports", func(t *testing.T) {
 		t.Parallel()
 
-		// Rejects returns a validator that reports msg at the name of a
-		// document whose name is one of bad.
+		// The function rejects returns a validator that reports msg at the
+		// name of a document whose name is one of bad.
 		rejects := func(msg string, bad ...string) niceyaml.Validator {
 			return niceyaml.ValidatorFunc(func(ctx context.Context, n *niceyaml.Node) error {
 				name, err := n.DecodeAt[string](ctx, paths.Current().Child("name"))
@@ -9521,7 +9522,7 @@ func TestSource_ValidateDocuments(t *testing.T) {
 					"f.yaml:7:7: $.name: privileged name",
 				},
 			},
-			// The failures of one document come back in one binding.
+			// One binding holds the failures of one document.
 			"MultiValidator reports every failure of each document": {
 				v: niceyaml.MultiValidator(reserved, privileged),
 				want: []string{
@@ -10270,7 +10271,7 @@ func TestSource_View_IsIndependent(t *testing.T) {
 	assert.NotEmpty(t, view.Annotations(0))
 	assert.Equal(t, "key: value", view.Held().Content())
 
-	// An overlay on one line of the view stays in the view too.
+	// An overlay on one line of the view does not reach the Source either.
 	for i := range view.All() {
 		view.AddLineOverlay(i, line.Overlay{Cols: position.NewSpan(0, 3), Kind: kind.GenericError})
 	}
@@ -10285,7 +10286,7 @@ func TestSource_View_IsIndependent(t *testing.T) {
 func TestSource_Bind(t *testing.T) {
 	t.Parallel()
 
-	// Two documents, so Source.Document would refuse to pick one.
+	// Two documents, so Source.Document refuses to pick one.
 	source := niceyaml.NewSourceFromString(stringtest.LinesLF(
 		"a: 1",
 		"---",
@@ -11001,7 +11002,8 @@ func TestNewSourceFromFile(t *testing.T) {
 			source, err := niceyaml.NewSourceFromFile(tc.path, tc.opts...)
 			require.NoError(t, err)
 
-			// The file path stays where the read found the file.
+			// The Source keeps the path at which the read found the file,
+			// also after the working directory changes.
 			t.Chdir(t.TempDir())
 
 			assert.Equal(t, tc.wantName, source.Name())
@@ -11017,7 +11019,7 @@ func TestNewSourceFromFile(t *testing.T) {
 	}
 
 	// The message opens with the name of the Source, drawn as escape.Line
-	// draws it, and goes on with the reason that the system gives.
+	// draws it. The reason that the system gives follows the name.
 	readErrs := map[string]struct {
 		is           error
 		path         string
@@ -14604,7 +14606,8 @@ func TestWithAliasLimit_ReferenceLoop(t *testing.T) {
 			target func() any
 			want   any
 			refs   string
-			// Input holds the alias under the tag "!t".
+			// The text of the document, which holds the alias under the
+			// tag "!t".
 			input string
 		}{
 			"tagged loop into a recursive map": {
@@ -14998,8 +15001,8 @@ func TestWithAliasLimit_ReferenceLoop(t *testing.T) {
 		t.Parallel()
 
 		// A time and a duration read the alias as null, as an integer
-		// does. They stay at their zero value, and a pointer to either
-		// reads nil, as when the anchor sits in the document.
+		// does. The decode leaves them at their zero value, and a pointer
+		// to either reads nil, as when the anchor sits in the document.
 		tcs := map[string]struct {
 			refs  string
 			input string
@@ -15877,9 +15880,9 @@ func TestWithDocumentByteLimit(t *testing.T) {
 		t.Parallel()
 
 		// The stream holds more than the default byte limit, and each
-		// document holds less than the default document byte limit. A
-		// raised byte limit thus reads it whole, and the one document past
-		// the document byte limit fails alone.
+		// document but the last holds less than the default document byte
+		// limit. A raised byte limit thus reads it whole, and the one
+		// document past the document byte limit fails alone.
 		item := "a: " + strings.Repeat("x", 64<<10) + "\n"
 		stream := strings.Repeat(item+"---\n", 5) + "big: " + strings.Repeat("y", niceyaml.DefaultDocumentByteLimit)
 		require.Greater(t, len(stream), niceyaml.DefaultByteLimit)
@@ -17008,8 +17011,8 @@ func TestSource_PositionAt_Offset(t *testing.T) {
 
 			var count int
 
-			// Each rune of the lines comes back from its offset, and from
-			// each later byte of the rune.
+			// PositionAt returns the position of each rune of the lines
+			// from its offset, and from each later byte of the rune.
 			for pos := range source.Lines().Runes() {
 				off, ok := source.Offset(pos)
 				require.True(t, ok, "position %s", pos)
@@ -17026,8 +17029,9 @@ func TestSource_PositionAt_Offset(t *testing.T) {
 
 			assert.Positive(t, count)
 
-			// The length of the text comes back as the position past the
-			// last rune, and that position gives the length back.
+			// PositionAt returns the position past the last rune for the
+			// length of the text, and Offset returns the length for that
+			// position.
 			end, ok := source.PositionAt(len(text))
 			require.True(t, ok)
 
@@ -17341,7 +17345,8 @@ func TestSource_UTF16Column_PositionAtUTF16(t *testing.T) {
 				require.True(t, ok, "position %s", pos)
 				assert.Len(t, utf16.Encode([]rune(text[start:off])), units, "position %s", pos)
 
-				// Each unit of the rune comes back as its position.
+				// PositionAtUTF16 returns the position of the rune for
+				// each of its units.
 				r, _ := utf8.DecodeRuneInString(text[off:])
 				for i := range max(utf16.RuneLen(r), 1) {
 					got, ok := source.PositionAtUTF16(pos.Line, units+i)

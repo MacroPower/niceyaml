@@ -869,7 +869,7 @@ func TestSourceError_Error_Document(t *testing.T) {
 		require.EqualError(t, wrapped, "check: m.yaml:2: document 2: plain")
 
 		// The binding names its document already, so binding the wrapper
-		// through another document adds none.
+		// through another document does not name that one too.
 		require.EqualError(t, docs[0].Bind(wrapped), "check: m.yaml:2: document 2: plain")
 	})
 
@@ -928,9 +928,10 @@ func TestSourceError_Error_MultiError(t *testing.T) {
 		want string
 	}{
 		// A bound join lists its branches, each behind the name of its own
-		// source. So the line of a binding stays as it is and a plain
-		// branch takes the name. A branch without a message does not add a
-		// line, whether it is an empty message or a nil pointer.
+		// source. So the join keeps the line of a binding as it is and
+		// puts the name in front of a plain branch. A branch without a
+		// message does not add a line, whether it is an empty message or a
+		// nil pointer.
 		"join led by the binding": {
 			err:  errors.Join(boundA, plain),
 			want: stringtest.JoinLF("f.yaml:1:4: $.a: bad a", "f.yaml: plain"),
@@ -951,10 +952,12 @@ func TestSourceError_Error_MultiError(t *testing.T) {
 		// as a wrapper with one %w verb does, so its first line names the
 		// source already. A multi-error of its own type leads with its
 		// first branch when its message starts with the message of that
-		// branch, as a list does. A count of the branches starts with no
-		// binding, so the name goes in front whichever branch holds the
-		// binding. The message of a list holds its branches, so nothing
-		// follows it, and a count holds none, so each branch follows on a
+		// branch, as a list does. The message of a list holds its
+		// branches, so nothing follows it.
+		//
+		// A count of the branches does not start with a binding, so the
+		// name comes first, whichever branch holds the binding. The count
+		// does not hold any branch either, so each branch follows on a
 		// line of its own.
 		"wrapper with one verb": {
 			err:  errors.Join(fmt.Errorf("ctx: %w", boundA), plain),
@@ -1238,8 +1241,8 @@ func TestSourceError_Error_List(t *testing.T) {
 			want: "f.yaml: no match",
 		},
 		"summary lists problems with no location": {
-			// It holds the same parts as the error with details above, and
-			// the constructor tells the two apart.
+			// This error holds the same parts as the error with details
+			// above, and the constructor tells the two apart.
 			err: niceyaml.NewSummary("2 problems",
 				errors.New("no directive"),
 				errors.New("no kind"),
@@ -1411,11 +1414,12 @@ func TestSourceError_Error_ListLimit(t *testing.T) {
 
 	input := yamltest.GenerateLines(2*niceyaml.ErrorListLimit, "k%d: 0")
 
-	// Located returns n errors, one per key of the input from the key at
-	// first on.
+	// The function located returns n errors, one per key of the input from
+	// the key at first on.
 	located := func(first, n int) []error { return keyErrors("k%d", first, n) }
 
-	// Lines returns the line of each of n errors from the key at first on.
+	// The function lines returns the line of each of n errors from the key
+	// at first on.
 	lines := func(name string, first, n int) []string {
 		out := make([]string, 0, n)
 		for i := first; i < first+n; i++ {
@@ -1499,11 +1503,11 @@ func TestSourceError_Format_ListLimit(t *testing.T) {
 
 	key := func(i int) string { return fmt.Sprintf("k%02d", i) }
 
-	// Located returns n errors, one per key of the input from the key at
-	// first on.
+	// The function located returns n errors, one per key of the input from
+	// the key at first on.
 	located := func(first, n int) []error { return keyErrors("k%02d", first, n) }
 
-	// Bind returns each of errs bound to the source.
+	// The function bind returns each of errs bound to the source.
 	bind := func(errs ...error) []error {
 		bound := make([]error, 0, len(errs))
 		for _, err := range errs {
@@ -1516,8 +1520,8 @@ func TestSourceError_Format_ListLimit(t *testing.T) {
 	// A binding that the first problem and the last share as a detail.
 	declared := yamltest.Bind(t, source, yamltest.ErrorAt("declared here", key(15)))
 
-	// Rows returns the row of the tree for each of those errors, behind
-	// prefix.
+	// The function rows returns the row of the tree for each of those
+	// errors, behind prefix.
 	rows := func(prefix string, first, n int) []string {
 		out := make([]string, 0, n)
 		for i := first; i < first+n; i++ {
@@ -1527,8 +1531,9 @@ func TestSourceError_Format_ListLimit(t *testing.T) {
 		return out
 	}
 
-	// Lines returns the rows of an excerpt for lines first up to end of
-	// the input, with the message of each line that marks holds below it.
+	// The function lines returns the rows of an excerpt for the lines of
+	// the input from first up to but not including end. The message of
+	// each line that marks holds sits below the row of that line.
 	lines := func(first, end int, marks map[int]string) []string {
 		var out []string
 
@@ -2248,7 +2253,7 @@ func TestError_MultiError(t *testing.T) {
 
 		// The errors below are structure, not text. Errors returns the
 		// errors a summary heads, and Details returns the details of a
-		// problem. The message stays one line, and %+v lists them as a
+		// problem. The message is one line, and %+v lists the errors as a
 		// tree under it.
 		for _, err := range []*niceyaml.Error{summary, detailed} {
 			assert.Equal(t, "main error", err.Error())
@@ -2259,8 +2264,8 @@ func TestError_MultiError(t *testing.T) {
 			), render(err))
 		}
 
-		// A summary matches each problem it heads, and a problem matches
-		// none of its details.
+		// A summary matches each problem it heads, and a problem does not
+		// match any of its details.
 		require.ErrorIs(t, summary, nested1)
 		require.ErrorIs(t, summary, nested2)
 		require.NotErrorIs(t, detailed, nested1)
@@ -2455,9 +2460,9 @@ func TestSourceError_UnresolvedNestedInTree(t *testing.T) {
 		niceyaml.NewError("bad y", niceyaml.AtPath(paths.Current().Child("y").IndexAll())),
 	))
 
-	// The message and the %+v verb list each nested error behind its path,
-	// and since no location resolves, the printer adds nothing beyond the
-	// connectors of the tree.
+	// The message and the %+v verb list each nested error behind its path.
+	// No location resolves, so the printer adds only the connectors of the
+	// tree.
 	assert.Equal(t, stringtest.JoinLF(
 		"2 schema violations",
 		"$.x[*]: bad x",
@@ -3029,8 +3034,8 @@ func TestError_WrapperDetails(t *testing.T) {
 func TestError_HunkDisplay(t *testing.T) {
 	t.Parallel()
 
-	// Numbered returns a source of n lines, "line1: a" first, each with
-	// the next number and letter.
+	// The function numbered returns a source of n lines, "line1: a" first,
+	// each with the next number and letter.
 	numbered := func(n int) string {
 		rows := make([]string, 0, n)
 		for i := range n {
@@ -3040,7 +3045,8 @@ func TestError_HunkDisplay(t *testing.T) {
 		return stringtest.JoinLF(rows...)
 	}
 
-	// AtKey locates an error at the key of a line of the source.
+	// The function atKey locates an error at the key of a line of the
+	// source.
 	atKey := func(key string) niceyaml.ErrorOption {
 		return niceyaml.AtPath(paths.Current().Child(key).Key())
 	}
@@ -3283,8 +3289,8 @@ func TestError_Width(t *testing.T) {
 	`)
 	tokens := lexer.Tokenize(source)
 
-	// Bare creates a printer with no gutter or container that wraps at
-	// width.
+	// The function bare creates a printer with no gutter or container that
+	// wraps at width.
 	bare := func(width int) *printer.Printer {
 		return printer.New(
 			printer.WithGutter(printer.NoGutter()),
@@ -3332,7 +3338,8 @@ func TestError_Width(t *testing.T) {
 
 			// Count the rows that hold content, which leaves out the
 			// header line and the empty line. Each check is a single word,
-			// which stays whole on one row wherever the rows break.
+			// which the printer keeps whole on one row wherever the rows
+			// break.
 			contentLines := 0
 			for line := range strings.SplitSeq(output, "\n") {
 				if strings.Contains(line, "key") || strings.Contains(line, "value") ||
@@ -3345,7 +3352,8 @@ func TestError_Width(t *testing.T) {
 				// With wrapping, the content spans several lines.
 				assert.Greater(t, contentLines, 1, "expected content to wrap into multiple lines")
 			} else {
-				// Without wrapping, the YAML content stays on one line.
+				// Without wrapping, the printer keeps the YAML content on
+				// one line.
 				assert.Equal(t, 1, contentLines, "expected content on single line")
 			}
 		})
@@ -3361,8 +3369,8 @@ func TestError_Width_AnnotationWrapping(t *testing.T) {
 	`)
 	keyPath := paths.Current().Child("key")
 
-	// Detailed returns an error at the key of pair with a detail at its
-	// value that carries msg.
+	// The function detailed returns an error at the key of pair with a
+	// detail at its value that carries msg.
 	detailed := func(msg string) error {
 		return niceyaml.NewError("validation failed", niceyaml.AtPath(keyPath.Key()), niceyaml.WithDetails(
 			yamltest.ErrorAt(msg, "key"),
@@ -3578,8 +3586,8 @@ func TestError_BoundDocument(t *testing.T) {
 		},
 		// A producer that wraps its own Error with context, the way a
 		// SelfValidator does, leaves the document to the binder above that
-		// wrapping. The producer's context stays as written, behind the
-		// resolved position and the path.
+		// wrapping. The binding keeps the context of the producer as
+		// written, behind the resolved position and the path.
 		"context above the location": {
 			err:       niceyaml.Invalid(fmt.Errorf("validate: %w", located)),
 			doc:       1,
@@ -3654,7 +3662,7 @@ func TestError_With(t *testing.T) {
 
 	assert.Equal(t, paths.Current().Child("key").Key(), yamltest.PathOf(t, located))
 
-	// The path stays out of the message, and FormatError names it.
+	// The message leaves out the path, and FormatError names it.
 	assert.Equal(t, "bad key", base.Error())
 	assert.Equal(t, "bad key", located.Error())
 	assert.Equal(t, "@.key~: bad key", niceyaml.FormatError(located, niceyaml.WithContextLines(0)))
@@ -3848,8 +3856,8 @@ func TestNewSummary(t *testing.T) {
 		_, ok := summary.Path()
 		assert.False(t, ok)
 
-		// The summary is no problem of its own, and it lists each of the
-		// problems below its line.
+		// The summary is not a problem of its own, and it lists each of
+		// the problems below its line.
 		bound := yamltest.Bind(t, source, err)
 		require.EqualError(t, bound, stringtest.JoinLF(
 			"f.yaml: 2 problems",
@@ -3991,8 +3999,9 @@ func TestError_WrappedContext(t *testing.T) {
 
 	wrapped := docs[1].Bind(fmt.Errorf("document 1: %w", inner))
 
-	// The outer context stays as the wrapper wrote it, and the position
-	// the path resolves to and the path go in front of the whole message.
+	// The binding keeps the outer context as the wrapper wrote it. It puts
+	// the position that the path resolves to and the path in front of the
+	// whole message.
 	assert.Equal(t, "3:7: $.name: document 1: bad name", wrapped.Error())
 	assert.Equal(t, "3:7: $.name: document 1: bad name", fmt.Sprintf("%v", wrapped))
 	require.ErrorIs(t, wrapped, inner)
@@ -4033,9 +4042,10 @@ func TestError_NestedErrorsRenderAsAnnotations(t *testing.T) {
 	wrapped := yamltest.Bind(t, source, fmt.Errorf("document 0: %w", inner))
 
 	// The message is the headline behind the context the wrapper added,
-	// then the nested errors behind their positions. The %+v verb draws
-	// them as branches, they are reachable through Unwrap, the printer
-	// draws the same tree, and they appear in the excerpt as annotations.
+	// then the nested errors behind their positions. The %+v verb and the
+	// printer draw them as the branches of one tree. The error matches
+	// each of them through Unwrap, and the excerpt shows them as
+	// annotations.
 	assert.Equal(t, stringtest.JoinLF(
 		"document 0: validation failed at 2 locations",
 		"1:4: $.a: bad a",
@@ -4275,8 +4285,8 @@ func TestSourceError_KeepsWrappedText(t *testing.T) {
 	badToken := niceyaml.NewError("bad token", niceyaml.AtPosition(position.NewFromToken(tk)))
 
 	// The first document binds each error. The position and the path come
-	// from the Error in the chain, not from its text, and go in front of
-	// the whole message.
+	// from the Error in the chain, not from its text. The binding puts
+	// them in front of the whole message.
 	tcs := map[string]struct {
 		err error
 		// The Error in the chain, which the binding still matches.
@@ -4307,9 +4317,9 @@ func TestSourceError_KeepsWrappedText(t *testing.T) {
 			unbound: "outer: rewritten",
 			bound:   "1:7: $.name: outer: rewritten",
 		},
-		// The Error does not carry a position in its text, and binding
-		// puts the token's in front of the whole message, as it does for a
-		// path.
+		// The Error does not carry a position in its text. The binding
+		// puts the position of the token in front of the whole message, as
+		// it does for a path.
 		"a token error gets its position in front of the wrapper's text": {
 			err:     fmt.Errorf("document 1: %w", badToken),
 			is:      badToken,
@@ -4423,8 +4433,8 @@ func TestSourceError_KeepsWrappedText(t *testing.T) {
 				t.Parallel()
 
 				// The outer Error takes the location of the Error it
-				// wraps, and the detail becomes a child with its own
-				// position, which the %+v verb lists after the message.
+				// wraps. The detail becomes a child with its own position,
+				// and the %+v verb lists it after the message.
 				assert.Equal(t, tc.unbound, tc.err.Error())
 				assert.Equal(t, tc.bound, docs[0].Bind(tc.err).Error())
 				assert.Equal(t, stringtest.JoinLF(tc.bound, "`-- 1:7: $.name: bad name"), report(docs[0].Bind(tc.err)))
@@ -4489,7 +4499,7 @@ func TestSourceError_Range(t *testing.T) {
 		  second
 	`))
 
-	// Empty returns the empty range at a position.
+	// The function empty returns the empty range at a position.
 	empty := func(line, col int) position.Range {
 		return yamltest.LineRange(line, col, col)
 	}
@@ -4971,8 +4981,8 @@ func TestSourceError_Excerpt_Errors(t *testing.T) {
 			requireUnresolved(t, bound, tc.is)
 
 			// With no excerpt to show, the detail names why the location
-			// did not resolve, unless the error carries none, and the
-			// message does not carry a position. The source does not hold
+			// did not resolve, unless the error carries none. The message
+			// does not carry a position, because the source does not hold
 			// one for it. The nested errors are part of the message
 			// whether they resolve or not.
 			assert.Equal(t, tc.wantRender, render(bound))
@@ -5903,7 +5913,8 @@ type portsConfig struct {
 func TestAnnotate(t *testing.T) {
 	t.Parallel()
 
-	// Decode input into a [portsConfig] and return its source with the
+	// The function decode returns a function that decodes input into a
+	// [portsConfig]. That function returns the source of input with the
 	// error of the decode.
 	decode := func(input string) func(*testing.T) (*niceyaml.Source, error) {
 		return func(t *testing.T) (*niceyaml.Source, error) {
@@ -6126,8 +6137,8 @@ func TestAnnotate(t *testing.T) {
 		badB := yamltest.Bind(t, source, yamltest.ErrorAt("bad b", "b"))
 
 		// The mark carries the message of the tree row of each binding, so
-		// the text of the wrapper stays and the location does not repeat.
-		// The view thus agrees with the excerpt of FormatError.
+		// it keeps the text of the wrapper and does not repeat the
+		// location. The view thus agrees with the excerpt of FormatError.
 		err := errors.Join(fmt.Errorf("decode a: %w", badA), badB)
 
 		view := source.View()
@@ -6423,7 +6434,7 @@ func TestSourceError_TreeBranches(t *testing.T) {
 				want: stringtest.JoinLF("f.yaml:1:4: $.a: bad a", "f.yaml:2:4: $.b: bad b"),
 			},
 			// An Error with details above a binding writes the text of the
-			// binding as it is, and the details stay out of the line. An
+			// binding as it is, so its line leaves out the details. An
 			// Error that carries a position alone binds anew, so its line
 			// carries its own position in front of the one the binding
 			// wrote.
@@ -6837,9 +6848,9 @@ func TestWithExcerptWidth(t *testing.T) {
 	value := strings.Repeat("0123456789", 20)
 	input := "port: " + value + "\n"
 
-	// Rows returns the excerpt of an error at the port that shows the
-	// first shown columns of the value, with an ellipsis after them when
-	// cut is set.
+	// The function rows returns the excerpt of an error at the port that
+	// shows the first shown columns of the value, with an ellipsis after
+	// them when cut is set.
 	rows := func(shown int, cut bool) string {
 		row := "   1 | port: " + value[:shown]
 		if cut {
@@ -6923,8 +6934,8 @@ func TestWithExcerptMarks(t *testing.T) {
 		input   = "tags: [a, b, c, d, e, f, g, h, i, j, k, l]\nmore: [x, y, z]\n"
 	)
 
-	// TagErrors returns an error at the item of the first line at each of
-	// indices, in the order given.
+	// The function tagErrors returns an error at the item of the first
+	// line at each of indices, in the order given.
 	tagErrors := func(indices ...int) []error {
 		errs := make([]error, 0, len(indices))
 		for _, i := range indices {
@@ -6939,9 +6950,9 @@ func TestWithExcerptMarks(t *testing.T) {
 
 	all := []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}
 
-	// Rows returns the excerpt of the first line with a caret row for each
-	// of the first shown items. When rest is positive, it adds a last row
-	// that counts rest items.
+	// The function rows returns the excerpt of the first line with a caret
+	// row for each of the first shown items. When rest is positive, it
+	// adds a last row that counts rest items.
 	rows := func(shown, rest int) []string {
 		out := []string{"   1 | tags: [a, b, c, d, e, f, g, h, i, j, k, l]"}
 		for i := range shown {
@@ -7156,7 +7167,7 @@ func TestWithProblemLimit(t *testing.T) {
 
 	keys := []string{"a", "b", "c", "d", "e"}
 
-	// Rows returns the rows of the tree for the first n keys.
+	// The function rows returns the rows of the tree for the first n keys.
 	rows := func(n int) []string {
 		out := make([]string, 0, n)
 		for i, key := range keys[:n] {
@@ -7166,8 +7177,8 @@ func TestWithProblemLimit(t *testing.T) {
 		return out
 	}
 
-	// Lines returns the excerpt that marks the first n keys, with context
-	// lines around them.
+	// The function lines returns the excerpt that marks the first n keys,
+	// with context lines around them.
 	lines := func(n int) []string {
 		var out []string
 
@@ -7480,8 +7491,8 @@ func TestFormatError_ExcerptWidth(t *testing.T) {
 	t.Run("the %+v verb prints at the default width", func(t *testing.T) {
 		t.Parallel()
 
-		// The line is 69 columns, which is under the default width, so the
-		// verb shows it whole.
+		// The line is 69 columns long, which is less than the default
+		// width, so the verb shows it whole.
 		assert.Equal(t, stringtest.JoinLF(
 			"flow.yaml:1:68: $.port: port must be at least 1",
 			"",
@@ -7704,7 +7715,7 @@ func TestFormatError_ExcerptsOff_Documents(t *testing.T) {
 
 	requiresName := schema.MustCompile([]byte(`{"required": ["name"]}`))
 
-	// A document whose flow sequence stays open, below the line of the
+	// A document whose flow sequence does not close, below the line of the
 	// secret.
 	openList := stringtest.LinesLF(
 		"password: hunter2",
@@ -7953,9 +7964,9 @@ func TestError_Accessors(t *testing.T) {
 	_, lists := any(other).(interface{ Errors() []error })
 	assert.False(t, lists)
 
-	// Github.com/pkg/errors and github.com/cockroachdb/errors read a
-	// method named Cause as the one error below an error. They would
-	// follow it past the errors a summary heads.
+	// The packages github.com/pkg/errors and github.com/cockroachdb/errors
+	// read a method named Cause as the one error below an error. They
+	// would follow it past the errors a summary heads.
 	_, causes := any(other).(interface{ Cause() error })
 	assert.False(t, causes)
 }
@@ -8109,10 +8120,10 @@ func TestSourceError_As(t *testing.T) {
 	t.Run("no Cause method", func(t *testing.T) {
 		t.Parallel()
 
-		// Github.com/cockroachdb/errors unwraps through a method named
-		// Cause before it tries Unwrap. Its Is and As would step from a
-		// binding to the error it reports, past the Error that holds the
-		// errors a summary heads.
+		// The package github.com/cockroachdb/errors unwraps through a
+		// method named Cause before it tries Unwrap. Its Is and As would
+		// step from a binding to the error it reports, past the Error that
+		// holds the errors a summary heads.
 		bound := requireBound(t, source, yamltest.ErrorAt("bad", "x"))
 
 		_, causes := any(bound).(interface{ Cause() error })
@@ -8610,13 +8621,15 @@ type joinedConfig struct {
 }
 
 var (
-	// ErrInvalidHours is the sentinel [classifiedJoinError] matches.
+	// The error errInvalidHours is the sentinel that [classifiedJoinError]
+	// matches.
 	errInvalidHours = errors.New("invalid hours")
 
-	// ErrRegistry is the error the code of a caller panics with.
+	// The error errRegistry is the one that the code of a caller panics
+	// with.
 	errRegistry = errors.New("registry not initialized")
 
-	// ErrLicense is the I/O error that [uncheckedText] and
+	// The error errLicense is the I/O error that [uncheckedText] and
 	// [uncheckedUnmarshaler] wrap in [niceyaml.Unchecked], as a check that
 	// cannot read the file a value names does.
 	errLicense = fmt.Errorf("stat license: %w", fs.ErrPermission)
@@ -8685,8 +8698,8 @@ func TestRebase(t *testing.T) {
 		assert.Equal(t, hours, yamltest.PathOf(t, yamltest.RequireError(t, err)))
 
 		// The join does not head an error, so it is one problem rather
-		// than a heading. A problem without a location takes the base, as
-		// a member of a summary as well.
+		// than a heading. A problem without a location takes the base,
+		// also as a member of a summary.
 		report := niceyaml.NewSummary("invalid hours", joined, errors.New("bad open"))
 		bound := dd.Bind(niceyaml.Rebase(report, hours))
 
@@ -8712,9 +8725,9 @@ func TestRebase(t *testing.T) {
 	inner := yamltest.ErrorAt("closes before it opens", "close")
 	spec := paths.Current().Child("spec")
 
-	// The message of a rebased error stays as its chain wrote it. The path
-	// joins every base, and FormatError and a binding each name it once,
-	// in front of the whole message.
+	// Rebase keeps the message of an error as the chain of that error
+	// wrote it. The path joins every base, and FormatError and a binding
+	// each name it once, in front of the whole message.
 	composed := map[string]struct {
 		err error
 		// The document that binds the error.
@@ -8740,8 +8753,8 @@ func TestRebase(t *testing.T) {
 			wantBound: "4:12: $.spec.hours.close",
 		},
 		// Each level wraps the result of the level beneath it and rebases
-		// it. So the text holds every wrapper and binding names the joined
-		// path once, in front of all of them.
+		// it. So the text holds every wrapper, and binding names the
+		// joined path once, in front of all of them.
 		"wrappers between rebases add no paths": {
 			err: niceyaml.Rebase(
 				fmt.Errorf("check spec: %w", niceyaml.Rebase(fmt.Errorf("check hours: %w", inner), hours)),
@@ -8871,7 +8884,7 @@ func TestRebase(t *testing.T) {
 		require.ErrorIs(t, err, open)
 		require.ErrorIs(t, err, other)
 
-		// The bound join is no node of the tree, so each branch is a
+		// The bound join is not a node of the tree, so each branch is a
 		// binding of its own, by position.
 		assert.Equal(t, []string{
 			"2:1: $.hours: bad hours",
@@ -9450,8 +9463,8 @@ func TestBindValue(t *testing.T) {
 		t.Parallel()
 
 		// Rebase reads the result as the error it was made from, which
-		// nothing bound, so the value of one check goes under a field of a
-		// larger value.
+		// nothing bound, so a caller can place the value of one check
+		// under a field of a larger value.
 		inner := niceyaml.BindValue(valueErrors(2))
 		outer := niceyaml.BindValue(niceyaml.Rebase(inner, paths.Current().Child("request")))
 
@@ -9643,8 +9656,9 @@ func TestBindValue_Place(t *testing.T) {
 		two := niceyaml.BindValue(valueErrors(2))
 
 		// The text of each wrapper holds the text of the result nowhere,
-		// or twice, so no path could leave it. The document places every
-		// problem all the same, and the wrapper keeps the text it wrote.
+		// or twice, so the document cannot take the path of the result out
+		// of it. The document still places every problem, and the wrapper
+		// keeps the text it wrote.
 		tcs := map[string]struct {
 			err  error
 			want string
@@ -9918,7 +9932,8 @@ func TestBindValue_Place(t *testing.T) {
 
 			yamltest.AssertBoundTo(t, doc.Source(), placed)
 
-			// The problem itself stays where the result put it.
+			// The bind does not move the problem itself, so no document
+			// holds it.
 			_, ok := problem.Bound.Document()
 			assert.False(t, ok)
 		}
@@ -10315,9 +10330,9 @@ func TestFormatError(t *testing.T) {
 func TestFormatError_JoinOfNothing(t *testing.T) {
 	t.Parallel()
 
-	// A bound join whose branches all carry nothing renders as an empty
-	// tree and no excerpt, so the message stands in rather than nothing.
-	// It renders as the tree of one node that holds the message, with
+	// A bound join whose branches do not carry a message renders as an
+	// empty tree without an excerpt, so FormatError prints the message of
+	// the join instead. That message renders as the tree of one node, with
 	// control characters as their pictures, as a plain error with the same
 	// message renders.
 	var nilErr *niceyaml.Error
@@ -10819,7 +10834,8 @@ func TestSourceError_Nearest(t *testing.T) {
 	second := paths.Doc().Child("servers").Index(1)
 	name := second.Child("name")
 
-	// NearCase is an error and what its binding to a document reports.
+	// The type nearCase holds an error and what its binding to a document
+	// reports.
 	type nearCase struct {
 		err error
 		// The message, the path of the mapping or the alias the error is
@@ -10831,8 +10847,8 @@ func TestSourceError_Nearest(t *testing.T) {
 		reason error
 	}
 
-	// Check binds the error of each case to node and compares what the
-	// binding reports.
+	// The function check binds the error of each case to node and compares
+	// what the binding reports.
 	check := func(t *testing.T, node *niceyaml.Node, tcs map[string]nearCase) {
 		t.Helper()
 
@@ -11307,11 +11323,11 @@ func TestError_Format_ListLimit(t *testing.T) {
 
 	limit := niceyaml.ErrorListLimit
 
-	// Located returns n errors, each at a key of its own.
+	// The function located returns n errors, each at a key of its own.
 	located := func(n int) []error { return keyErrors("k%02d", 0, n) }
 
-	// Rows returns the row of the tree for each of the first n of those
-	// errors.
+	// The function rows returns the row of the tree for each of the first
+	// n of those errors.
 	rows := func(n int) []string {
 		out := make([]string, 0, n)
 		for i := range n {
@@ -12531,7 +12547,7 @@ func TestLocate(t *testing.T) {
 				want: "cfg.yaml:4:10: $.license: opens late",
 			},
 			"With on a Rebase of a summary moves the summary and its problems": {
-				// Errors.As finds the Error from Rebase first.
+				// [errors.As] finds the Error from Rebase first.
 				err: yamltest.RequireError(t, niceyaml.Rebase(niceyaml.NewSummary("2 violations",
 					errors.New("opens late"),
 					errors.New("no owner"),
@@ -13562,8 +13578,8 @@ func TestLocate(t *testing.T) {
 		t.Run("detached from a scoped node binds at a node of its path", func(t *testing.T) {
 			t.Parallel()
 
-			// The Node of the detached binding is gone, so the result
-			// binds to the Node of cfg.yaml at the path of that Node.
+			// Detach drops the Node of the binding, so the result binds to
+			// the Node of cfg.yaml at the path of that Node.
 			badClose := func() error { return hours.Bind(niceyaml.NewError("bad close", niceyaml.AtPath(closePath))) }
 
 			for name, inner := range map[string]error{
@@ -13659,7 +13675,7 @@ type checkedConfig struct {
 }
 
 // fetchingUnmarshaler decodes itself from a file that does not exist, so
-// its decode fails with an I/O error that is no fault of the document.
+// its decode fails with an I/O error that is not a fault of the document.
 type fetchingUnmarshaler struct{}
 
 func (*fetchingUnmarshaler) UnmarshalYAML([]byte) error {
@@ -13734,7 +13750,8 @@ func TestIsInvalid(t *testing.T) {
 	ioErr := &fs.PathError{Op: "open", Path: "names.db", Err: fs.ErrNotExist}
 	portSchema := schema.MustCompile([]byte(`{"properties": {"port": {"maximum": 10}}}`))
 
-	// Fails returns a validator that reports err for any node.
+	// The function named fails returns a validator that reports err for
+	// any node.
 	fails := func(err error) niceyaml.Validator {
 		return niceyaml.ValidatorFunc(func(context.Context, *niceyaml.Node) error { return err })
 	}
@@ -13822,8 +13839,8 @@ func TestIsInvalid(t *testing.T) {
 		return errOf(niceyaml.NewSourceFromString(text).Decode[invalidConfig](t.Context(), opts...))
 	}
 
-	// The errors of boundRead and boundPlain are no fault of the document,
-	// and each is bound at a value already.
+	// The errors of boundRead and boundPlain are not a fault of the
+	// document, and each is bound at a value already.
 	boundRead := doc.Bind(niceyaml.Rebase(ioErr, namePath))
 	boundPlain := hours.Bind(errors.New("closes before it opens"))
 
@@ -13890,8 +13907,8 @@ func TestIsInvalid(t *testing.T) {
 			want: true,
 		},
 		"SelfValidator bound I/O error": {
-			// A binding is an error a SelfValidator returns as any other
-			// is.
+			// A SelfValidator can return a binding as it returns any other
+			// error.
 			err:  selfValidated(boundRead),
 			is:   fs.ErrNotExist,
 			want: true,
@@ -14467,7 +14484,7 @@ func TestIsInvalid(t *testing.T) {
 		},
 		"join of a syntax error and a source that does not read": {
 			// The error matches ErrSyntax through one problem, and the
-			// other is no fault of the document.
+			// other is not a fault of the document.
 			err: errors.Join(
 				decoded("name: [cafe\n"),
 				errOf(niceyaml.NewSourceFromFS(fstest.MapFS{}, "cafe.yaml")),
@@ -14668,7 +14685,7 @@ func TestIsInvalid(t *testing.T) {
 			want: true,
 		},
 		"join of violations and an I/O error": {
-			// The join holds two problems, and one is no fault of the
+			// The join holds two problems, and one is not a fault of the
 			// document.
 			err: errors.Join(validated(portSchema), ioErr),
 			is:  fs.ErrNotExist,
@@ -15026,7 +15043,8 @@ func TestIsInvalid(t *testing.T) {
 		t.Parallel()
 
 		// The hint explains a problem and wraps the error of a context
-		// that ended, which is about a call and no fault of the document.
+		// that ended, which is about a call and not a fault of the
+		// document.
 		hint := fmt.Errorf("look up a suggestion: %w", context.DeadlineExceeded)
 		hinted := niceyaml.WithDetails(hint)
 		syntaxErr := decoded("name: [cafe\n")
@@ -15397,7 +15415,7 @@ func TestPanicError_Recovered(t *testing.T) {
 	t.Run("panic after another problem", func(t *testing.T) {
 		t.Parallel()
 
-		// The decoder rejects the port and goes on to the value that
+		// The decoder rejects the port and continues to the value that
 		// panics. The panic ends the decode, so the decode returns the
 		// panic alone.
 		_, err := yamltest.FirstDocument(t, "port: abc\nv: x\n").Decode[struct {
@@ -15462,8 +15480,8 @@ func TestPanicError_Recovered_Value(t *testing.T) {
 			got, _ := requirePanic(t, err)
 			assert.Equal(t, tc.value, got)
 
-			// The value is in reach of errors.Is, and it decides neither
-			// the stage nor the fault.
+			// The error matches the value for errors.Is, but the value
+			// decides neither the stage nor the fault.
 			require.ErrorIs(t, err, tc.value)
 			require.NotErrorIs(t, err, niceyaml.ErrDecode)
 			require.NotErrorIs(t, err, niceyaml.ErrWrongKind)
@@ -15492,8 +15510,8 @@ func TestPanicError_Validators(t *testing.T) {
 	items := paths.Doc().Child("items").IndexAll()
 
 	// Each hook that panics fails its own check with an error that holds
-	// the panic. The error travels from there as an error that the hook
-	// returns travels, so it binds where an error of the hook binds.
+	// the panic. The call treats that error as it treats an error that the
+	// hook returns, so it binds where an error of the hook binds.
 	tcs := map[string]struct {
 		run func(ctx context.Context, doc *niceyaml.Node) error
 		// The value of the panic that the error holds, or nil when the

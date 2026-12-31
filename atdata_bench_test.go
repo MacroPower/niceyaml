@@ -12,8 +12,8 @@ import (
 
 // BenchmarkAtData_Decode decodes a map whose parent check reports one
 // [niceyaml.AtData] error for each entry. The decode thus translates one
-// location for each entry of the map. The time per entry should stay flat
-// as the map grows.
+// location for each entry of the map. The time per entry should remain
+// flat as the map grows.
 func BenchmarkAtData_Decode(b *testing.B) {
 	for _, n := range []int{100, 1000, 4000} {
 		b.Run(fmt.Sprintf("entries=%d", n), func(b *testing.B) {

@@ -506,8 +506,8 @@ func TestNode_DecodeInto_Defaults(t *testing.T) {
 		Spare:    &defaultsPrinter{Host: "x", Port: 9100},
 	}, got)
 
-	// A pointer the caller sets starts its target there, and the target of
-	// the caller stays as it was.
+	// The decode starts the target of a pointer that the caller sets from
+	// the value there, and it does not change that value.
 	spare := &defaultsPrinter{Port: 7}
 	held := defaultsCafe{Spare: spare}
 
@@ -2865,8 +2865,8 @@ func TestNode_Decode_DefaultsInline(t *testing.T) {
 	got, err := doc.Decode[[]item](t.Context(), opts)
 	require.NoError(t, err)
 
-	// The field the outer struct also names keeps its default, where the
-	// decoder sets it to zero.
+	// The inline field that the outer struct also names keeps its default,
+	// although the go-yaml decoder alone sets it to zero.
 	assert.Equal(t, []item{
 		{Common: Common{Name: "inner", Tier: 2}, Name: "a"},
 		{Common: Common{Name: "inner", Tier: 3}},

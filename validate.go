@@ -31,11 +31,12 @@ import (
 // Each function of WithNodeCheck gets the Node of its value below this
 // Node, as WithNodeCheck describes. It binds what they report as
 // [Node.Bind] binds an error, with each `@` path under the path of its
-// value in the node. It returns nil when every check passes. It runs the
-// walk whatever [WithSelfValidation] says, and it does not run a
-// [Validator]. A program that fills v after the decode, such as from its
-// environment, calls SelfValidate after v is complete, as the Validation
-// section of the package documentation describes:
+// value in the node. It returns nil when every check passes.
+//
+// SelfValidate runs the walk whatever [WithSelfValidation] says, and it
+// does not run a [Validator]. A program that fills v after the decode,
+// such as from its environment, calls SelfValidate after v is complete, as
+// the Validation section of the package documentation describes:
 //
 //	if err := doc.DecodeInto(ctx, &cfg, settings, niceyaml.WithSelfValidation(false)); err != nil {
 //		return err
@@ -114,16 +115,18 @@ func (n *Node) selfValidate(ctx context.Context, v any, cfg decodeConfig) error 
 // as names of decoded data, as [AtData] sets them. A document that places
 // the error reads them as it reads the names of AtData. An entry whose key
 // the document spells another way, such as 0x10 for 16, thus binds at that
-// entry. The names that a check writes with AtData follow the names of its
-// value, at any depth. A check can put them under an `@` base of [Rebase]
-// that holds `.name` and `[n]` selectors alone. The document then reads
-// that base as a path between the two lists of names, as a decode reads
-// it. Below a value that decodes itself, the names read as Decode[any] of
-// the document gives them, as AtData describes. Every error below a slice,
-// an array, or a map that decodes itself binds at that value. So the names
-// end there, and the steps below it stay a path. The names that a check of
-// such a value or of a value below it writes with AtData stay a path too.
-// Several keys of one map that share a text, such as 1 and "1", bind
+// entry.
+//
+// The names that a check writes with AtData follow the names of its value,
+// at any depth. A check can put them under an `@` base of [Rebase] that
+// holds `.name` and `[n]` selectors alone. The document then reads that
+// base as a path between the two lists of names, as a decode reads it.
+// Below a value that decodes itself, the names read as Decode[any] of the
+// document gives them, as AtData describes. Every error below a slice, an
+// array, or a map that decodes itself binds at that value. So the names
+// end there, and the steps below it remain a path. The names that a check
+// of such a value or of a value below it writes with AtData remain a path
+// too. Several keys of one map that share a text, such as 1 and "1", bind
 // without a position, as [ErrAmbiguousPath] describes.
 //
 // SelfValidateValue runs each function of [WithValueCheck] in opts on the
@@ -384,8 +387,8 @@ type step struct {
 	sought bool
 }
 
-// child returns the place of the field or map entry name of the value at
-// p.
+// child returns the place of the field or the map entry called name in the
+// value at p.
 func (p place) child(name string) place {
 	return p.then(paths.Current().Child(name), false)
 }
@@ -428,8 +431,8 @@ func (p place) pathFrom(above place) paths.Path {
 	return paths.Current().Join(selectors...)
 }
 
-// child returns the place of the field or map entry name of the value at
-// the place at. The walk reaches every such value through it.
+// child returns the place of the field or the map entry called name in the
+// value at the place at. The walk reaches every such value through it.
 //
 // The value of an inline alias struct comes from the anchor that the struct
 // read, also where the mapping at the place sets the key name itself. So
@@ -441,11 +444,12 @@ func (w *selfWalker) child(at place, name string) place {
 	return below
 }
 
-// holder returns the place whose child name is the value that the value at
-// the place at read under name. That is at itself, unless the value there
-// is an inline alias struct and the mapping of its parent holds another
-// entry under name than the anchor does. A path through that mapping then
-// selects the wrong entry, so the holder is one of these places:
+// holder returns the place whose child called name is the value that the
+// value at the place at read under name. The result is at itself, unless
+// the value there is an inline alias struct and the mapping of its parent
+// holds another entry under name than the anchor does. A path through that
+// mapping then selects the wrong entry, so the holder is one of these
+// places:
 //
 //   - The mapping that writes the entry of the anchor, by its `$` path, as
 //     [selfWalker.writtenHolder] finds it. A rejection of the decoder names
@@ -645,9 +649,9 @@ func (w *selfWalker) enter(kind reflect.Kind, at place) {
 // fallback returns where an error of the value the walk is at binds when
 // the path of the error does not bind at any node of the document. A
 // wildcard path is such a path. The nearest node that the document holds
-// along that path wins over it. The result lists the paths of the values
-// that the walk is inside of and that decode themselves, the nearest
-// first.
+// along the path of the error wins over the fallback. The result lists the
+// paths of the values that the walk is inside of and that decode
+// themselves, the nearest first.
 func (w *selfWalker) fallback() fallback {
 	if len(w.within) == 0 {
 		return fallback{}
@@ -842,7 +846,7 @@ func (c *checkedTypes) validates(t reflect.Type) bool {
 // overreport.
 func (c *checkedTypes) mayHold(t reflect.Type) bool {
 	return c.holds.Get(t, func(t reflect.Type) bool {
-		// The walk reads nothing below a node of the syntax tree.
+		// The walk does not read anything below a node of the syntax tree.
 		return yamlfield.Reaches(t, func(t reflect.Type) (bool, bool) {
 			return t.Kind() == reflect.Interface || c.validates(t), unmarshaler.IsSyntaxNode(t)
 		})
@@ -902,8 +906,8 @@ func (w *selfWalker) children(v reflect.Value, at place, shadowed map[string]boo
 		// come back in one order however the map iterates.
 		names := maps.Clone(w.keyNames(w.readNode(at), v.Type().Key()))
 
-		// Keys that share a segment share a path, which can locate one of
-		// their entries at most, so the errors under it bind with no
+		// Keys that share a segment share a path. That path can locate one
+		// of their entries at most, so the errors under it bind without a
 		// position.
 		for _, group := range datapath.MapGroups(v, names) {
 			w.walkEntries(w.child(at, group.Seg), group.Entries, group.Ambiguous)
@@ -926,7 +930,7 @@ func (w *selfWalker) readNode(at place) ast.Node {
 
 // readOf returns the node that the value at the end of s read. That is the
 // node of [selfWalker.nodeOf], or the node of the reference document for a
-// value that lies in one. No path of the document selects such a node, so
+// value that lies in one. No path of the document selects such a node. So
 // it serves only to read the keys of a mapping there, and to find the
 // anchor that an inline alias struct there read. A nil s stands for the
 // start of the walk. The result is nil when neither document holds the
@@ -1011,16 +1015,15 @@ func (w *selfWalker) readsAnchor(at place) place {
 
 // anchorShadows returns the names of the parent that shadow a field of an
 // inline alias struct. The set own holds the names of the fields of the
-// parent that are not inline, and anchor is the mapping that the struct
-// read, or nil when it did not read one. Each name of own shadows a field
-// of the struct, unless anchor holds the key of that name.
+// parent that are not inline. The argument anchor is the mapping that the
+// struct read, or nil when it did not read one. Each name of own shadows a
+// field of the struct, unless anchor holds the key of that name.
 func (w *selfWalker) anchorShadows(own map[string]bool, anchor *ast.MappingNode) map[string]bool {
 	if anchor == nil {
 		return own
 	}
 
-	// Every walk shares own, so the names that remain need a map of their
-	// own.
+	// Every walk shares own, so the deletes apply to a copy.
 	shadowed := maps.Clone(own)
 	for name := range w.anchorKeysOf(anchor) {
 		delete(shadowed, name)
@@ -1150,11 +1153,13 @@ func (w *selfWalker) mappingOf(node ast.Node) *ast.MappingNode {
 	return mappings[0]
 }
 
-// walkEntries walks entries, which share the place at. It sorts the errors
-// of each entry as a group by their text, because the keys share a text
-// and formatting a value might not end. A value that several entries share
-// walks once, under the first entry that the map yields. When ambiguous is
-// true, it binds the errors first so the text names paths.
+// walkEntries walks entries, which share the place at. It keeps the errors
+// of each entry together as a group and sorts the groups by the text of
+// their errors. The keys cannot order the entries, because they share a
+// text. The values cannot order them either, because formatting a value
+// might not end. A value that several entries share walks once, under the
+// first entry that the map yields. When ambiguous is true, walkEntries
+// binds the errors before it sorts the groups, so their text names paths.
 func (w *selfWalker) walkEntries(at place, entries []datapath.MapEntry, ambiguous bool) {
 	start := len(w.errs)
 	groups := make([][]error, 0, len(entries))
@@ -1307,7 +1312,7 @@ func (w *selfWalker) holdsBelow(v reflect.Value) bool {
 
 	// A false result holds for every value the scan reached, because each
 	// lies below v. When v validates itself, a value that leads back to v
-	// holds v below it, so the scan records nothing.
+	// holds v below it, so the scan does not record a result.
 	if !held && !w.checked.validates(v.Type()) {
 		for key := range w.scanning {
 			w.scanned[key] = false
@@ -1357,7 +1362,7 @@ func (w *selfWalker) scanValue(v reflect.Value) (bool, bool) {
 
 		// The record of a map or slice covers only the values below it, as
 		// holdsBelow reads it. So a map or slice that validates itself
-		// reports a validator here and records nothing.
+		// reports a validator here and does not record a result.
 		if v.Kind() != reflect.Pointer && w.checked.validates(v.Type()) {
 			return true, true
 		}
@@ -1402,8 +1407,9 @@ func (w *selfWalker) scanSelf(v reflect.Value) (bool, bool) {
 
 // scanChildren scans the values below v, as [selfWalker.scanValue] does.
 // It reads the shadowed fields of an inline struct too, so it can report a
-// validator that the walk never reaches. Such a report costs the walk only
-// a look.
+// validator that the walk never reaches. Such a report can make the walk
+// visit values that it does not validate, but it does not change the
+// errors of the walk.
 func (w *selfWalker) scanChildren(v reflect.Value) (bool, bool) {
 	complete := true
 
@@ -1524,6 +1530,7 @@ func selfCheckOf(t reflect.Type) selfCheck {
 // WithValueCheck and [WithNodeCheck] for the type of v, in order. Every
 // check runs and reports its own failure, whatever the checks before it
 // return. A panic in a check is its failure, as [guard] returns it.
+//
 // Rebasing the error of the method or of a function under at presumes
 // every problem invalid, unless an Error from [Unchecked] sits on its
 // cause chain. Each such problem matches [errInvalid] whether it has a
@@ -1604,7 +1611,7 @@ func (w *selfWalker) nodeAt(at place) *Node {
 		// does not have to name where it sits in the document.
 		return nil
 	case at.last == nil:
-		// A document with no content does not hold the value at the start
+		// A document without content does not hold the value at the start
 		// of the walk.
 		if w.nodeOf(nil) == nil {
 			return nil
@@ -1631,23 +1638,26 @@ func (w *selfWalker) nodeAt(at place) *Node {
 // [selfWalker.dataPath] reads them. So do the names under an `@` base. The
 // names below a value that decodes itself read from the document, unless v
 // is or lies below a slice, an array, or a map that decodes itself. The
-// names there keep the path that the error shows for them. In the walk of
-// a value outside any document, the place of v becomes names of decoded
-// data in turn. So a later binding reads the whole location as AtData
-// reads names. An `@` base of `.name` and `[n]` selectors between the
-// place and the names of an error stays a path between them, as
-// [dataLocus.over] keeps it.
+// names there keep the path that the error shows for them.
+//
+// In the walk of a value outside any document, the place of v becomes
+// names of decoded data in turn. So a later binding reads the whole
+// location as AtData reads names. An `@` base of `.name` and `[n]`
+// selectors between the place and the names of an error remains a path
+// between them, as [dataLocus.over] keeps it.
 //
 // A failure that matches the error of a context when the context of the
 // walk is live comes from a context of the check, such as a deadline of
 // its own. The walk keeps it at the place of the value and validates the
 // values that remain. That failure rebases without a declaration, so a
-// timeout is not a fault of the document, as [Invalid] reads it. The test
-// reads the whole failure, as Invalid does. Each branch of a join with one
-// such branch thus rebases without a declaration, and only a branch that
-// declares its own fault stays one. A failure that holds a [PanicError]
-// rebases without a declaration the same way. A panic is a bug in code,
-// not a fault of the document.
+// timeout is not a fault of the document, as [Invalid] reads it.
+//
+// The test for the error of a context reads the whole failure, as Invalid
+// does. Each branch of a join with one such branch thus rebases without a
+// declaration. The document is then at fault only for a branch that
+// declares its own fault. A failure that holds a [PanicError] rebases
+// without a declaration the same way. A panic is a bug in code, not a
+// fault of the document.
 func (w *selfWalker) report(failure, warnings error, v reflect.Value, at place, d declaration) {
 	if failure == nil && warnings == nil {
 		return
@@ -1657,9 +1667,9 @@ func (w *selfWalker) report(failure, warnings error, v reflect.Value, at place, 
 
 	if w.node == nil {
 		// Every error below a slice, an array, or a map that decodes
-		// itself binds at that value. The keys and indices below it need
+		// itself binds at that value. The keys and indices below it might
 		// not name its entries in the document. So the names end at such a
-		// value, and the steps below it stay a path.
+		// value, and the steps below it remain a path.
 		depth := at.depth()
 		if w.sealed {
 			depth = w.within[len(w.within)-1].depth()
@@ -2010,6 +2020,9 @@ type SelfValidatorContext interface {
 //		errs = append(errs, portSchema.Check(ctx, item))
 //	}
 //
+// The exception is a [go.jacobcolvin.com/niceyaml/schema.Registry], which
+// binds the error of a failed schema lookup at the root of the document.
+//
 // A type that the program writes can return its errors from Check as it
 // wrote them, because the Node that runs the type binds them. A validator
 // of the root that returns such a result for `$.items[1]` as its own
@@ -2163,8 +2176,8 @@ func MultiValidator(validators ...Validator) Validator {
 				return err //nolint:wrapcheck // The context names the reason, and [ValidatorFunc.Check] binds it.
 			}
 
-			// A typed nil pointer is no failure, as [Node.Bind] reads it,
-			// and neither is a result of warnings alone.
+			// A typed nil pointer is not a failure, as [Node.Bind] reads
+			// it, and neither is a result of warnings alone.
 			err = n.checkWith(ctx, dv.Check, false)
 			if err == nil {
 				continue
@@ -2212,7 +2225,8 @@ func ChainValidator(validators ...Validator) Validator {
 
 	return ValidatorFunc(func(ctx context.Context, n *Node) error {
 		// The Node that runs the chain presumes the fault, so a direct
-		// call to Check presumes nothing for the errors or the warnings.
+		// call to Check does not presume a fault for the errors or the
+		// warnings.
 		return n.firstFailure(ctx, validators, false)
 	})
 }
@@ -2276,7 +2290,7 @@ func SkipEmpty(v Validator) Validator {
 // the reference documents. An error at a path below the Node binds at the
 // alias. A v that calls [Node.DecodeAt] with a path below the Node, such
 // as @.price, gets an error that wraps [paths.ErrReferenceAlias] instead.
-// A path of Each that goes below such an alias, such as @.items[*].price,
+// A path of Each that reads below such an alias, such as @.items[*].price,
 // returns that error before v runs on any Node. A rule for a value inside
 // each element thus selects the element and reads below it in v, as the
 // References section of the package documentation describes.
@@ -2371,7 +2385,7 @@ func (n *Node) Validate(ctx context.Context, v Validator) error {
 // when the validator left it unbound. It presumes the document at fault
 // for that error, as [presume] marks it. A document that did not parse
 // returns the error of its parse, and validate does not run a validator.
-// The warnings of the validators go to the collectors of ctx.
+// It hands the warnings of the validators to the collectors of ctx.
 func (n *Node) validate(ctx context.Context, validators []Validator) error {
 	if n.doc.err != nil {
 		return n.doc.err
@@ -2386,10 +2400,10 @@ func (n *Node) validate(ctx context.Context, validators []Validator) error {
 // reach a problem that holds an Error from [Unchecked], as
 // [declaration.on] puts it. An err that matches the error of a context
 // that ended or holds a [PanicError] comes back as it is, as
-// [selfWalker.report] leaves such an error. Only a problem that declares a
-// fault of its own then stays one. An err that the document is at fault
-// for already comes back as it is too. So a validator that binds its own
-// faults gets its error back.
+// [selfWalker.report] leaves such an error. The document is then at fault
+// only for a problem that declares a fault of its own. An err that the
+// document is at fault for already comes back as it is too. So a validator
+// that binds its own faults gets its error back.
 func presume(err error) error {
 	if isNothing(err) || contextEnded(err) || holdsPanic(err) || IsInvalid(err) {
 		return err
@@ -2406,8 +2420,8 @@ func presume(err error) error {
 // run, so none of the validators is nil.
 func (n *Node) firstFailure(ctx context.Context, validators []Validator, presumes bool) error {
 	for _, dv := range validators {
-		// A typed nil pointer is no failure, as [Node.Bind] reads it, and
-		// neither is a result of warnings alone.
+		// A typed nil pointer is not a failure, as [Node.Bind] reads it,
+		// and neither is a result of warnings alone.
 		err := n.checkWith(ctx, dv.Check, presumes)
 		if err != nil {
 			return err

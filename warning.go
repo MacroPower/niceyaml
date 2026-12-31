@@ -22,8 +22,8 @@ type severity uint8
 
 // The severity values are the marks that a problem carries. The value
 // severityNone is not a mark, so the mark further down the chain decides.
-// [NewWarning] and [Node.Warn] mark a warning, and [AsErrors] marks an
-// error above each warning.
+// [NewWarning], [AsWarnings], [Node.Warn], and [WarnValue] mark a warning,
+// and [AsErrors] marks an error above each warning.
 const (
 	severityNone severity = iota
 	severityWarning
@@ -179,10 +179,10 @@ func (e *SourceError) marksWarning() bool {
 //
 // A ValidateContext method of a [SelfValidatorContext] returns nil for a
 // value that passes when it hands each of its warnings to its context. It
-// hands a warning that it raises itself with [WarnValue], and a nested
-// call that gets its context, such as [SelfValidateValue], hands its own.
-// A ValidateContext that returns a warning beside its errors needs callers
-// that ask HasErrors too.
+// calls [WarnValue] to hand over each warning that it raises itself. A
+// nested call that gets its context, such as [SelfValidateValue], hands
+// over its own warnings. A ValidateContext that returns a warning beside
+// its errors needs callers that ask HasErrors too.
 func HasErrors(err error) bool {
 	if isNothing(err) {
 		return false
@@ -243,21 +243,23 @@ func holdsWarning(err error) bool {
 // a join does. Such wrappers include one that [fmt.Errorf] builds around a
 // join and one that it builds with several %w verbs. An error of another
 // type whose Unwrap method returns several errors is such a wrapper too,
-// and each of those errors is a problem. AsErrors rebuilds each error that
-// the wrapper wraps. When the message of such an error appears exactly once
-// in the message of the wrapper, the text of the rebuilt error takes its
-// place in the message of the result. A place inside the longer message of
-// another such error, whose text the result replaces, does not count.
-// Otherwise the result keeps the message of the wrapper. The result
-// matches the wrapper for [errors.Is] and [errors.As].
+// and each of those errors is a problem.
+//
+// AsErrors rebuilds each error that such a wrapper wraps. When the message
+// of such an error appears exactly once in the message of the wrapper, the
+// text of the rebuilt error takes its place in the message of the result.
+// A place inside the longer message of another such error, whose text the
+// result replaces, does not count. Otherwise the result keeps the message
+// of the wrapper. The result matches the wrapper for [errors.Is] and
+// [errors.As].
 //
 // AsErrors marks any other error above the warning it wraps, and the
 // message of the result is the message of that error. The message of a
 // wrapper around one bound warning thus keeps the "warning:" label of the
 // binding. A program applies AsErrors to the error that [Warnings.Report]
 // or [Warnings.Err] returns, before it wraps the error with [fmt.Errorf].
-// AsErrors returns an err that does not hold a warning as it is, and
-// returns nil for a nil err.
+// AsErrors returns nil for a nil err. It returns err itself when err does
+// not hold a warning and does not have an AsErrors method.
 func AsErrors(err error) error {
 	if isNothing(err) {
 		return nil
@@ -305,16 +307,19 @@ func AsWarnings(err error) error {
 // check boundary returns them. [Node.Validate], a decode, and the other
 // calls that collect warnings apply it to the result of each check they
 // run, and hand the warnings to the [Warnings] collector on the context.
-// WithoutWarnings returns an err that does not hold a warning as it is,
-// and nil for an err that holds only warnings or for a nil err.
+// WithoutWarnings returns err itself when err does not hold a warning. It
+// returns nil for an err that holds only warnings and for a nil err.
 //
 // For an err that holds both, WithoutWarnings keeps each join that
-// [errors.Join] builds and each wrapper of one %w verb that [fmt.Errorf]
-// builds. It removes the warnings below them. It calls the WithoutWarnings
-// method of an error that holds both and has one, so the result of such an
-// error keeps its type. WithoutWarnings looks for the method on err
-// itself, on each branch of those joins, and on the error that each of
-// those wrappers wraps:
+// [errors.Join] builds. It also keeps each wrapper of one %w verb that
+// [fmt.Errorf] builds, when the message of the wrapper holds the message
+// of the wrapped error exactly once. It removes the warnings below each
+// join and each wrapper that it keeps.
+//
+// WithoutWarnings calls the WithoutWarnings method of an error that holds
+// both and has one, so the result of such an error keeps its type.
+// WithoutWarnings looks for the method on err itself, on each branch of
+// those joins, and on the error that each of those wrappers wraps:
 //
 //	func (e *RuleSetError) WithoutWarnings() error {
 //		var fails []error
@@ -327,8 +332,8 @@ func AsWarnings(err error) error {
 //		return &RuleSetError{Set: e.Set, Errs: fails}
 //	}
 //
-// The method applies WithoutWarnings to the errors it holds, not to its
-// receiver, because WithoutWarnings calls the method again.
+// The method must apply WithoutWarnings to the errors it holds and not to
+// its receiver. A call on the receiver runs the method again without end.
 // WithoutWarnings uses the result of the method only when that result
 // holds an error and does not hold a warning. A result can lack an error
 // or still hold a warning, as nil and the receiver do. For such a result,
@@ -337,10 +342,12 @@ func AsWarnings(err error) error {
 //
 // Any other error that holds both becomes the join of its errors. Such
 // errors include a summary from [NewSummary] and an error that [Node.Bind]
-// or a [Source] has bound, even when the bound error has the method. That
-// join drops the heading and the type of the error, so [errors.As] does
-// not find that type in the result. Each error of the join keeps the text
-// of the wrappers above it as its [ErrorTree.Context].
+// or a [Source] has bound, even when the bound error has the method. They
+// also include a wrapper of one %w verb whose message does not hold the
+// message of the wrapped error exactly once. The join drops the heading
+// and the type of the error, so [errors.As] does not find that type in the
+// result. Each error of the join keeps the text of the wrappers above it
+// as its [ErrorTree.Context].
 func WithoutWarnings(err error) error {
 	failure, _ := splitWarnings(err) //nolint:errcheck // The warnings are the second error, which the call drops.
 
@@ -632,8 +639,9 @@ func countText(errs, warns int) string {
 
 // Warnings collects the warnings of the calls of niceyaml and its schema
 // package that run with a context from [Warnings.Context]. The calls that
-// collect warnings are [Node.Validate], [Source.ValidateDocuments], the
-// Decode methods of [Node] and [Source], [Node.SelfValidate],
+// collect warnings are [Node.Validate], the Check methods of the
+// validators of this module, [Source.ValidateDocuments], the Decode
+// methods of [Node] and [Source], [Node.SelfValidate],
 // [Source.SelfValidate], [SelfValidateValue], and
 // [go.jacobcolvin.com/niceyaml/schema.Schema.ValidateValue]. Each call
 // hands every warning of the checks it runs to the collector, whether the
@@ -713,9 +721,11 @@ func NewWarnings() *Warnings {
 // Validators, functions of [WithValueCheck], and ValidateContext methods
 // of a [SelfValidatorContext] are hooks. On the context of a hook, a later
 // Context hands each warning to the collectors of the call as well. So
-// does each Context derived from the context it returns. A validator that
-// reads the warnings of a check it runs collects them with a Warnings of
-// its own. The caller of the enclosing call still gets them.
+// does a call of Context on the context that it returns.
+//
+// A validator that reads the warnings of a check it runs collects them
+// with a Warnings of its own. The caller of the enclosing call still gets
+// them.
 //
 // A hook can also return the warnings of its own Warnings, as through
 // [Warnings.Err], to place them itself. The call then takes each such
@@ -809,10 +819,10 @@ func (w *Warnings) Err() error {
 //	}
 //
 // A warning of err that w holds as well shows once, with the text of each
-// wrapper around it in err. So does a warning that w holds and that a
-// [Locate], [Invalid], or [Unchecked] result in err gives its location to.
-// It shows at that location, as err shows it. A copy in err that [Detach]
-// detached counts as the warning it copies.
+// wrapper around it in err. A [Locate], [Invalid], or [Unchecked] result
+// in err can give its location to a warning that w holds. That warning
+// also shows once, at the location where err shows it. A copy in err that
+// [Detach] detached counts as the warning it copies.
 //
 // Report builds a new error and leaves err as it is. The result keeps each
 // problem of err for [errors.Is] and [errors.As], but not the headings and
@@ -844,9 +854,9 @@ func (w *Warnings) Report(err error) error {
 
 // keep adds each of rows unless w holds a row that reads alike, as
 // [warningRow.same] reports. Of two such rows, w keeps the row of a live
-// [Source]. A copy that [Detach] detached thus gives way to the warning it
-// copies. Otherwise w keeps the row that it holds, with the context that
-// the error of that row carries.
+// [Source]. A warning thus replaces a copy of it that [Detach] detached.
+// Otherwise w keeps the row that it holds, with the context that the error
+// of that row carries.
 func (w *Warnings) keep(rows []warningRow) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -926,8 +936,8 @@ func enterCall(ctx context.Context) context.Context {
 // deadline, the cancellation, and the other values of ctx. A step that
 // decodes a value the decoder already decoded runs that decode with it.
 // The walk that spells the map keys is such a step. The collectors of ctx
-// thus do not get the warnings that an unmarshaler hands to its context
-// again.
+// thus do not get the warnings that an unmarshaler hands to its context a
+// second time.
 func withoutWarnings(ctx context.Context) context.Context {
 	if scopeOf(ctx) == nil {
 		return ctx
@@ -1233,11 +1243,11 @@ func deliver(ctx context.Context, err error) {
 // Otherwise splitWarnings returns each severity as the join of its
 // problems, as splitProblems returns them.
 //
-// The warnings of a branch that does not hold an error thus stay below the
-// headings of that branch, as they do in a result that holds warnings
-// alone. A call binds and sorts the warnings of a hook as one error. The
-// rows of those warnings thus keep one order, whatever the errors beside
-// them.
+// The warnings of a branch that does not hold an error thus keep the
+// headings of that branch above them, as they do in a result that holds
+// warnings alone. A call binds and sorts the warnings of a hook as one
+// error. The rows of those warnings thus keep one order, whatever the
+// errors beside them.
 func splitWarnings(err error) (error, error) {
 	var failure, warnings error
 
@@ -1267,8 +1277,8 @@ func splitWarnings(err error) (error, error) {
 // splitSelf returns the result of the WithoutWarnings method of err, for
 // an err that holds both errors and warnings. It returns nil when err does
 // not have the method, or when the result of the method does not hold an
-// error or still holds a warning. The split of err then goes on as for an
-// error without the method.
+// error or still holds a warning. The caller then splits err as it splits
+// an error without the method.
 func splitSelf(err error) error {
 	x, ok := err.(interface{ WithoutWarnings() error }) //nolint:errorlint // The node itself, not a chain search.
 	if !ok {
@@ -1305,14 +1315,14 @@ func splitProblems(err error) (error, error) {
 }
 
 // splitBelow splits err below its top, for an err that holds both errors
-// and warnings. It splits a join that [errors.Join] builds and a join of a
-// wrapper with several %w verbs branch by branch, as [splitJoin] does. It
-// splits a wrapper that [fmt.Errorf] builds with one %w verb, and the copy
-// of one that [Detach] builds, below the wrapper, as [splitWrapper] does.
-// It does not split an error of any other type. Any stand-in for such an
-// error matches the error as the check wrote it, with its warnings. For
-// such an err, splitBelow thus does not build a stand-in, and it returns a
-// nil failure.
+// and warnings. It splits a join that [errors.Join] builds branch by
+// branch, as [splitJoin] does. It splits a wrapper with several %w verbs
+// that reads as a join the same way. It splits a wrapper that [fmt.Errorf]
+// builds with one %w verb, and the copy of one that [Detach] builds, below
+// the wrapper, as [splitWrapper] does. It does not split an error of any
+// other type. Any stand-in for such an error matches the error as the
+// check wrote it, with its warnings. For such an err, splitBelow thus does
+// not build a stand-in, and it returns a nil failure.
 func splitBelow(err error) (error, error) {
 	var failure, warnings error
 
@@ -1392,10 +1402,10 @@ func splitWrapper(err, below error) (error, error) {
 //			niceyaml.AtPath(portPath)))
 //	}
 //
-// The validator passes the context it got to each check and decode that it
-// runs. Otherwise the collectors do not get the warnings of that work.
-// Warn does nothing for a nil err, and a context that does not carry a
-// collector drops the warning.
+// A validator must pass the context it got to each check and decode that
+// it runs, so the collectors get the warnings of that work. Warn does
+// nothing for a nil err, and a context that does not carry a collector
+// drops the warning.
 func (n *Node) Warn(ctx context.Context, err error) {
 	if isNothing(err) {
 		return

@@ -62,25 +62,29 @@ import (
 // the length of the file, with two exceptions. One line of a scalar that
 // spans several lines carries the value of the whole scalar, and the copy
 // of that line keeps that value. The token of a syntax error in a quoted
-// scalar with no closing quote holds the rest of the source, and the copy
-// of that token keeps it.
+// scalar without a closing quote holds the rest of the source, and the
+// copy of that token keeps it.
 //
 // Detach keeps the context lines, the width, and the number of marks on
 // one line that opts set too, as [ExcerptOption] describes. A renderer
 // takes each of them from opts unless an option of its own sets it. So
-// [FormatError], [NewErrorReport], and [SourceError.Excerpt] with no
+// [FormatError], [NewErrorReport], and [SourceError.Excerpt] without an
 // option render a detached error as err renders with opts, and so does the
-// %+v verb. The copy keeps each line whole and keeps the lines of every
-// problem. So the width and the marks on one line that a renderer sets
-// hold as they do for err. Context lines that the renderer sets hold up to
-// the number that opts set, because the copy does not keep any line past
-// those. [WithContextLines] in opts thus bounds the context lines of every
+// %+v verb.
+//
+// The copy keeps each line whole and keeps the lines of every problem. So
+// the width and the marks on one line that a renderer sets hold as they do
+// for err. Context lines that the renderer sets hold up to the number that
+// opts set, because the copy does not keep any line past those.
+// [WithContextLines] in opts thus bounds the context lines of every
 // excerpt of the copy. A renderer that passes an option at its default
-// value can thus render a detached error apart from one that does not pass
-// any option. Detach ignores [WithProblemLimit] and keeps every problem,
-// so a renderer applies its own limit to a detached error. The lines of a
-// detached binding are not part of any view of a source, so [Annotate]
-// does not mark anything for it.
+// value can thus draw a detached error differently from a renderer that
+// does not pass any option.
+//
+// Detach ignores [WithProblemLimit] and keeps every problem, so a renderer
+// applies its own limit to a detached error. The lines of a detached
+// binding are not part of any view of a source, so [Annotate] does not
+// mark anything for it.
 //
 // The bindings of one source share the copy that one call of Detach keeps,
 // so they render together as they did in err. A program might join the
@@ -128,12 +132,11 @@ import (
 //
 // Detach rebuilds these go-yaml errors: [*yaml.SyntaxError],
 // [*yaml.TypeError], [*yaml.OverflowError], [*yaml.DuplicateKeyError],
-// [*yaml.UnknownFieldError], and [*yaml.UnexpectedNodeTypeError]. A
-// go-yaml error of another type stays as it is, and so does a go-yaml
-// error below a wrapper that Detach cannot rebuild. The copy keeps the
-// lines of its excerpt even for a source with excerpts off. For a syntax
-// error in a quoted scalar with no closing quote, that excerpt shows the
-// rest of the source.
+// [*yaml.UnknownFieldError], and [*yaml.UnexpectedNodeTypeError]. Detach
+// does not copy a go-yaml error of another type, or one below a wrapper
+// that it cannot rebuild. The copy keeps the lines of its excerpt even for
+// a source with excerpts off. For a syntax error in a quoted scalar
+// without a closing quote, that excerpt shows the rest of the source.
 //
 // Detach returns err itself when it changes nothing in err, as for a
 // result of Detach or for an error that holds only detached bindings.
@@ -180,7 +183,8 @@ type detacher struct {
 }
 
 // walk returns err with each binding in its tree detached, and whether the
-// walk changed err. It returns an error that it cannot rebuild as it is.
+// walk changed err. For an err that it cannot rebuild, walk returns err
+// itself and false.
 func (d *detacher) walk(err error) (error, bool) {
 	if isNothing(err) {
 		return err, false
@@ -190,8 +194,8 @@ func (d *detacher) walk(err error) (error, bool) {
 	// compare panics.
 	keyed := reflect.TypeOf(err).Kind() == reflect.Pointer
 	if keyed {
-		// A nil pointer holds nothing to detach, and its methods might not
-		// take a nil receiver.
+		// A nil pointer does not hold anything to detach, and its methods
+		// might not take a nil receiver.
 		if reflect.ValueOf(err).IsNil() {
 			return err, false
 		}
@@ -370,8 +374,8 @@ const excerptContext = 3
 // excerptTokens returns a clone of tk and true. The clone links only to
 // clones of the tokens that go-yaml reads to render the excerpt of an
 // error at tk. The message of a go-yaml error holds the excerpt, so the
-// clone renders the same message as tk. When tk links to no token past
-// that excerpt, excerptTokens returns tk itself and false.
+// clone renders the same message as tk. When tk does not link to any token
+// past that excerpt, excerptTokens returns tk itself and false.
 //
 // The excerpt follows Prev from tk back to the first token on the lines of
 // context before tk. From that token, it follows Next through the lines of
@@ -417,9 +421,10 @@ func excerptTokens(tk *token.Token) (*token.Token, bool) {
 		keep(t)
 	}
 
-	// The copy does not release anything in place of a token past the
-	// walks that does not hold text and links only to kept tokens. Each
-	// stub of a copy is such a token.
+	// The stub function reports whether a token past the walks does not
+	// hold text and links only to kept tokens. A copy without the link to
+	// such a token does not release anything. Each stub of an earlier copy
+	// is such a token.
 	stub := func(t *token.Token) bool {
 		_, prevKept := kept[t.Prev]
 		_, nextKept := kept[t.Next]
@@ -634,8 +639,8 @@ func (d *detacher) binding(x *SourceError) (*SourceError, bool) {
 	c.loc.unfollowed = unfollowed
 	c.end.err = d.mapped(x.end.err)
 
-	// The lead of x stands for the lead of the copy, so the copy finds
-	// none of its own.
+	// The lead of x stands for the lead of the copy, so the copy does not
+	// search for one of its own.
 	c.leadOnce.Do(func() {})
 
 	if c.kept == nil {
@@ -819,12 +824,12 @@ func (k *keptSource) keep(src *Source, marks []excerpt.Mark) {
 }
 
 // excerpt returns a fresh view of the lines k kept, with marks on them,
-// cut to hunks and clipped as cfg sets. A setting that no option of cfg
-// set comes from the options of k instead. The context lines stay within
-// those that k kept. It marks at most the number of marks that the
-// settings give each line and counts the rest, as [WithExcerptMarks]
-// describes. The marks lie in the lines of the source, which k does not
-// hold. So excerpt first moves each mark to the lines that k kept.
+// cut to hunks and clipped as cfg sets. When no option set a setting of
+// cfg, the options of k give it. The context lines do not exceed those
+// that k kept. It marks at most the number of marks that the settings give
+// each line and counts the rest, as [WithExcerptMarks] describes. The
+// marks lie in the lines of the source, which k does not hold. So excerpt
+// first moves each mark to the lines that k kept.
 func (k *keptSource) excerpt(marks []excerpt.Mark, cfg excerptConfig) (*line.View, bool) {
 	if !k.shows {
 		return nil, false
@@ -927,7 +932,7 @@ type keptDocument struct {
 // copyLines returns copies of the lines of src at held, and the index of
 // each copy in the result. The indexes in held ascend. An empty line
 // stands in for each run of lines between two of held. The hunks of a view
-// of the result thus stay apart where those of the source do.
+// of the result thus remain apart where those of the source do.
 func copyLines(src line.Lines, held []int) (line.Lines, []int) {
 	var c lineCopier
 

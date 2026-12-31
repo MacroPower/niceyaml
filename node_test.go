@@ -1675,8 +1675,8 @@ func TestNode_PathAt_ScopedNode(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, want, got)
 
-			// The path starts at `$`, so it goes back through the scoped
-			// Node and selects the node at pos.
+			// The path starts at `$`, so a lookup through the scoped Node
+			// reads it from the root and selects the node at pos.
 			assert.Equal(t, got, yamltest.At(t, hours, got).Path())
 
 			ranges, err := hours.Ranges(got)
@@ -3992,7 +3992,7 @@ func TestDocument_At(t *testing.T) {
 				want: uint64(1),
 			},
 			// The undefined alias under $.bad fails to decode, and the
-			// value the caller asked for still comes back.
+			// decode still returns the value that the caller asked for.
 			"undefined alias after the anchor": {
 				input: stringtest.LinesLF(
 					"a: &x 1",
@@ -6239,9 +6239,9 @@ func TestDocument_Ranges(t *testing.T) {
 	t.Run("empty value", func(t *testing.T) {
 		t.Parallel()
 
-		// The parser makes a token for an empty value, which no line
-		// holds, so a comment or the spaces after the colon at its column
-		// are not its content.
+		// The parser makes a token for an empty value, and no line holds
+		// that token. So a comment or the spaces after the colon at its
+		// column are not its content.
 		tcs := map[string]struct {
 			input string
 			path  paths.Path
@@ -7386,8 +7386,8 @@ func TestNode_At_Span(t *testing.T) {
 				"   3 |   open: 9",
 			),
 		},
-		// The path goes through an alias and ends at a mapping, which its
-		// own key introduces where the anchor holds it.
+		// The path reads through an alias and ends at a mapping. The key
+		// of that mapping introduces it where the anchor holds it.
 		"mapping below an alias": {
 			input: stringtest.LinesLF("base: &b", "  hours:", "    open: 9", "mid: 0", "shop: *b"),
 			path:  paths.Current().Child("shop", "hours"),
@@ -8648,7 +8648,7 @@ func TestNode_Bind_Scope(t *testing.T) {
 		require.EqualError(t, doc.Validate(t.Context(), fn), "cfg.yaml: bad")
 		require.EqualError(t, doc.Validate(t.Context(), &fieldValidator{err: plain}), "cfg.yaml: bad")
 
-		// A context that ended is no fault of the value.
+		// A context that ended is not a fault of the value.
 		ended := &fieldValidator{err: context.DeadlineExceeded}
 		require.EqualError(t, hours.Validate(t.Context(), ended), "cfg.yaml: context deadline exceeded")
 	})

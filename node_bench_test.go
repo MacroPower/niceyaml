@@ -187,7 +187,7 @@ func oneLineDocument(tb testing.TB, items int) *niceyaml.Node {
 	)
 }
 
-// The time for each item stays level as the line grows when a Node does
+// The time for each item remains level as the line grows when a Node does
 // not walk the line to find its tokens.
 func BenchmarkNode_Nodes_OneLine(b *testing.B) {
 	path := paths.Current().IndexAll()
@@ -316,18 +316,21 @@ func BenchmarkNode_BindManyPaths(b *testing.B) {
 // BenchmarkNode_BindBesideReferenceMerge binds an error at each of many
 // keys of a mapping whose `<<` merge key reads a reference document. The
 // resolver cannot read such a merge key, so each binding looks the key up
-// through the merge sources. In the own source, the keys are entries of
-// the mapping before a merge of a reference anchor of as many keys. In the
-// reference source, the merge of such an anchor brings in the keys. In the
-// document source, the keys come from an anchor of the document that the
-// merge key reads beside a small reference anchor. The joined layout binds
-// every error in one call, and the each layout binds each error in a call
-// of its own. The lookups keep the keys of each merge source that they
-// read, so the time per error stays flat as the merge sources grow in each
-// source and layout. The metric retained-B is the heap that the first call
-// leaves live on a new document and its Source. The documents of each size
-// read one reference Source. It keeps the keys of its anchors that the
-// calls before the count read, so the count does not hold them.
+// through the merge sources.
+//
+// In the own source, the keys are entries of the mapping before a merge of
+// a reference anchor of as many keys. In the reference source, the merge
+// of such an anchor brings in the keys. In the document source, the keys
+// come from an anchor of the document that the merge key reads beside a
+// small reference anchor. The joined layout binds every error in one call,
+// and the each layout binds each error in a call of its own.
+//
+// The lookups keep the keys of each merge source that they read, so the
+// time per error remains flat as the merge sources grow in each source and
+// layout. The metric retained-B is the heap that the first call leaves
+// live on a new document and its Source. The documents of each size read
+// one reference Source. It keeps the keys of its anchors that the calls
+// before the count read, so the count does not hold them.
 func BenchmarkNode_BindBesideReferenceMerge(b *testing.B) {
 	sources := []struct {
 		input, ref func(keys int) string
@@ -403,7 +406,7 @@ func BenchmarkNode_BindBesideReferenceMerge(b *testing.B) {
 // whose `<<` merge key reads one anchor of 1000 keys of a reference
 // document. The error names a key that the anchor brings in. The reference
 // Source keeps the keys of the anchor once for every document that reads
-// it. So the time per document stays flat as the Source grows, and the
+// it. So the time per document remains flat as the Source grows, and the
 // heap that the bindings leave live grows with the documents alone. The
 // metric retained-B is the heap that one binding in each document of a new
 // Source leaves live while the Source lives.
@@ -452,13 +455,15 @@ func BenchmarkNode_BindBesideReferenceMergeInEachDocument(b *testing.B) {
 // The views of the anchors share their nodes, and the reference keeps the
 // keys of each level once, however many anchors hold it. So the bindings
 // read the keys of each level once. The first binding also weighs each
-// anchor for the alias limit. The reference keeps what that weigh found
-// under each anchor for the anchors around it. So the weigh reads each
-// level a fixed number of times, and the time per error stays flat as the
-// chain grows. The metric reference-B is the heap that a new reference
-// Source keeps after a Source that reads it binds each error once and is
-// gone. The metric reference-B/text-B divides it by the bytes of the text
-// of the reference, and it stays flat too.
+// anchor for the alias limit. The reference keeps what the binding found
+// under each anchor for the anchors around it. So the first binding reads
+// each level a fixed number of times to weigh the anchors, and the time
+// per error remains flat as the chain grows.
+//
+// The metric reference-B is the heap that a new reference Source keeps
+// after a Source that reads it binds each error once and the garbage
+// collector frees that Source. The metric reference-B/text-B divides it by
+// the bytes of the text of the reference, and it remains flat too.
 func BenchmarkNode_BindBesideNestedReferenceAnchors(b *testing.B) {
 	layouts := []struct {
 		name, alias string
@@ -566,7 +571,7 @@ func reportRetained[T any](b *testing.B, newValue func() T, run func(T)) {
 	b.ReportMetric(float64(int64(after)-int64(before)), "retained-B")
 }
 
-// liveHeap returns the bytes of the heap that stay live after a
+// liveHeap returns the bytes of the heap that remain live after a
 // collection. It collects twice, because a sync.Pool, such as the one the
 // go-yaml scanner keeps, holds its items through one collection.
 func liveHeap() uint64 {
