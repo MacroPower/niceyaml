@@ -281,12 +281,12 @@ func WithHidden(hidden bool) Option {
 //
 // The walk of an [FS] input learns where a link leads only when the file
 // system reports the link, as FS describes. A reported link that leaves the
-// file system fails with an error that matches [ErrOutsideLink], even with
-// the option. A walk follows a link that the file system does not report
-// only with the option, and then reads what Open returns. That file can lie
-// outside the input directory, and outside the file system when Open
-// follows a link there. The walk reads a file twice when it reaches the
-// file through an unreported link and at its own path.
+// file system fails with an error that matches [ErrOutsideLink], whatever
+// it leads to and even with the option. A walk follows a link that the file
+// system does not report only with the option, and then reads what Open
+// returns. That file can lie outside the input directory, and outside the
+// file system when Open follows a link there. The walk reads a file twice
+// when it reaches the file through an unreported link and at its own path.
 func WithOutsideLinks(follow bool) Option {
 	return func(c *config) {
 		c.outsideLinks = follow

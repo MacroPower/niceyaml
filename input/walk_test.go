@@ -1322,6 +1322,29 @@ func TestFS(t *testing.T) {
 			err: "config/hours.yaml: links to ../shared/hours.yaml, which leads outside config",
 			is:  []error{input.ErrOutsideLink},
 		},
+		"link outside to a directory": {
+			tree: tree{
+				files: map[string]string{"config/cafe.yaml": cafeDoc, "shared/x.yaml": ""},
+				links: map[string]string{"config/shared.yaml": "../shared"},
+			},
+			want: []string{"config/cafe.yaml"},
+		},
+		"link outside allowed to a file the patterns do not select": {
+			tree: tree{
+				files: map[string]string{"config/cafe.yaml": cafeDoc, "shared/hours.txt": hoursV1Doc},
+				links: map[string]string{"config/hours.yaml": "../shared/hours.txt"},
+			},
+			opts: []input.Option{input.WithOutsideLinks(true)},
+			want: []string{"config/cafe.yaml", "config/hours.yaml"},
+		},
+		"link inside to a file the patterns do not select": {
+			tree: tree{
+				files: map[string]string{"config/cafe.yaml": cafeDoc, "config/.env": ""},
+				links: map[string]string{"config/ci.yaml": ".env"},
+			},
+			err: "config/ci.yaml: links to .env, which does not match *.yaml or *.yml",
+			is:  []error{input.ErrOutsideLink},
+		},
 		"link through a directory link inside": {
 			tree: tree{
 				files: map[string]string{"config/cafe.yaml": cafeDoc, "config/data/menu.yaml": ""},
@@ -1394,11 +1417,27 @@ func TestFS_UnreadableLinks(t *testing.T) {
 			err:   "config/hours.yaml: links to {dir}/shared/hours.yaml, which leads outside the file system",
 			is:    []error{input.ErrOutsideLink},
 		},
+		"absolute link to a directory": {
+			input: func(_ *testing.T, dir string) input.Input {
+				return input.FS(os.DirFS(dir), "config")
+			},
+			links: map[string]string{"config/shared.yaml": "{dir}/shared"},
+			err:   "config/shared.yaml: links to {dir}/shared, which leads outside config",
+			is:    []error{input.ErrOutsideLink},
+		},
 		"link outside in fs.Sub of a file system that reports links": {
 			input: func(t *testing.T, dir string) input.Input {
 				t.Helper()
 
 				return input.FS(subFS(t, os.DirFS(filepath.Dir(dir)), filepath.Base(dir)), "config")
+			},
+			links: map[string]string{"config/hours.yaml": "../shared/hours.yaml"},
+			err:   "config/hours.yaml: links to ../shared/hours.yaml, which leads outside config",
+			is:    []error{input.ErrOutsideLink},
+		},
+		"link outside to a file that Open cannot open": {
+			input: func(_ *testing.T, dir string) input.Input {
+				return input.FS(deniedFS{FS: os.DirFS(dir), open: "shared/hours.yaml"}, "config")
 			},
 			links: map[string]string{"config/hours.yaml": "../shared/hours.yaml"},
 			err:   "config/hours.yaml: links to ../shared/hours.yaml, which leads outside config",
@@ -1566,12 +1605,21 @@ func (f followFS) Lstat(name string) (fs.FileInfo, error) {
 
 // deniedFS is a file system that implements [fs.ReadLinkFS] and reports
 // its links. The ReadLink and the Lstat that it names fail with an error
-// that matches [fs.ErrPermission].
+// that matches [fs.ErrPermission]. So does its Open of the path open.
 type deniedFS struct {
 	fs.FS
 
+	open     string
 	readLink bool
 	lstat    bool
+}
+
+func (f deniedFS) Open(name string) (fs.File, error) {
+	if name == f.open {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrPermission}
+	}
+
+	return f.FS.Open(name) //nolint:wrapcheck // The walk reads the error of the file system.
 }
 
 func (f deniedFS) ReadLink(name string) (string, error) {

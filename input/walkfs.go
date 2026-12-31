@@ -113,6 +113,10 @@ func (w *fsWalk) selects(rel string) bool {
 
 // link adds the entry of the link at rel when it leads to a regular file,
 // or the problem of a link that the walk cannot follow or must not follow.
+// It skips a link to anything but a regular file, inside or outside the
+// input directory. A link that leaves the file system is a problem whatever
+// it leads to, because the walk cannot check its target.
+//
 // When the file system reports the link, [fsWalk.resolve] finds where it
 // leads. [fsWalk.unreportedLink] adds a link that the file system does not
 // report.
@@ -151,7 +155,9 @@ func (w *fsWalk) link(rel string) {
 
 		return
 
-	case !inside && !w.p.def.cfg.outsideLinks:
+	case resolved == "" && !w.p.def.cfg.outsideLinks:
+		// The target does not have a path in the file system. So the walk
+		// cannot check whether the target is a regular file.
 		w.selected++
 		w.entries = append(w.entries, walkEntry{rel: rel, err: outsideProblem(written, w.root)})
 
@@ -166,7 +172,11 @@ func (w *fsWalk) link(rel string) {
 		return
 	}
 
-	info, err := fs.Stat(w.fsys, resolved)
+	// The path does not hold a link, so Lstat describes the target itself,
+	// and it does not open the target. When the file system does not
+	// implement fs.StatFS, fs.Stat opens the target. The open blocks on a
+	// named pipe and fails for a file that the user cannot read.
+	info, err := rl.Lstat(resolved)
 	if err != nil {
 		w.selected++
 		w.entries = append(w.entries, walkEntry{rel: rel, err: readError(err)})
@@ -180,14 +190,14 @@ func (w *fsWalk) link(rel string) {
 
 	w.selected++
 
-	below := relTo(w.realRoot, resolved)
-	if inside && !matchAny(w.p.include, below, false) {
+	switch {
+	case !inside && !w.p.def.cfg.outsideLinks:
+		w.entries = append(w.entries, walkEntry{rel: rel, err: outsideProblem(written, w.root)})
+	case inside && !matchAny(w.p.include, relTo(w.realRoot, resolved), false):
 		w.entries = append(w.entries, walkEntry{rel: rel, err: unselectedProblem(written, w.p.globs)})
-
-		return
+	default:
+		w.entries = append(w.entries, walkEntry{rel: rel, from: resolved})
 	}
-
-	w.entries = append(w.entries, walkEntry{rel: rel, from: resolved})
 }
 
 // reported returns the file system as an [fs.ReadLinkFS] when it reports
@@ -264,7 +274,7 @@ func unreportedProblem() error {
 // name leads to, and whether that path lies inside the input directory
 // with the links of the directory resolved too. A link with an absolute
 // target, or one that climbs above the root of the file system, leads
-// outside.
+// outside, and resolve returns "" as its path.
 func (w *fsWalk) resolve(rl fs.ReadLinkFS, name string) (string, bool, error) {
 	resolved, ok, err := evalFS(rl, name)
 	if err != nil || !ok {

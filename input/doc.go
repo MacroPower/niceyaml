@@ -83,11 +83,15 @@
 // [ErrOutsideLink].
 //
 // The walk of an [FS] input applies that rule to each link that the file
-// system reports through [fs.ReadLinkFS], as [FS] describes. A directory
-// listing can name a link that the file system does not report. The walk
-// follows that link only under WithOutsideLinks. It then reads what Open
-// returns for the link. So it reads a file twice when it reaches the file
-// through that link and at its own path.
+// system reports through [fs.ReadLinkFS], as [FS] describes. The walk
+// cannot check the target of a link that leaves the file system. So that
+// link fails with an error that matches ErrOutsideLink even when it leads
+// to a directory, with or without WithOutsideLinks.
+//
+// A directory listing can name a link that the file system does not
+// report. The walk follows that link only under WithOutsideLinks. It then
+// reads what Open returns for the link. So it reads a file twice when it
+// reaches the file through that link and at its own path.
 //
 // A listing can also describe a link as a regular file or as a directory.
 // The walk then reads the entry as that file, and a recursive walk enters
