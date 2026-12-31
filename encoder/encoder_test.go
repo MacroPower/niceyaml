@@ -5062,6 +5062,176 @@ func TestMarshal_blockInSequenceAST(t *testing.T) {
 	}
 }
 
+// TestMarshal_blockSpaceLineAST checks an encode of a literal or folded
+// block that go-yaml parsed and whose last line holds only spaces. The
+// go-yaml parser drops the spaces of that line from the value of a block
+// with the "-" indicator. The output reads back as the input does.
+func TestMarshal_blockSpaceLineAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"literal": {
+			input: "a: |-\n  x\n   \n",
+			want:  "a: \"x\\n \"\n",
+		},
+		"folded": {
+			input: "a: >-\n  x\n   \n",
+			want:  "a: \"x\\n \"\n",
+		},
+		"sequence entry": {
+			input: "- |-\n  x\n   \n- 1\n",
+			want:  "- \"x\\n \"\n- 1\n",
+		},
+		"explicit key": {
+			input: "? |-\n  x\n   \n: 1\n",
+			want:  "\"x\\n \": 1\n",
+		},
+		"root": {
+			input: "|-\n  x\n   \n",
+			want:  "\"x\\n \"\n",
+		},
+		"without a final line break": {
+			input: "a: |-\n  x\n   ",
+			want:  "a: \"x\\n \"\n",
+		},
+		"CRLF line breaks": {
+			input: "a: |-\r\n  x\r\n   \r\n",
+			want:  "a: \"x\\n \"\n",
+		},
+		"comment on the header": {
+			input: "a: |- # c\n  x\n   \n",
+			want:  "a: \"x\\n \"\n",
+		},
+		"below an empty line": {
+			input: "a: |-\n  x\n\n   \nb: 1\n",
+			want:  "a: \"x\\n\\n \"\n\nb: 1\n",
+		},
+		"below another line of spaces": {
+			input: "a: |-\n  x\n    \n   \n",
+			want:  "a: \"x\\n  \\n \"\n",
+		},
+		"above a line of the indentation": {
+			input: "a: |-\n  x\n   \n  \n",
+			want:  "a: \"x\\n \"\n",
+		},
+		"spaces of the indentation": {
+			input: "a: |-\n  x\n  y\n  \n",
+			want:  "a: |-\n  x\n  y\n",
+		},
+		"indentation indicator": {
+			input: "a: |2-\n  x\n   \n",
+			want:  "a: \"x\\n \"\n",
+		},
+		"indentation indicator with a leading space": {
+			input: "a: |-2\n   x\n    \n",
+			want:  "a: \" x\\n  \"\n",
+		},
+		"spaces after a text with a leading space": {
+			input: "a: |2-\n   x \n",
+			want:  "a: \" x \"\n",
+		},
+		"without an indicator": {
+			input: "a: |\n  x\n   \n",
+			want:  "a: \"x\\n \\n\"\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := mustEncode(t, goYAMLBody(t, tc.input))
+			assert.Equal(t, tc.want, got)
+
+			want, err := yamltest.FirstDocument(t, tc.input).Decode[any](t.Context())
+			require.NoError(t, err)
+
+			read, err := yamltest.FirstDocument(t, got).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, read)
+		})
+	}
+}
+
+// TestMarshal_blockReplacedValueAST checks an encode of a literal or folded
+// block that go-yaml parsed and that a program then gave another value. The
+// spaces of the origin belong to the text that go-yaml read. So the output
+// does not add them to a value that has another last line.
+func TestMarshal_blockReplacedValueAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input  string
+		value  string
+		origin string
+		want   string
+	}{
+		"text of a block without an indicator": {
+			input:  "a: |-\n  x\n",
+			value:  "y\n \n",
+			origin: "  y\n   \n",
+			want:   "a: \"y\\n \\n\"\n",
+		},
+		"empty lines": {
+			input:  "a: |-\n  x\n",
+			value:  "y\n \n\n",
+			origin: "  y\n   \n\n",
+			want:   "a: |+\n  y\n   \n\n",
+		},
+		"leading spaces past the origin": {
+			input:  "a: |-\n  x\n   \n",
+			value:  "     z\n",
+			origin: "  x\n   ",
+			want:   "a: \"     z\\n\"\n",
+		},
+		"text that ends in the text of the origin": {
+			input:  "a: |2-\n   x \n",
+			value:  " fix",
+			origin: "   x ",
+			want:   "a: \" fix\"\n",
+		},
+		"line of spaces below a text that ends in the text of the origin": {
+			input:  "a: |2-\n   x\n    \n",
+			value:  " fix\n",
+			origin: "   x\n    ",
+			want:   "a: \" fix\\n\"\n",
+		},
+		"folded text that ends in the text of the origin": {
+			input:  "a: >2-\n   x \n",
+			value:  " fix",
+			origin: "   x ",
+			want:   "a: \" fix\"\n",
+		},
+		"leading space with spaces after the origin": {
+			input:  "a: |-\n  x \n",
+			value:  " z",
+			origin: "  x ",
+			want:   "a: \" z\"\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			body := goYAMLBody(t, tc.input)
+
+			m, ok := body.(*ast.MappingNode)
+			require.True(t, ok)
+
+			lit, ok := m.Values[0].Value.(*ast.LiteralNode)
+			require.True(t, ok)
+
+			lit.Value = ast.String(token.New(tc.value, tc.origin, lit.Value.Token.Position))
+
+			assert.Equal(t, tc.want, mustEncode(t, body))
+		})
+	}
+}
+
 // TestMarshal_blockIndicatorAST checks that a literal or folded block with
 // an indentation indicator in an [ast.Node] field keeps its text through
 // each decode and encode.
@@ -5695,6 +5865,21 @@ func TestMarshal_blockKeyAST(t *testing.T) {
 			input: "? b\n: 1\n",
 			key:   "|-\n  x \n",
 			want:  "\"x \": 1\n",
+		},
+		"line of spaces at the end": {
+			input: "b: 1\n",
+			key:   "|-\n  x\n   \n",
+			want:  "\"x\\n \": 1\n",
+		},
+		"line of spaces at the end of an explicit key": {
+			input: "? b\n: 1\n",
+			key:   ">-\n  x\n   \n",
+			want:  "\"x\\n \": 1\n",
+		},
+		"line of spaces at the end in a flow mapping": {
+			input: "{b: 1}\n",
+			key:   "|-\n  x\n   \n",
+			want:  "{\"x\\n \": 1}\n",
 		},
 		"explicit key right of its text": {
 			input: "k:\n   ? b\n   : 1\n   c: 2\n",
