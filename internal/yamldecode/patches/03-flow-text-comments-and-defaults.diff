@@ -9,7 +9,7 @@
  	"strings"
  
 @@ -226,6 +227,10 @@
- 	// -1 otherwise. A comment line deeper than the alias would read as the
+ 	// -1 otherwise. A comment line deeper than the alias reads as the
  	// content of a block scalar that ends the text of the alias.
  	commentIndent int
 +	// moved holds the comments that the formatter wrote ahead of the entry
@@ -74,7 +74,7 @@
  
 +// splitCommentGroup splits the comments of g at tk. It returns a group of
 +// the comments that come before tk in the document, and a group of the
-+// others. Each group is nil when it holds no comment.
++// others. Each group is nil when it does not hold a comment.
 +func splitCommentGroup(g *ast.CommentGroupNode, tk *token.Token) (*ast.CommentGroupNode, *ast.CommentGroupNode) {
 +	var before, after []*ast.CommentNode
 +	for _, cm := range g.Comments {
@@ -343,7 +343,7 @@
 +}
 +
  // formatFlowString writes n as text that reads as the same string inside a
- // flow collection. A quoted string on one line keeps its text, and so does a
+ // flow collection. A quoted string on one line keeps its text. So does a
  // plain string on one line without a flow indicator or a colon.
 @@ -811,7 +1065,7 @@
  }

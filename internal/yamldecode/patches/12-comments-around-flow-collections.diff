@@ -19,7 +19,7 @@
  	formatter.anchorNodeMap = anchorNodeMap
  	formatter.aliasKey = key
  	formatter.budget = budget
-@@ -46,7 +49,89 @@
+@@ -46,7 +49,90 @@
  	if tk == nil {
  		return ""
  	}
@@ -31,12 +31,13 @@
 +}
 +
 +// valueColonComment returns the comment that the parser moves from the
-+// colon of a pair onto a node of n, when n is the value of that pair, or
-+// nil. The parser gives the line comment of the ":" of an implicit key
-+// whose value starts on a later line to a node of the value, as in
-+// "k: # c\n  v". The comment belongs to the line of the key, so the text
-+// of the value leaves it out. Between the ":" and the value, the comment
-+// can have comment lines, anchors, and tags after it.
++// colon of a pair onto a node of n, when n is the value of that pair. It
++// returns nil when it does not find such a comment. The parser gives the
++// line comment of the ":" of an implicit key whose value starts on a later
++// line to a node of the value, as in "k: # c\n  v". The comment belongs to
++// the line of the key, so the text of the value leaves it out. Between the
++// ":" and the value, the comment can have comment lines, anchors, and tags
++// after it.
 +func valueColonComment(n ast.Node) []*ast.CommentNode {
 +	first := getFirstToken(n)
 +	if first == nil {
@@ -340,7 +341,7 @@
 +
  // getIndentNum returns the indent of the lines of n. The first token of a
  // block mapping starts its first key, so the column of that token gives
- // the indent, also when the key starts with an alias, an anchor, a tag, or
+ // the indent. The key can start with an alias, an anchor, a tag, or the
 @@ -791,8 +946,13 @@
  	return f.origin(n.Token) + f.formatCommentGroup(n.Comment)
  }
@@ -426,13 +427,21 @@
  	if _, ok := n.Key.(*ast.MappingKeyNode); !ok || f.flow > 0 || !hasColon(n) {
  		return text
  	}
-@@ -2040,9 +2249,11 @@
- // no indent of its own, so the key starts a line at column 0. A flow
- // mapping under a block node then fails to parse. The formatter writes
- // the lines that come before the "{" in the document ahead of it, and it
+@@ -2040,13 +2249,15 @@
+ //
+ // The parser gives the comment lines above a flow mapping without a
+ // comment of its own to the first pair, which sits inside the braces.
+-// Go-yaml writes them after the "{", and the text of the first key holds
+-// no indent of its own, so the key starts a line at column 0. A flow
+-// mapping under a block node then fails to parse. The formatter writes
+-// the lines that come before the "{" in the document ahead of it, and it
 -// leaves the parsed pair unchanged.
-+// leaves the parsed pair unchanged. It writes the comment group of a flow
-+// mapping as formatSequence does.
++// Go-yaml writes them after the "{", and the text of the first key does not
++// hold an indent of its own, so the key starts a line at column 0. A flow
++// mapping under a block node then fails to parse. The formatter writes the
++// lines that come before the "{" in the document ahead of it, and it leaves
++// the parsed pair unchanged. It writes the comment group of a flow mapping
++// as formatSequence does.
  func (f *Formatter) formatMapping(n *ast.MappingNode) string {
  	var ret string
 +	var inside, after *ast.CommentGroupNode
@@ -703,7 +712,7 @@
  			// text of the anchor, such as on the line after a dash with a
  			// line comment. The alias reads them before it writes the
 @@ -3053,7 +3364,7 @@
- 				// name. The alias writes them before the anchor.
+ 				// the name. The alias writes them before the anchor.
  				lead := anchorLead(node)
  				exists := f.existsComment
 -				f.existsComment = exists || hasComment(node) || len(lead) > 0
@@ -711,7 +720,7 @@
  				for _, cm := range lead {
  					formatted += f.formatComment(cm)
  				}
-@@ -3174,6 +3485,46 @@
+@@ -3174,6 +3485,47 @@
  	return commentGroup(cms)
  }
  
@@ -738,11 +747,12 @@
 +
 +// tagLineComment writes the line comment of the tag n, the comment after n
 +// on its line. The parser replaces the comment group of a tag with the
-+// comment lines above the tag, as in "-\n  # d\n  !t # c\n  k: b". The
-+// line comment then belongs to no node, and the formatter writes it after
++// comment lines above the tag, as in "-\n  # d\n  !t # c\n  k: b". The line
++// comment then does not belong to any node, and the formatter writes it after
 +// the tag, as unheldLineComment finds it. The comment holds the line break
-+// after the tag. A parse without comments gives no node a comment, so the
-+// formatter leaves the comment out there, as it leaves out the others.
++// after the tag. A parse without comments does not give any node a comment,
++// so the formatter leaves the comment out there, as it leaves out the
++// others.
 +func (f *Formatter) tagLineComment(n *ast.TagNode) string {
 +	ret := f.formatCommentGroup(f.lineComment(n.Comment, n.Start))
 +	if cm := f.unheldLineComment(n.Start); cm != nil && f.existsComment {

@@ -26,15 +26,17 @@
  	// implicitKey counts the implicit keys that hold the node that the
  	// formatter writes. An implicit key sits on one line, so an alias
  	// there leaves out the comments after the name of its anchor.
-@@ -246,12 +265,47 @@
+@@ -246,12 +265,49 @@
  	// writes, which include the nodes of each anchor that an alias writes
  	// out.
  	held map[*token.Token]bool
 +	// leads holds the comments right before each token that follows a
 +	// comment line.
 +	leads map[*token.Token]commentLead
-+	// written holds each comment that the formatter has written from the
-+	// node that holds it, except those that unwriteLead took out again.
++	// written holds the comments that the formatter has written, whether or
++	// not a node holds them, except those that unwriteLead took out again.
++	// It leaves out the comment lines that unreadLead writes, which
++	// leadWritten holds, and the line comments that dropped holds.
 +	written map[*token.Token]bool
 +	// spent counts, for each token, the line breaks at the start of its
 +	// text in the map that belong to the comments before it that the
@@ -234,8 +236,8 @@
 +// lines between the first line and the colon line. The second holds the
 +// lines after the colon line. Each line of a group moves by the same
 +// count of spaces, so the leftmost line starts one column past the first
-+// token of n. A group whose lines start past that column stays. The lines
-+// of a group keep their place relative to each other. So a block
++// token of n. A group whose lines start past that column does not move. The
++// lines of a group keep their place relative to each other. So a block
 +// collection that an alias writes out keeps its entries.
 +func (f *Formatter) pairText(n *ast.MappingValueNode, before, after string) string {
 +	if n != f.pair {
@@ -254,10 +256,10 @@
 +	return joinLines(lines, breaks)
 +}
 +
-+// indentPast moves each line in lines that holds more than blanks right
-+// by the same count of spaces, so that the leftmost of those lines starts
-+// with indent spaces. It changes nothing when each of those lines starts
-+// with indent spaces or more.
++// indentPast moves each line in lines that is not empty right by the same
++// count of spaces. The leftmost of the lines that hold more than blanks then
++// starts with indent spaces. When each of these starts with indent spaces or
++// more, indentPast does not move a line.
 +func indentPast(lines []string, indent int) {
 +	least, ok := leastIndent(lines)
 +	if !ok || least >= indent {
@@ -290,7 +292,7 @@
 +
  // getIndentNum returns the indent of the lines of n. The first token of a
  // block mapping starts its first key, so the column of that token gives
- // the indent, also when the key starts with an alias, an anchor, a tag, or
+ // the indent. The key can start with an alias, an anchor, a tag, or the
 @@ -397,12 +585,25 @@
  	return ret
  }
@@ -355,11 +357,11 @@
 +}
 +
 +// unreadLead returns the comment lines right before tk that the parser
-+// does not read. Before is the text that the formatter wrote before them.
-+// Go-yaml writes an empty line for each of those lines, or nothing when
-+// the node holds a comment. The formatter writes the comment lines
-+// instead. A comment on the line of the token before them ends that line.
-+// When the formatter has written that comment from its node, the comment
++// does not read. The argument before is the text that the formatter wrote
++// before them. Go-yaml writes an empty line for each of those lines, or
++// nothing when the node holds a comment. The formatter writes the comment
++// lines instead. A comment on the line of the token before them ends that
++// line. When the formatter has written that comment from its node, the comment
 +// wrote its line break, so the lines start without it.
 +//
 +// When blanks follow the token before the lines, the scanner gives the
@@ -1002,7 +1004,7 @@
 +// markUnread adds the tokens of n, a flow sequence in brackets, to
 +// unread, and returns a function that takes them out again. Those are
 +// each "," and the "]". The parser refuses a comment line before one of
-+// them, so it never holds such a line. Niceyaml leaves the line out of
++// them, so no node holds such a line. Niceyaml leaves the line out of
 +// the tokens that it parses.
 +func (f *Formatter) markUnread(n *ast.SequenceNode) func() {
 +	tks := []*token.Token{n.End, trailingComma(n)}
@@ -1081,8 +1083,8 @@
 +// entryValueToken returns the last token of n, the value of a flow
 +// sequence entry, as lastValueToken finds it. When n is the single pair
 +// of the entry, as in "[x: b]", it returns the last token of the value of
-+// the pair, or of its key when the pair leaves out its value, as in
-+// "[? b]".
++// the pair. When the pair leaves out its value, as in "[? b]", it returns
++// the last token of its key.
 +func entryValueToken(n ast.Node) *token.Token {
 +	pair := flowSequencePair(n)
 +	if pair == nil {
@@ -1273,7 +1275,7 @@
 @@ -2051,11 +2845,12 @@
  // formatFlow writes n in flow style, so the text reads as the value of n
  // inside a flow collection. It writes each collection in flow style and
- // leaves out every comment, so the text has one line. The comments after
+ // leaves out the comments, so the text has one line. The comments after
 -// the name of the anchor of an alias are the exception. flowLead writes
 -// each of them at the end of a line, and the text then goes on to the
 -// next line. It keeps the text of each scalar that reads as the same
@@ -1282,8 +1284,8 @@
 +// the name of the anchor of an alias, the line comment of the name of an
 +// anchor inside it, and the line comment of a tag are the exceptions.
 +// flowLead and flowProps write each of them at the end of a line, and the
-+// text then goes on to the next line. It keeps the text of
-+// each scalar that reads as the same value inside a flow collection, and
++// text then continues on the next line. formatFlow keeps the text of each
++// scalar that reads as the same value inside a flow collection, and
 +// writes any other string as a double-quoted string.
  func (f *Formatter) formatFlow(n ast.Node) string {
  	switch nn := n.(type) {

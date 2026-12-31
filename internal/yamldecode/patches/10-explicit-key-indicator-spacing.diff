@@ -337,8 +337,8 @@
 +// that anchoredNull reports, as the anchor and the text of nullText. The
 +// anchor takes the place of the last property, and the text of the null
 +// follows it, because go-yaml reads an anchor only with a node on its
-+// line. Each line that held a property stays, with its comments, as
-+// in "? # c\n  &x null" for "? !t # c\n  &x". formatAnchoredNullProps
++// line. The text keeps each line that held a property, with its comments,
++// as in "? # c\n  &x null" for "? !t # c\n  &x". formatAnchoredNullProps
 +// returns the comment on the line of the last property apart. It leaves
 +// out the tags, because go-yaml reads "&x !t null" as the string "null".
 +func (f *Formatter) formatAnchoredNullProps(n ast.Node) (string, string) {

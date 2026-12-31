@@ -19,19 +19,28 @@
  	// block is the column, counted from 0, of the block collection that
  	// holds the node that the formatter writes, in the document of the
  	// node. At the root of the text, it is the indent that the formatter
-@@ -1585,7 +1597,10 @@
+@@ -1585,18 +1597,21 @@
+ // on one line. The text keeps the document column of each later line.
+ // Go-yaml's scanner ends a plain scalar at a later line that starts at or
  // left of the last key or `?` that it read, also inside a flow collection.
- // It quotes a plain scalar that holds a colon too, as in {":b": c} and
- // {a: ["b:c"]}. In a flow mapping, go-yaml's scanner reads the colon of
+-// It quotes a plain scalar that holds a colon too, as in {":b": c} and
+-// {a: ["b:c"]}. In a flow mapping, go-yaml's scanner reads the colon of
 -// most such scalars as the value indicator of a pair. The
-+// most such scalars as the value indicator of a pair. In
-+// any context, it quotes the key that mergeKey holds, as in
-+// "!!str \"<<\": x" and "\"b<<\": x". Without the quotes, go-yaml reads
-+// a merge key there, also at the end of the longer key "b<<". The
- // blanks and the line breaks around the scalar, and a line comment that
- // the parser dropped after it, keep their place. When flowPlain quotes
- // the scalar, it writes a space for each tab of the blanks right after
-@@ -1594,7 +1609,8 @@
+-// blanks and the line breaks around the scalar, and a line comment that
+-// the parser dropped after it, keep their place. When flowPlain quotes
+-// the scalar, it writes a space for each tab of the blanks right after
+-// it, as quoteTabs does. Go-yaml refuses a tab between a quoted key and
+-// its colon.
++// So flowPlain quotes such a scalar. It quotes a plain scalar that holds a
++// colon too, as in {":b": c} and {a: ["b:c"]}. In a flow mapping, go-yaml's
++// scanner reads the colon of most such scalars as the value indicator of a
++// pair. In any context, flowPlain quotes the key that mergeKey holds, as in
++// "!!str \"<<\": x" and "\"b<<\": x". Without the quotes, go-yaml reads a
++// merge key there, also at the end of the longer key "b<<". The blanks and
++// the line breaks around the scalar, and a line comment that the parser
++// dropped after it, keep their place. When flowPlain quotes the scalar, it
++// writes a space for each tab of the blanks right after it, as quoteTabs
++// does. Go-yaml refuses a tab between a quoted key and its colon.
  func (f *Formatter) flowPlain(n *ast.StringNode) string {
  	tk := n.Token
  	text := f.origin(tk)
@@ -81,10 +90,10 @@
 +		// niceyaml: a plain "<<" key of a pair without a colon can end its
 +		// line with a comment, as in "{<< # c\n  }". Go-yaml writes
 +		// the colon before that comment, as in "{<< :# c\n null# c\n  }".
-+		// With the colon on its line, the "<<" reads as a merge key. The
-+		// comment stays in the text of the key instead. The colon starts
-+		// the next line at the column of the token after the key, as it
-+		// does for "{&x << # c\n  }". The parser copies the comment onto
++		// With the colon on its line, the "<<" reads as a merge key. So the
++		// formatter keeps the comment in the text of the key. The colon
++		// starts the next line at the column of the token after the key, as
++		// it does for "{&x << # c\n  }". The parser copies the comment onto
 +		// the null, so the null leaves out that copy.
 +		if next := tokenAfter(keyEnd(n.Key)); next != nil && next.Position != nil {
 +			key += keyComment + strings.Repeat(" ", next.Position.Column-1)
@@ -131,17 +140,17 @@
  // explicit key, the comments after the name of that anchor end their
  // lines inside the key.
 +//
-+// A plain "<<" key under a tag goes into mergeKey while formatKeyText
-+// writes the key, as mergeKeyNode finds it. So flowPlain quotes it, as in
++// While formatKeyText writes a plain "<<" key under a tag, mergeKey holds
++// the key, as mergeKeyNode finds it. So flowPlain quotes it, as in
 +// "!!str \"<<\": x". The scanner reads such a "<<" as a string, because a
 +// tag other than "!" or "!!merge" makes it a scalar. Go-yaml reads "<<:"
 +// as a merge key after any tag. It refuses the merge key after a core
 +// scalar tag, as in "!!str <<: x", and it merges the value after any
 +// other tag. An alias key whose anchor holds a plain "<<" reads as the
-+// string "<<" too, so the text of that anchor takes the quotes, as in
++// string "<<" too. So the text of that anchor takes the quotes, as in
 +// "\"<<\": y" for the "*a : y" of "a: &a <<\n*a : y".
 +//
-+// A longer plain key that endsMergeKey reports goes into mergeKey too, with
++// mergeKey also holds a longer plain key that endsMergeKey reports, with
 +// or without a tag. The scanner reads such a key as a string, but go-yaml
 +// finds a merge key at its end, as in "b<<: x" and "<<:: x". So the text
 +// quotes it, as in "\"b<<\": x" and "\"<<:\": x".
@@ -256,18 +265,18 @@
 +	return value != "<<" && strings.HasSuffix(strings.TrimRight(value, " :"), "<<")
 +}
 +
-+// mergeKeyBeforeContinuedValue reports whether n, a tag that stringTag
-+// reports, holds the scalar of mergeKey on an implicit key of a block
-+// mapping before a value that continuedValue reports, as in "!!str <<: |",
-+// "!!str <<: x\n  y", and "!!str b<<: |". The tag can hold the scalar
-+// through an alias, as in "!!str *a : |" when a anchors a plain "<<" or
-+// "b<<". The tag can also sit in the anchor of an alias key, as in
-+// "*a : |" when a anchors "!!str <<" or "!!str b<<".
++// mergeKeyBeforeContinuedValue reports whether n, a tag, holds the scalar of
++// mergeKey on an implicit key of a block mapping, as in "!!str <<: |",
++// "!!str <<: x\n  y", and "!!str b<<: |". It reports true only when
++// stringTag reports the tag and continuedValue reports the value of the key.
++// The tag can hold the scalar through an alias, as in "!!str *a : |" when a
++// anchors a plain "<<" or "b<<". The tag can also sit in the anchor of an
++// alias key, as in "*a : |" when a anchors "!!str <<" or "!!str b<<".
 +// mergeKeyNode follows each alias on the way. niceyaml: go-yaml refuses a
 +// tagged key before such a value, as in "!!str \"<<\": |". It reads
-+// "\"<<\": |" with the key "<<" and "\"b<<\": |" with the key "b<<", as
-+// the decoder reads the keys. A double-quoted scalar reads as a string, so
-+// the text of such a key leaves out the tag.
++// "\"<<\": |" with the key "<<" and "\"b<<\": |" with the key "b<<", as the
++// decoder reads the keys. A double-quoted scalar reads as a string, so the
++// text of such a key leaves out the tag.
 +func (f *Formatter) mergeKeyBeforeContinuedValue(n *ast.TagNode) bool {
 +	pair := f.mergePair
 +	if pair == nil || f.flow > f.keyFlow || isExplicitKey(pair.Key) || !hasColon(pair) || !stringTag(n) {
@@ -353,12 +362,12 @@
 +			// niceyaml: an alias key writes the "<<" of its anchor, or a
 +			// longer key such as "b<<", without the str tag of the anchor
 +			// before a continued value, as formatTagBody writes the key.
-+			// The line comment of the tag stays.
++			// The text keeps the line comment of the tag.
 +			return f.flowProps("", f.flowComment(f.lineComment(nn.Comment, nn.Start)), f.formatFlow(nn.Value))
 +		}
  		if f.aliasThroughTag(nn) {
  			// niceyaml: the text writes the alias without the tag, as
- 			// formatTag does. The line comment of the tag stays.
+ 			// formatTag does. It keeps the line comment of the tag.
 @@ -8048,6 +8264,7 @@
  		}
  		return "{" + joinFlow(entries) + "}"
@@ -370,7 +379,7 @@
 @@ -8219,7 +8436,8 @@
  
  // formatFlowString writes n as text that reads as the same string inside a
- // flow collection. A quoted string on one line keeps its text, and so does a
+ // flow collection. A quoted string on one line keeps its text. So does a
 -// plain string on one line without a flow indicator or a colon.
 +// plain string on one line without a flow indicator or a colon, unless
 +// mergeKey holds it.

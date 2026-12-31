@@ -261,7 +261,7 @@
  }
  
  // liftedLines writes layout, the text from the "?" of an explicit key to
-@@ -9224,10 +9247,32 @@
+@@ -9224,10 +9247,33 @@
  	return f.flowProps(anchor, g, tag+" "+strings.TrimLeft(text, " \t\r\n"))
  }
  
@@ -275,11 +275,12 @@
 +}
 +
 +// nameGroup returns the comment group of the name of n, an anchor. That
-+// group holds the comment on the line of the anchor. The parser moves it
-+// to n when the node of n starts on a later line and its text goes on the
-+// line of the anchor, as in "a: &x # l\n  1". Then nameGroup returns the
-+// comments of n on the line of n or after it. The comment lines above n
-+// are the head comment of n, which headComment writes.
++// group holds the comment on the line of the anchor. The parser can move
++// it to n, as for "a: &x # l\n  1". It does so when the node of n starts
++// on a later line and go-yaml writes the text of that node on the line of
++// the anchor. Then nameGroup returns the comments of n on the line of n or
++// after it. The comment lines above n are the head comment of n, which
++// headComment writes.
 +func nameGroup(n *ast.AnchorNode) *ast.CommentGroupNode {
 +	if g := n.Name.GetComment(); g != nil {
 +		return g

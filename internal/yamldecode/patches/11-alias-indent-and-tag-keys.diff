@@ -144,7 +144,7 @@
 +// form, such as "!<tag:x,2000:int>" for "!!int". The decoder reads a null
 +// under such a tag as an empty string. Go-yaml reads a tag without content
 +// as a null. So the formatter writes `""` after the tag of such a null key,
-+// as in "? !<tag:x,2000:int> \"\"\n: 1", and an anchor of the key goes
++// as in "? !<tag:x,2000:int> \"\"\n: 1". It writes an anchor of the key
 +// before the tag.
 +func customStringTag(tag *ast.TagNode) bool {
 +	return tag.Directive != nil && !yamlscan.CoreDirective(tag)
@@ -228,8 +228,8 @@
  	}
 @@ -1582,10 +1728,12 @@
  // follows it, because go-yaml reads an anchor only with a node on its
- // line. Each line that held a property stays, with its comments, as
- // in "? # c\n  &x null" for "? !t # c\n  &x". formatAnchoredNullProps
+ // line. The text keeps each line that held a property, with its comments,
+ // as in "? # c\n  &x null" for "? !t # c\n  &x". formatAnchoredNullProps
 -// returns the comment on the line of the last property apart. It leaves
 -// out the tags, because go-yaml reads "&x !t null" as the string "null".
 +// returns the comment on the line of the last property apart. It writes a
@@ -328,7 +328,7 @@
 +
  // splitCommentGroup splits the comments of g at tk. It returns a group of
  // the comments that come before tk in the document, and a group of the
- // others. Each group is nil when it holds no comment.
+ // others. Each group is nil when it does not hold a comment.
 @@ -2074,6 +2258,12 @@
  		}
  		return start + text
@@ -510,7 +510,7 @@
  			if body := strings.TrimRight(formatted, "\r\n"); f.aliasComment(n) != nil && !strings.ContainsAny(body, "\r\n") {
  				// The line comment of the alias holds the line break that
 @@ -2805,6 +3075,15 @@
- 				// the comment stays on the line of the alias.
+ 				// the comment remains on the line of the alias.
  				formatted = body
  			}
 +			if body := strings.TrimRight(formatted, " \t"); endsWithLineBreak(body) {
@@ -571,17 +571,23 @@
  // aliasComment returns the line comment of n, an alias that the formatter
  // writes out, or nil when n does not have one. The parser gives that
  // comment to the name of the alias, which the text of the anchor takes the
-@@ -2889,7 +3200,9 @@
+@@ -2889,10 +3200,12 @@
+ // lines, so flowLead writes them first. A blank comes before the "#" of
+ // the first comment. When n starts its line after a comment, the blanks
  // are the indent of that line, and the first comment keeps them. The
- // anchor follows on a line of its own at the column of n. The parser
- // reads a line of a flow collection that starts at that column, because
+-// anchor follows on a line of its own at the column of n. The parser
+-// reads a line of a flow collection that starts at that column, because
 -// the document starts n at it. An implicit key sits on one line, so
-+// the document starts n at it. In the flow text of an outer alias, the
-+// anchor takes the column that flowIndent holds when that column lies
-+// further right, as flowProps does. An implicit key sits on one line, so
- // flowLead leaves the comments out inside one.
+-// flowLead leaves the comments out inside one.
++// anchor follows on a line of its own at the column of n. The parser reads a
++// line of a flow collection that starts at that column, because the document
++// starts n at it. In the flow text of an outer alias, the anchor takes the
++// column that flowIndent holds when that column lies further right, as
++// flowProps does. An implicit key sits on one line, so flowLead leaves the
++// comments out inside one.
  //
  // The text of the anchor can hold the lines of an alias inside it, at
+ // the columns that alias has in the document of the anchor. flowLead
 @@ -2912,7 +3225,7 @@
  	if trimmed := strings.TrimRight(blanks, " \t"); !endsWithLineBreak(trimmed) && !f.afterCommentLine(n.Start) {
  		blanks = trimmed + " "

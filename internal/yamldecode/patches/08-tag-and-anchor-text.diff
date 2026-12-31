@@ -164,8 +164,8 @@
 +		if anchor.Start.Position.Line == n.Start.Position.Line {
 +			// niceyaml: the anchor takes the column of the tag, so the
 +			// text leaves out the blanks between the two. With them, the
-+			// key of "!!map  &x : 1" would stand to the right of the
-+			// other keys of its mapping.
++			// key of "!!map  &x : 1" stands to the right of the other keys
++			// of its mapping.
 +			text = strings.TrimLeft(text, " \t")
 +		}
 +		return start + text
@@ -225,8 +225,8 @@
  	text := f.formatNode(value)
 @@ -1599,7 +1704,18 @@
  		// A node without text, such as the value that the parser gives a
- 		// secondary tag before the end of a flow entry, gives the
- 		// properties no line to move to.
+ 		// secondary tag before the end of a flow entry, does not give the
+ 		// properties a line to move to.
 -		return anchor + comment + tagText + text
 +		switch {
 +		case !tagFirst:
@@ -312,9 +312,9 @@
 +				// formatter formats does not hold one. The anchor then
 +				// writes its comments from its nodes, in the way that the
 +				// formatter writes the comments of a node that holds
-+				// one. The comments after the name of the anchor belong
-+				// to no node of the anchor, and they end the line of the
-+				// name. The alias writes them before the anchor.
++				// one. The comments after the name of the anchor do not
++				// belong to a node of the anchor, and they end the line of
++				// the name. The alias writes them before the anchor.
 +				lead := anchorLead(node)
 +				exists := f.existsComment
 +				f.existsComment = exists || hasComment(node) || len(lead) > 0
@@ -334,7 +334,7 @@
 +				// The line comment of the alias holds the line break that
 +				// ends the line of the alias. It takes the place of the
 +				// line breaks after the text of an anchor on one line, so
-+				// the comment stays on the line of the alias.
++				// the comment remains on the line of the alias.
 +				formatted = body
 +			}
  			indent := n.GetToken().Position.IndentNum
@@ -484,7 +484,7 @@
 +
 +// formatFlow writes n in flow style, so the text reads as the value of n
 +// inside a flow collection. It writes each collection in flow style and
-+// leaves out every comment, so the text has one line. The comments after
++// leaves out the comments, so the text has one line. The comments after
 +// the name of the anchor of an alias are the exception. flowLead writes
 +// each of them at the end of a line, and the text then goes on to the
 +// next line. It keeps the text of each scalar that reads as the same

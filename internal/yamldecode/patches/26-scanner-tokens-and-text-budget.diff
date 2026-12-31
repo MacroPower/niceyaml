@@ -629,8 +629,8 @@
 -// read in origins, when origins is not nil. A caller that formats many nodes
 -// of one parse hands in the same Origins each time.
 +// The budget, when it is not nil, bounds the text that the formatter
-+// writes for aliases, as [Budget] describes. The formatter writes no
-+// further alias once a bound of budget has run out.
++// writes for aliases, as [Budget] describes. After a bound of budget has run
++// out, the formatter does not write another alias.
 +//
 +// The formatter looks up what it writes for each token in origins. When no
 +// element holds the first token of n or the token before it, the formatter
@@ -665,16 +665,16 @@
  	formatter.move(skip)
  	formatter.anchorNodeMap = anchorNodeMap
  	formatter.aliasKey = key
-@@ -58,6 +67,71 @@
+@@ -58,6 +67,72 @@
  	return formatter.format(n)
  }
  
 +// Budget bounds the text that [FormatNodeWithResolvedAlias] writes for
-+// aliases. The formatter takes the text of each alias off Bytes once it
-+// has written that text, indent included. An alias takes the length of
-+// its text less the bytes that the aliases inside it took, so each byte
-+// of alias text counts once, and the inner aliases of a nested expansion
-+// take their text before the outer alias builds its own.
++// aliases. After the formatter has written the text of an alias, it takes
++// the length of that text, indent included, off Bytes. It first subtracts
++// the bytes that the aliases inside the text took, so each byte of alias
++// text counts once. The inner aliases of a nested expansion take their text
++// before the outer alias builds its own.
 +//
 +// The formatter counts the levels of each mapping and sequence that it
 +// enters, from the node that it formats, through the content of each
@@ -684,10 +684,11 @@
 +	// Alias is the outermost alias that the formatter was writing when a
 +	// bound ran out, or nil while no bound has run out.
 +	Alias *ast.AliasNode
-+	// Bytes holds the bytes that the formatter may still write for
-+	// aliases. The text bound has run out once it is below zero.
++	// Bytes is the count of bytes that the formatter can still write for
++	// aliases. The text bound has run out when Bytes is negative.
 +	Bytes int
-+	// Depth is the most levels that the text of an alias may nest.
++	// Depth is the highest count of levels that the text of an alias can
++	// nest.
 +	Depth int
 +	// Whole reports that the node that the formatter formats is itself
 +	// the text of an alias, such as a node that the decoder reached
@@ -774,7 +775,7 @@
 @@ -391,7 +476,10 @@
  	// commentIndent is the indent of the alias whose text ends its line,
  	// when the formatter has written only comments after that text. It is
- 	// -1 otherwise. A comment line deeper than the alias would read as the
+ 	// -1 otherwise. A comment line deeper than the alias reads as the
 -	// content of a block scalar that ends the text of the alias.
 +	// content of a block scalar that ends the text of the alias. When the
 +	// alias leads to a block scalar that the text keeps in block form,
@@ -783,22 +784,27 @@
  	commentIndent int
  	// moved holds the tokens of the comments that the formatter wrote
  	// ahead of the entry of a flow collection that holds them. The
-@@ -407,14 +495,11 @@
+@@ -407,17 +495,14 @@
  	// writes, which include the nodes of each anchor that an alias writes
  	// out.
  	held map[*token.Token]bool
 -	// leads holds the comments right before each token that follows a
 -	// comment line.
 -	leads map[*token.Token]commentLead
- 	// written holds each comment that the formatter has written from the
- 	// node that holds it, except those that unwriteLead took out again.
+ 	// written holds the comments that the formatter has written, whether or
+ 	// not a node holds them, except those that unwriteLead took out again.
+ 	// It leaves out the comment lines that unreadLead writes, which
+ 	// leadWritten holds, and the line comments that dropped holds.
  	written map[*token.Token]bool
- 	// spent counts, for each token, the line breaks at the start of its
+-	// spent counts, for each token, the line breaks at the start of its
 -	// text in the map that belong to the comments before it that the
-+	// text from textOf that belong to the comments before it that the
- 	// formatter wrote although no node holds them, as spend records them.
+-	// formatter wrote although no node holds them, as spend records them.
++	// spent counts, for each token, line breaks at the start of its text
++	// from textOf, as spend records them. They belong to the comments before
++	// the token that the formatter wrote although no node holds them.
  	spent map[*token.Token]int
  	// unread holds the tokens of the flow collections that the formatter
+ 	// is writing, as markUnread, entryComma, formatFlowMappingEntry, and
 @@ -529,58 +614,60 @@
  	prev *token.Token
  }
@@ -924,9 +930,9 @@
 +}
 +
 +// readLineBreaks adds to o the line break that ends the line of first and of
-+// each token after it, when one of them or a token that the parser dropped
-+// holds a CRLF. It reads the tokens from the last to the first, so its cost
-+// does not depend on the length of a line.
++// each token after it. It adds them only when one of these tokens or a token
++// that the parser dropped holds a CRLF. It reads the tokens from the last to
++// the first, so its cost does not depend on the length of a line.
 +func (o *Origins) readLineBreaks(first *token.Token) {
 +	var (
 +		tks  []*token.Token
@@ -1014,7 +1020,7 @@
 +// "[a]: b". The "?" links to the token before it, but that token does not
 +// link to the "?". So a read from another token does not find the "?". When
 +// an Origins holds the token before the "?", it holds the rest of the parse
-+// too. ReadParse then adds only an empty text for the "?". It does not add a
++// too. Then readParse adds only an empty text for the "?". It does not add a
 +// result of flowEnd, because flowEnd takes the result of the token after the
 +// "?".
 +//
@@ -1105,9 +1111,9 @@
 +}
 +
 +// indentAlias lays out text, the text of the anchor of an alias at indent,
-+// with the indent of the alias. The first line follows the alias on its
-+// line, or it is empty when text starts with a line break, so it stays as
-+// it is. Each later line that is not empty takes indent spaces. Each
++// with the indent of the alias. The first line follows the alias on its line,
++// or it is empty when text starts with a line break, so the layout does not
++// indent it. Each later line that is not empty takes indent spaces. Each
 +// "\r\n", each "\n", and each lone "\r" of text ends a line. The layout keeps
 +// each "\r\n", so the lines of the alias end as the lines of the anchor do. It
 +// writes "\n" for a lone "\r".
@@ -1164,9 +1170,9 @@
 +	return b.String()
 +}
 +
- // indentPast moves each line in lines that holds more than blanks right
- // by the same count of spaces, so that the leftmost of those lines starts
- // with indent spaces. It changes nothing when each of those lines starts
+ // indentPast moves each line in lines that is not empty right by the same
+ // count of spaces. The leftmost of the lines that hold more than blanks then
+ // starts with indent spaces. When each of these starts with indent spaces or
 @@ -1116,7 +1377,7 @@
  
  // origin returns the text that the formatter writes for tk. The parser adds an
@@ -1227,8 +1233,8 @@
  // from the first comment to the last one that the formatter has written.
 -// The text of tk in the map starts with a line break for each line
 +// The text of tk from textOf starts with a line break for each line
- // break of the comments right before tk. A comment that the formatter
- // leaves out before a written one takes no line, so its line breaks count
+ // break of the comments right before tk. A comment that the formatter leaves
+ // out before a written one does not take a line, so its line breaks count
  // too.
 @@ -1250,24 +1508,6 @@
  	return text[:open] + scalar + strings.ReplaceAll(rest[:blanks], "\t", " ") + rest[blanks:]
@@ -1318,8 +1324,8 @@
 +// "<<". ParseBytes reads the key as a merge key, as the scanner does. The
 +// implicit key "<<: {a: 1}" reads as a merge in each parse.
  //
- // The blanks and the line breaks before the `?` stay. The props of the
- // key and the "<<" take the place of the `?`, on one line. Each comment
+ // The text keeps the blanks and the line breaks before the `?`. The props of
+ // the key and the "<<" take the place of the `?`, on one line. Each comment
 @@ -3241,7 +3494,7 @@
  	if !hasColon(n) {
  		return ""
@@ -1347,10 +1353,10 @@
 +// the colon, so the text of a `?` alone does not hold them. A colon on the
 +// line of the `?` reads as part of the key, so the text "?: 1" reads as
 +// the key "?". The parser also refuses a colon on the line of a local tag.
-+// A comment on the line of the `?` stays on the line of the key, and a
-+// comment after the colon stays after the colon. The parser gives the key
++// A comment on the line of the `?` remains on the line of the key, and a
++// comment after the colon remains after the colon. The parser gives the key
 +// the comment after the colon, or else the comment of the line of the `?`.
-+// A null after a `?` alone then holds no comment, so the formatter takes
++// A null after a `?` alone then does not hold a comment, so the formatter takes
 +// the comment of the line of the `?` from the token after the `?`.
  //
  // The comment lines in above stand between the key and the colon, and
@@ -1431,7 +1437,7 @@
  		case token.SequenceStartType, token.MappingStartType:
  			depth++
  		case token.SequenceEndType, token.MappingEndType:
-@@ -4069,11 +4336,11 @@
+@@ -4069,14 +4336,14 @@
  // can become content of a block scalar. Without a comment, the formatter
  // writes a line break before the colon. The line break after the colon
  // line then comes from the value or from the text of the next entry.
@@ -1442,10 +1448,16 @@
 -// collection, as in "? &x\n? b". After an implicit null, the formatter
 +// The scanner of internal/yamlscan gives the line break and the indent
 +// before a `?` to the text of the `?`, as in "\n?" for "? &x\n? b".
-+// After an implicit null, the formatter
- // writes them after the colon line, as lineAfter returns them, unless the
- // pair stands in a flow collection of the document. There, a "," or a
- // closing bracket can follow the colon on its line.
+-// writes them after the colon line, as lineAfter returns them, unless the
+-// pair stands in a flow collection of the document. There, a "," or a
+-// closing bracket can follow the colon on its line.
++// After an implicit null, the formatter writes them after the colon line, as
++// lineAfter returns them, but not when the pair stands in a flow collection
++// of the document. There, a "," or a closing bracket can follow the colon on
++// its line.
+ //
+ // The text of a value on the colon line can end with its line break and
+ // the indent of the next entry. The formatter does not add a line break
 @@ -4151,7 +4418,7 @@
  	}
  	if end < 0 {
@@ -1455,15 +1467,19 @@
  			after += f.lineAfter(keyEnd(explicit))
  		}
  		return text + lineBreak + line[:colon], after
-@@ -4197,9 +4464,9 @@
+@@ -4197,11 +4464,11 @@
+ 
+ // lineAfter returns the line break and the indent that the text of the
  // token after tk lacks to start its own line. It returns "" when that text
- // starts with a line break before any other text but blanks, when the
- // token stands on the line of tk, when no token follows tk, and for a nil
+-// starts with a line break before any other text but blanks, when the
+-// token stands on the line of tk, when no token follows tk, and for a nil
 -// tk. Go-yaml's lexer leaves the line break and
 -// the indent before a `?` out of the text of the `?` after some tokens,
 -// such as the name of an anchor, as in "? &x\n? b". The indent that
-+// tk. The scanner of internal/yamlscan gives the line break and the
-+// indent before a `?` to the text of the `?`, as in "\n?" for
++// starts with a line break, or with blanks and a line break. It also
++// returns "" when the token stands on the line of tk, when no token follows
++// tk, and when tk is nil. The scanner of internal/yamlscan gives the line
++// break and the indent before a `?` to the text of the `?`, as in "\n?" for
 +// "? &x\n? b", so lineAfter returns "" for such a `?`. The indent that
  // lineAfter returns brings the token to its column, past the blanks that
  // its text starts with.
@@ -1495,12 +1511,13 @@
  func (f *Formatter) formatNullKey(key *ast.MappingKeyNode) (string, string) {
  	text := f.keyIndicator(key.Start)
  	var above string
-@@ -4642,6 +4910,29 @@
+@@ -4642,6 +4910,30 @@
  	}
  }
  
 +// aliasKey reports whether key, past the `?` of an explicit key, tags,
 +// and anchors, is an alias.
++//
 +// niceyaml: ParseBytes reads a plain "<<" under the `?` of an explicit
 +// key as a merge key, as in "? <<\n: x". So the text of an explicit alias
 +// key of a "<<" string quotes the "<<", as the text of an implicit key
@@ -1525,7 +1542,7 @@
  // isExplicitKey reports whether key is an explicit key, a key that
  // stands under a `?`.
  func isExplicitKey(key ast.Node) bool {
-@@ -4652,10 +4943,10 @@
+@@ -4652,14 +4943,14 @@
  // formatKey writes the key of n without the comment of the key, which
  // follows the colon. The text of the key comes from formatKeyText. Under
  // the `?` of an explicit key in a block mapping, the key keeps the line
@@ -1536,10 +1553,18 @@
 +// breaks before the colon of n. The scanner of internal/yamlscan puts the
 +// line break after a plain scalar into the text of that scalar. It leaves
 +// the line breaks out of the text of an alias name, a quoted scalar, and
-+// the end of a flow collection. So formatKey writes them from the line of the colon when the
- // text of the key does not end its line. The parser refuses a flow
- // collection with a colon on its line after the `?`. Each line break that
- // formatKey writes there is a CRLF when the document holds one between the
+-// text of the key does not end its line. The parser refuses a flow
+-// collection with a colon on its line after the `?`. Each line break that
+-// formatKey writes there is a CRLF when the document holds one between the
+-// key and the colon, as lineBreakIn returns it.
++// the end of a flow collection. So formatKey writes them from the line of
++// the colon when the text of the key does not end its line. The parser
++// refuses a flow collection with a colon on its line after the `?`. Each
++// line break that formatKey writes there is a CRLF when the document holds
++// one between the key and the colon, as lineBreakIn returns it.
+ //
+ // When the text of the key ends its line, formatKey writes the indent of
+ // the colon line after the line break, in place of any indent that the
 @@ -4733,7 +5024,7 @@
  // takes double quotes, as mergeKeyWithoutColon describes.
  func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode) string {
@@ -1597,10 +1622,10 @@
  	} else {
  		ret += f.formatCommentGroup(n.Comment) + f.keyLineStart(n)
  	}
-+	// niceyaml: the text of each pair goes to the end of a builder. So the
++	// niceyaml: formatMapping adds the text of each pair to a builder. So the
 +	// formatter does not copy the text that it wrote before the pair. The
-+	// comma and the pair of a flow mapping read only the end of that text,
-+	// as textEnd gives it.
++	// comma and the pair of a flow mapping read only the end of that text, as
++	// textEnd gives it.
 +	var b strings.Builder
 +	b.WriteString(ret)
  	for i, value := range values {
@@ -1633,8 +1658,8 @@
  
  // entryComma writes comma, the "," before a pair of n, a flow mapping.
 -// Before is the text that the formatter wrote before comma.
-+// Before is the end of the text that the formatter wrote before comma, as
-+// textEnd gives it.
++// The argument before is the end of the text that the formatter wrote
++// before comma, as textEnd gives it.
  //
  // niceyaml: the parser refuses a comment line before a "," of a flow
  // mapping. So niceyaml leaves such a line out of the tokens that the
@@ -1654,9 +1679,9 @@
 -// formatCommentsFirst writes it. Before is the text that the formatter
 -// wrote before n, and start is the first token of n, as flowEntryStart
 -// finds it.
-+// formatCommentsFirst writes it. Before is the end of the text that the
-+// formatter wrote before n, as textEnd gives it, and start is the first
-+// token of n, as flowEntryStart finds it.
++// formatCommentsFirst writes it. The argument before is the end of the text
++// that the formatter wrote before n, as textEnd gives it, and start is the
++// first token of n, as flowEntryStart finds it.
  //
  // niceyaml: the parser refuses a comment line where a flow mapping
  // expects a key. So niceyaml leaves such a line out of the tokens that
@@ -1720,7 +1745,7 @@
  //
  // It also holds for an alias of a null under the core tag of nulls or of
  // binary data. The decoder reads such an alias as a null or as empty bytes,
-@@ -6522,12 +6832,13 @@
+@@ -6522,13 +6832,14 @@
  // block scalar too, such as [104 105] for "!!binary |\n  aGk=". It also
  // holds for a null under a collection tag, such as "" for "!!seq". Under a
  // tag that textTag reports, it is the text of value, or "" for a null.
@@ -1736,10 +1761,12 @@
 +// "c: !!str null" as {c: ""} and "c: !!str 0x10" as {c: "16"}. So under
 +// such a tag the alias writes that string double-quoted, as in
 +// "c: !!str \"null\"" when x anchors "!t null" and "c: !!str \"16\""
-+// when x anchors "!!int 0x10". Both read the text of a
- // scalar after a tag that customStringTag reports, so that tag keeps the
+-// scalar after a tag that customStringTag reports, so that tag keeps the
++// when x anchors "!!int 0x10". Both go-yaml and the decoder read the text of
++// a scalar after a tag that customStringTag reports, so that tag keeps the
  // text of value under a tag that textTag reports.
  //
+ // Under the core tag of nulls, the text of a null is "null", whatever tag
 @@ -6574,9 +6885,13 @@
  		return "", true
  	}
@@ -1775,7 +1802,7 @@
  //
  // With comments, formatMappingKey leaves such a comment to its caller. The
  // comment takes the line break after it along. The text of the node then
-@@ -7672,28 +7987,43 @@
+@@ -7672,28 +7987,42 @@
  		next.Position.Line == tk.Position.Line
  }
  
@@ -1807,12 +1834,16 @@
 +// Below a comment line, the scanner gives the indent of a `?` that starts
 +// its line to the text of the `?`, and the line break before it to the
 +// comment, as in "  ?" for "- ? a\n  # c\n  ? b". With comments, the
-+// formatter writes
- // those comments, and each ends its line. A `?` at column 0 reads as a
- // key of an outer mapping. So keyIndicator writes the indent of a `?`
- // whose text holds a line break before it, as keyLineIndent finds it. It
- // also writes the indent of the `?` of an entry of a block mapping after
- // the comments that the formatter writes.
+-// those comments, and each ends its line. A `?` at column 0 reads as a
+-// key of an outer mapping. So keyIndicator writes the indent of a `?`
+-// whose text holds a line break before it, as keyLineIndent finds it. It
+-// also writes the indent of the `?` of an entry of a block mapping after
+-// the comments that the formatter writes.
++// formatter writes those comments, and each ends its line. A `?` at column 0
++// reads as a key of an outer mapping. So keyIndicator writes the indent of a
++// `?` whose text holds a line break before it, as keyLineIndent finds it. It
++// also writes the indent of the `?` of an entry of a block mapping after the
++// comments that the formatter writes.
 +//
 +// Above a line of spaces or tabs, the text of a `?` also holds the line
 +// break after it. Go-yaml reads a `?` that ends its line as a plain scalar,
@@ -1838,8 +1869,8 @@
 +		// niceyaml: below a comment line, the scanner gives the `?` the
 +		// indent of its line, as in "  ?". The line that the formatter
 +		// wrote can hold the indent of the comment already, when it leaves
-+		// the comment out. The `?` then drops the blanks that would push
-+		// it past its column.
++		// the comment out. The `?` then drops the blanks that push it past
++		// its column.
 +		if over := len(f.keyLine) + len(blanks) - (tk.Position.Column - 1); over > 0 {
 +			cut := min(over, len(blanks))
 +			text, blanks = text[cut:], blanks[cut:]
@@ -1856,10 +1887,10 @@
  	var after *ast.CommentGroupNode
  	if !n.IsFlowStyle {
 @@ -7798,24 +8131,31 @@
- 	// of a line comment. A "}" there starts its line at column 0, outside
+ 	// break of a line comment. A "}" there starts its line at column 0, outside
  	// the block node that holds the flow sequence.
  	closePair := false
-+	// niceyaml: the text of each entry goes to the end of a builder. So the
++	// niceyaml: formatSequence adds the text of each entry to a builder. So the
 +	// formatter does not copy the text that it wrote before the entry. The
 +	// entry of a flow sequence reads only the end of that text, as textEnd
 +	// gives it.
@@ -1897,8 +1928,8 @@
  // formatSequenceEntry does. It writes the value of n with
 -// formatCommentsFirst. Before is the text that the formatter wrote before
 -// n.
-+// formatCommentsFirst. Before is the end of the text that the formatter
-+// wrote before n, as textEnd gives it.
++// formatCommentsFirst. The argument before is the end of the text that the
++// formatter wrote before n, as textEnd gives it.
  //
  // The parser gives the comment lines above the value of n to the value as
  // its head comment, as in "[\n# c\n2 # d\n]". That comment takes the
@@ -1949,7 +1980,7 @@
 +				f.outer = n
 +			}
  			f.aliases++
-+			// The alias takes its text off the budget once the text holds
++			// The alias takes its text off the budget when the text holds
 +			// its indent and its place, less what the aliases inside took.
 +			// An alias that the budget refuses before it writes its text
 +			// has taken that text already.

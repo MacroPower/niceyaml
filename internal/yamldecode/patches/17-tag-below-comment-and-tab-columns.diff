@@ -1,7 +1,7 @@
 --- a/format/format.go
 +++ b/format/format.go
 @@ -424,6 +424,11 @@
- 	// them.
+ 	// formatter wrote before that `?` on its line. markKey records both.
  	keyStart *token.Token
  	keyLine  string
 +	// liftedTag is a tag that the formatter writes before the plain
@@ -91,8 +91,8 @@
  	}
  	if strings.ContainsAny(lead, "\r\n") {
 @@ -3520,25 +3534,131 @@
- // local tag only when the tag comes right before the scalar. So it reads
- // that text as the integer 1, and "&x !t 1" as the string "1". Both
+ // by a local tag only when the tag comes right before the scalar. So it
+ // reads that text as the integer 1, and "&x !t 1" as the string "1". Both
  // props belong to one node, so the swapped text reads as the same node.
 +//
 +// A comment can stand between the place of the tag and a plain scalar
@@ -136,8 +136,8 @@
  }
  
 +// liftsTag reports whether the formatter writes n, a tag, right before
-+// its node, a plain scalar, and not in its own place. The tag and the
-+// scalar must be ones that localScalar returns. A comment that the
++// its node, a plain scalar, and not in its own place. For the tag,
++// localScalar must return the token of the scalar. A comment that the
 +// formatter writes must stand between the tag and the scalar, on the line
 +// of the tag or on a line below it. An implicit key sits on one
 +// line, and a parse without comments writes none, so neither lifts a tag.
@@ -257,7 +257,7 @@
  		anchor := f.flowText(nn.Start) + f.flowText(name)
  		nameComment := f.nameComment(nn)
 +		if tag, ok := nn.Value.(*ast.TagNode); ok && localScalar(tag) != nil && localScalar(tag) == tag.Value.GetToken() {
-+			// The tag goes right before its plain scalar, as
++			// The text holds the tag right before its plain scalar, as
 +			// flowTagProps writes it, and one comment ends the line of
 +			// the anchor.
 +			g := f.flowComment(joinComments(nameComment, f.lineComment(tag.Comment, tag.Start)))
@@ -273,9 +273,9 @@
 +// flowTagProps writes the tag n after anchor, the flow text of the anchor
 +// of n or "", before text, the flow text of the node of n, as flowProps
 +// writes props. The line comment g of the props can end their line above
-+// a plain scalar that localScalar returns. The tag then goes right before
-+// the scalar, as joinTagNode writes it, and the comment ends the line of
-+// the anchor, or a line of its own.
++// a plain scalar that localScalar returns. flowTagProps then writes the tag
++// right before the scalar, as joinTagNode does, and the comment ends the
++// line of the anchor, or a line of its own.
 +func (f *Formatter) flowTagProps(n *ast.TagNode, anchor string, g *ast.CommentGroupNode, text string) string {
 +	tag := f.flowText(n.Start)
 +	if g == nil || localScalar(n) == nil {

@@ -19,7 +19,7 @@
  func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
  	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow == 0 && !hasColon(n) {
  		return f.formatCommentGroup(n.Comment) +
-@@ -499,12 +511,97 @@
+@@ -499,12 +511,98 @@
  			// The parser copies the comment of the key onto the null.
  			value = after + f.origin(null.Token)
  		}
@@ -53,14 +53,15 @@
 +}
 +
 +// colonTail returns the text after the ":" of the colon of n when that
-+// text holds a line break, and "" otherwise. The colon token holds the
-+// spaces and the tabs after the colon, the line break that ends its line,
-+// and the lines of blanks alone that follow, when blanks follow the colon
-+// or a line of blanks alone follows its line. The token after the colon
-+// then holds only the indent of its own line. The formatter writes the
-+// colon as ":", so the value or the next entry needs that text to start
-+// its own line. The formatter writes the tail after the null of an
-+// implicit null, so that "null" stays on the line of the key.
++// text holds a line break, and "" otherwise. When blanks follow the colon,
++// or when a line of blanks alone follows its line, the colon token holds
++// more than the ":". It then holds the spaces and the tabs after the colon,
++// the line break that ends its line, and the lines of blanks alone that
++// follow. The token after the colon then holds only the indent of its own
++// line. The formatter writes the colon as ":", so the value or the next
++// entry needs that text to start its own line. The formatter writes the tail
++// after the "null" of an implicit null, so the "null" follows the colon on
++// its line.
 +//
 +// The tail is "" when the pair has no colon. The last token of a flow
 +// key that the document writes without a colon can hold a ":" and a

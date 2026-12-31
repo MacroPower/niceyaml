@@ -98,8 +98,8 @@
 +}
 +
 +// closingBrace writes the end of n, a flow mapping, after inner, the part
-+// of the foot comment of n that comes before that end. Before is the text
-+// that the formatter wrote before them.
++// of the foot comment of n that comes before that end. The argument before
++// is the text that the formatter wrote before them.
 +//
 +// niceyaml: the parser refuses a comment line before the "}" of a flow
 +// mapping or before a "," right before the "}". So niceyaml leaves such
@@ -222,7 +222,7 @@
  		tk = tk.Prev
  	}
 @@ -4050,7 +4185,7 @@
- // them, so it never holds such a line. Niceyaml leaves the line out of
+ // them, so no node holds such a line. Niceyaml leaves the line out of
  // the tokens that it parses.
  func (f *Formatter) markUnread(n *ast.SequenceNode) func() {
 -	tks := []*token.Token{n.End, trailingComma(n)}
@@ -302,5 +302,5 @@
 +			return f.flowProps(anchor, f.flowComment(g), f.formatFlow(tag.Value))
 +		}
  		if tag, ok := nn.Value.(*ast.TagNode); ok && localScalar(tag) != nil && localScalar(tag) == tag.Value.GetToken() {
- 			// The tag goes right before its plain scalar, as
+ 			// The text holds the tag right before its plain scalar, as
  			// flowTagProps writes it, and one comment ends the line of

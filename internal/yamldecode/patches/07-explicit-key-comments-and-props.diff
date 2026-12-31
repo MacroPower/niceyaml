@@ -629,16 +629,16 @@
 +	if !propsAboveNode(n, value) || !strings.Contains(anchor, name) ||
 +		!strings.Contains(tagText, tagName) || content == "" {
 +		// A node without text, such as the value that the parser gives a
-+		// secondary tag before the end of a flow entry, gives the
-+		// properties no line to move to.
++		// secondary tag before the end of a flow entry, does not give the
++		// properties a line to move to.
 +		return anchor + comment + tagText + text
 +	}
 +	// Go-yaml groups an anchor, and an anchor with a tag, only with a
 +	// scalar on their line. So the formatter writes the properties of an
 +	// explicit key that stand above its node on the line of the node,
 +	// unless the node is a block collection.
-+	// The lines that held them stay, with their comments, so the text
-+	// keeps its line count. Only blanks stand before the anchor in its
++	// The text keeps the lines that held them, with their comments, so its
++	// line count does not change. Only blanks stand before the anchor in its
 +	// text, and only blanks and line breaks after the tag in its text.
 +	props := name
 +	anchor = cutProp(anchor, strings.Index(anchor, name), name)
@@ -709,7 +709,7 @@
 +// stand on the line of the "?" or below it. It reports false for a block
 +// collection, which starts its own line in any layout. The parser refuses
 +// such a collection on the line of the properties, as in "? &x !!map ? a",
-+// so the properties stay above it.
++// so the text keeps the properties above it.
 +func propsAboveNode(n *ast.AnchorNode, value ast.Node) bool {
 +	tk := value.GetToken()
 +	return startsExplicitKey(n.Start) &&

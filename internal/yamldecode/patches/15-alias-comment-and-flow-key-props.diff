@@ -17,7 +17,7 @@
 +	aliasEnds map[string]aliasEnd
  	// commentIndent is the indent of the alias whose text ends its line,
  	// when the formatter has written only comments after that text. It is
- 	// -1 otherwise. A comment line deeper than the alias would read as the
+ 	// -1 otherwise. A comment line deeper than the alias reads as the
 @@ -1226,7 +1234,9 @@
  // formatter writes the colon and the null right after the key, and the
  // blanks and the line breaks after them. A colon right after a tag, an
@@ -158,10 +158,10 @@
 +// "{&a\n  !!str a: x}" with "could not find flow map content". So the
 +// text puts each such prop before the props of the line of the node. The
 +// props keep the order that the text gives them, as in
-+// "{\n  !!str a: x}". The lines that held the props stay with their
-+// comments, so the text keeps its line count. A comment that a line
-+// keeps takes a blank before its "#". The text stays as it is when a
-+// line above the node holds any other text.
++// "{\n  !!str a: x}". The text keeps the lines that held the props, with
++// their comments, so its line count does not change. A comment that a
++// line keeps takes a blank before its "#". liftFlowKeyProps returns text
++// unchanged when a line above the node holds any other text.
 +//
 +// A CRLF and a lone carriage return end a line of the text too. When the
 +// text changes, each lone carriage return becomes "\n".
@@ -265,10 +265,10 @@
  
 +// placeAliasComment returns text, the text of the anchor of an alias, with
 +// comment, the line comment of the alias, on the line where the alias sits
-+// in the document. After a block scalar header, a dash, or a colon, the
-+// lines of a block scalar or a block collection would read the comment as
-+// content, so comment follows the header, the tag, or the start of text
-+// there, on the first line of text. Otherwise comment follows the last line
++// in the document. After a block scalar header, a dash, or a colon, a
++// comment on a later line reads as content of the block scalar or the block
++// collection. There, comment follows the header, the tag, or the start of
++// text, on the first line of text. Otherwise comment follows the last line
 +// of text. When text does not end its line, placeAliasComment adds brk, the
 +// line break of the comment, at its end. The anchor can hold another alias
 +// under a tag, as in "b: &y !t *x". The text then holds what that alias

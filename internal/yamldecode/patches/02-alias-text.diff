@@ -22,7 +22,7 @@
 +	lineEnded bool
 +	// commentIndent is the indent of the alias whose text ends its line,
 +	// when the formatter has written only comments after that text. It is
-+	// -1 otherwise. A comment line deeper than the alias would read as the
++	// -1 otherwise. A comment line deeper than the alias reads as the
 +	// content of a block scalar that ends the text of the alias.
 +	commentIndent int
  }
@@ -93,8 +93,8 @@
  
 +// getIndentNum returns the indent of the lines of n. The first token of a
 +// block mapping starts its first key, so the column of that token gives
-+// the indent, also when the key starts with an alias, an anchor, a tag, or
-+// the `?` of an explicit key.
++// the indent. The key can start with an alias, an anchor, a tag, or the
++// `?` of an explicit key.
 +func getIndentNum(n ast.Node) int {
 +	tk := getFirstToken(n)
 +	if nn, ok := n.(*ast.MappingNode); ok && !nn.IsFlowStyle {
@@ -117,8 +117,8 @@
 +	}
 +	if f.aliases > 0 && endsParse(tk) {
 +		// The last token of a parse holds the space and the line breaks
-+		// that end the text of the parse. They belong to no node, so the
-+		// text of an alias leaves them out.
++		// that end the text of the parse. They do not belong to any node, so
++		// the text of an alias leaves them out.
 +		text = strings.TrimRight(text, " \t\r\n")
  	}
 -	return f.tokenToOriginMap[tk]
@@ -385,7 +385,7 @@
 +}
 +
 +// formatFlowString writes n as text that reads as the same string inside a
-+// flow collection. A quoted string on one line keeps its text, and so does a
++// flow collection. A quoted string on one line keeps its text. So does a
 +// plain string on one line without a flow indicator or a colon.
 +func (f *Formatter) formatFlowString(n *ast.StringNode) string {
 +	text := f.flowText(n.Token)

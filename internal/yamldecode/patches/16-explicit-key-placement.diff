@@ -1,6 +1,6 @@
 --- a/format/format.go
 +++ b/format/format.go
-@@ -412,6 +412,17 @@
+@@ -412,6 +412,16 @@
  	// node. At the root of the text, it is the indent that the formatter
  	// takes off each line.
  	block int
@@ -10,9 +10,8 @@
 +	// "", so a pair outside such a loop reads "".
 +	entryText string
 +	// keyStart is the `?` of the explicit key of an entry of a block
-+	// mapping that the formatter writes, and keyLine is the text that the
-+	// formatter wrote before that `?` on its line, as markKey records
-+	// them.
++	// mapping that the formatter writes. keyLine is the text that the
++	// formatter wrote before that `?` on its line. markKey records both.
 +	keyStart *token.Token
 +	keyLine  string
  }
@@ -180,8 +179,8 @@
 +// line break, keyLineIndent reads the line that the formatter wrote
 +// before the `?` of an entry of a block mapping, as markKey records it.
 +// The `?` starts its line when that line holds only blanks, and those
-+// blanks count toward its column. The line can hold the indent of the
-+// token before a comment that the formatter does not write, such as a
++// blanks count toward its column. The line can hold the indent of the token
++// before a comment that the formatter does not write. One such comment is a
 +// comment line in the text of an anchor that a parse without comments
 +// reads.
 +//

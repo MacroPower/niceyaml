@@ -22,8 +22,8 @@
 +	// kept.
 +	explicitKeyTags bool
  	// keyStart is the `?` of the explicit key of an entry of a block
- 	// mapping that the formatter writes, and keyLine is the text that the
- 	// formatter wrote before that `?` on its line, as markKey records
+ 	// mapping that the formatter writes. keyLine is the text that the
+ 	// formatter wrote before that `?` on its line. markKey records both.
 @@ -491,9 +501,9 @@
  	// place of the props of the anchor.
  	aliasTag *ast.TagNode
@@ -78,7 +78,7 @@
 +// spaces into the scalar before it, as in "a: b\n  -c\n   ". It keeps the
 +// blanks that follow text on its last line, because go-yaml refuses
 +// "&k !t" without a blank after the tag. The tabs that indent a plain
-+// scalar remain, because without them "\t--- a" would read as a document
++// scalar remain, because without them "\t--- a" reads as a document
 +// marker, and go-yaml reads a tab there. lineBlanks returns an origin
 +// without a tab unchanged.
 +func lineBlanks(tk *token.Token) string {
@@ -116,7 +116,7 @@
 +
 +// emptyLines returns blanks, a text of blanks and line breaks, without the
 +// blanks before each line break, and with a space for each tab after the
-+// last one.
++// last line break.
 +func emptyLines(blanks string) string {
 +	end := strings.LastIndexAny(blanks, "\r\n") + 1
 +	return strings.NewReplacer(" ", "", "\t", "").Replace(blanks[:end]) +
@@ -146,8 +146,8 @@
  	text = f.trimNewLineCharPrefix(text)
  	if f.startsWithEntries(n) {
 @@ -836,11 +912,15 @@
- // token of n. A group whose lines start past that column stays. The lines
- // of a group keep their place relative to each other. So a block
+ // token of n. A group whose lines start past that column does not move. The
+ // lines of a group keep their place relative to each other. So a block
  // collection that an alias writes out keeps its entries.
 +//
 +// niceyaml: go-yaml refuses a tab before a plain key of such a pair, as in
@@ -307,9 +307,9 @@
  
  // scalarOrigin returns the origin text of tk, a scalar or the header of a
 @@ -1606,20 +1702,54 @@
- // the scalar, it writes a space for each tab of the blanks right after
- // it, as quoteTabs does. Go-yaml refuses a tab between a quoted key and
- // its colon.
+ // dropped after it, keep their place. When flowPlain quotes the scalar, it
+ // writes a space for each tab of the blanks right after it, as quoteTabs
+ // does. Go-yaml refuses a tab between a quoted key and its colon.
 +//
 +// niceyaml: in any context, flowPlain also quotes a plain scalar whose
 +// text holds a tab, as in "a\tb". Go-yaml's lexer leaves a tab inside a
@@ -326,9 +326,9 @@
 +// blank after it, as in "...b: 1". The tokenizer drops a byte order mark at
 +// the start of a document.
 +//
-+// In any context, it also quotes a plain scalar with a line below its first
-+// line that opens with "-", as in "a: b\n  -c # d". Go-yaml's scanner reads
-+// the rest of such a scalar as the text of a block scalar, so it reads
++// In any context, flowPlain also quotes a plain scalar with a line below its
++// first line that opens with "-", as in "a: b\n  -c # d". Go-yaml's scanner
++// reads the rest of such a scalar as the text of a block scalar, so it reads
 +// "b -c # d" where the document holds "b -c".
 +//
 +// niceyaml: flowPlain writes "\n" for each line break between the quotes of
@@ -440,7 +440,7 @@
  		// the colon of a continued value, as quotedKeyBeforeContinuedValue
  		// describes. So the formatter writes the key as an implicit key,
 -		// unless a comment stays in the text of the key.
-+		// unless a comment stays in the text of the key. A key that keeps
++		// unless the text of the key holds a comment. A key that keeps
 +		// its props takes an empty comment after it instead.
  		indent := strings.Repeat(" ", n.Key.GetToken().Position.Column-1)
 -		if implicit, ok := implicitQuotedKey(key, s, indent); ok {
@@ -497,7 +497,7 @@
  //
  // A plain key such as the one of "&a --- a: |" stands in double quotes in
  // the text, as flowPlain describes. So it reads as a quoted key here, as in
-@@ -2138,38 +2281,406 @@
+@@ -2138,38 +2281,407 @@
  		key = key[:strings.LastIndex(key, body)] + quotedBody
  		body = quotedBody
  	}
@@ -539,10 +539,11 @@
 +	return key[:start] + "? " + text + f.lineBreakAfter(tk, "") + strings.Repeat(" ", column), true
 +}
 +
-+// collectionTagBeforeKey reports whether n, a collection tag of a block
-+// mapping, ends right before the first key of the mapping on its line, as
-+// keyOnTagLine reports, and the text needs that key on the next line. That
-+// holds in these cases:
++// collectionTagBeforeKey reports whether the text needs the first key of a
++// block mapping on the line after n, the collection tag of the mapping. It
++// reports false when n does not end right before that key on its line, as
++// keyOnTagLine reports. The text needs the key on the next line in these
++// cases:
 +//
 +//   - continuedValue reports the value of the key, as
 +//     keyAfterCollectionTag describes.
@@ -627,9 +628,9 @@
 +}
 +
 +// keyOnTagLine returns the first pair of the mapping under n, a collection
-+// tag of a block mapping, and the column, counted from 0, for the key of
-+// that pair on the line after n. It reports whether n ends right before the
-+// key and keyAfterTag reports the pair.
++// tag of a block mapping. It also returns the column, counted from 0, for
++// the key of that pair on the line after n. It reports whether n ends right
++// before the key and keyAfterTag reports the pair.
 +//
 +// The later keys of the mapping line up with its first key in the document,
 +// and the text keeps their column. So the first key takes the column of the
@@ -655,9 +656,9 @@
 +	return pair, column, ok
 +}
 +
-+// pairAfterTag returns the first pair of the mapping under n when n is a
-+// collection tag of a block mapping and the first key of the mapping is the
-+// token right after n. It returns nil otherwise.
++// pairAfterTag returns the first pair of the mapping under n, a tag. It
++// returns nil when n is not a collection tag of a block mapping, or when the
++// first key of the mapping is not the token right after n.
 +//
 +// The Next link of n finds the key, because the Prev link of the key does
 +// not always name n. For a mapping under a `?` without a colon, as in
@@ -713,11 +714,11 @@
 +}
 +
 +// placeTaggedKey returns tag, the text of n, a tag, and text, the text of
-+// the node of n, for a caller that joins the two. When keyOnTagLine reports
-+// n and text starts with a tag or a flow collection, a line break and an
-+// indent to the column of keyOnTagLine take the place of the blanks between
-+// the two texts. Otherwise it returns both unchanged, also when tag already
-+// ends its line.
++// the node of n, for a caller that joins the two. It changes them when
++// keyOnTagLine reports n and text starts with a tag or a flow collection. A
++// line break and an indent to the column of keyOnTagLine then take the place
++// of the blanks between the two texts. It returns both unchanged otherwise,
++// and when tag already ends its line.
 +//
 +// niceyaml: an alias key writes the tag of its anchor. So for
 +// "!!map *x : 1", the two texts give "!!map !!str k: 1" when x anchors
@@ -1089,8 +1090,8 @@
 +// or "!!omap" tag. It returns nil unless the first of the comments
  // follows the name on its line. It also returns nil when a tag or an
  // anchor before the name holds a comment, as keyComment finds it. The
- // parser gives that line comment to the name, and it gives the null of
- // the pair no copy.
+ // parser gives that line comment to the name, and it does not copy it onto
+ // the null of the pair.
 -func (f *Formatter) emptyAnchorKeyComment(n *ast.MappingValueNode) (*ast.CommentGroupNode, bool) {
 +func (f *Formatter) emptyAnchorKeyComment(n *ast.MappingValueNode) *ast.CommentGroupNode {
  	if f.flow == 0 || hasColon(n) || !isImplicitNull(n.Value) || n.Value.GetComment() != nil {
@@ -1134,9 +1135,9 @@
  // "? &x !<tag:x,2000:int> \"\"". It leaves out each other tag, because
  // go-yaml reads "&x !t null" as the string "null". The text of nullText
 -// holds a binary tag of n.
-+// holds a binary tag of n. Go-yaml refuses a tab at the start
-+// of a line, also on a blank line. So a space takes the place of each tab
-+// in the blanks that the origins of the tags and the anchors hold. The text
++// holds a binary tag of n. Go-yaml refuses a tab at the start of a line,
++// also on a blank line. So a space takes the place of each tab in the
++// blanks that the origins of the tags and the anchors hold. The text
 +// keeps a tab on a blank line below the `?` or below a comment, because
 +// the origin of the `?` or of the comment holds it.
  func (f *Formatter) formatAnchoredNullProps(n ast.Node) (string, string) {
@@ -1271,7 +1272,7 @@
  
  // enterBlock sets the block column of the formatter to the column of n, a
 -// block collection, and returns a function that sets the column back.
-+// block collection, and returns a function that sets the column back. A
++// block collection, and returns a function that restores the column. A
 +// mapping whose first pair is movedPair stands at movedColumn in the text.
  func (f *Formatter) enterBlock(n ast.Node) func() {
  	block := f.block
@@ -1311,8 +1312,8 @@
  // quoteUnder makes origin write the scalar under n, a tag, double-quoted
  // when quotedScalar reports it, or as the text that taggedText returns for
 -// n. The returned function restores the scalar that origin quoted before.
-+// n. It also puts the "<<" key that flowMergeKey returns
-+// into mergeKey. The returned function restores the fields.
++// n. It also puts the "<<" key that flowMergeKey returns into mergeKey. The
++// returned function restores the fields.
  func (f *Formatter) quoteUnder(n *ast.TagNode) func() {
  	prev, prevText := f.quoted, f.quotedText
  	if tk := quotedScalar(n); tk != nil {
@@ -1416,18 +1417,18 @@
 +}
 +
 +// formatCollectionTagAboveNull writes n, a collection tag in a block
-+// context, and anchor, its node, which stands on a later line and holds a
-+// null that the document leaves out, as in "a: !!map # c\n  &x". Go-yaml
-+// refuses a collection tag before an anchor, and it refuses "&x null"
-+// under one. So the text leaves out the tag, and "null" follows the name
-+// of the anchor, as in "a: # c\n  &x null". The line comment of the tag
-+// and the comment lines above the anchor keep their lines.
++// context, and anchor, its node. The anchor stands on a later line and holds
++// a null that the document leaves out, as in "a: !!map # c\n  &x". Go-yaml
++// refuses a collection tag before an anchor, and it refuses "&x null" under
++// one. So the text leaves out the tag, and "null" follows the name of the
++// anchor, as in "a: # c\n  &x null". The line comment of the tag and the
++// comment lines above the anchor keep their lines.
 +func (f *Formatter) formatCollectionTagAboveNull(n *ast.TagNode, anchor *ast.AnchorNode) string {
 +	text, value := f.propOrigin(n.Start), f.tagValue(n.Start)
 +	comment := f.tagLineComment(n)
 +	if i := strings.Index(text, value); i >= 0 && comment == "" {
-+		// No comment ends the line of the tag, so the blanks around the
-+		// tag would end the line.
++		// Without a comment after the tag, the blanks around the tag end its
++		// line. So the text leaves them out.
 +		text = strings.TrimRight(text[:i], " \t") + strings.TrimLeft(text[i+len(value):], " \t")
 +	} else if i >= 0 {
 +		text = f.dropProp(text, i, n.Start) + comment
@@ -1484,17 +1485,25 @@
  	}
  	switch n.Value.(type) {
  	case *ast.StringNode, *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode,
-@@ -6311,12 +6940,14 @@
- // and reads as another value than a string, as in "!t\n  010: |". The text
- // that tagShorthand returns decides, so "!<tag:yaml.org,2002:map>" counts as
- // "!!map". Comments and the anchor of the mapping can stand between that tag
+@@ -6311,16 +6940,18 @@
+ }
+ 
+ // firstKeyUnderTag reports whether the key of n, a pair of a block mapping,
+-// is the first key below a tag other than "!!map", "!!set", and "!!merge",
+-// and reads as another value than a string, as in "!t\n  010: |". The text
+-// that tagShorthand returns decides, so "!<tag:yaml.org,2002:map>" counts as
+-// "!!map". Comments and the anchor of the mapping can stand between that tag
 -// and the key. A tag on the line of the key does not count, because it tags
 -// the key or is a second tag of the mapping, as in "!t\n  !!map 010: |",
 -// which tagAboveKey leaves out. A later key does not count either, because
 -// the tag before it can be the value of the pair before it, as in
 -// "a: !!str\n010: |". The key can be an alias, and the tags before the
 -// anchor of that alias do not count.
-+// and the key. A second tag of the mapping can stand before the key on its
++// is the first key below a tag and reads as a value other than a string, as in
++// "!t\n  010: |". The tags "!!map", "!!set", and "!!merge" do not count. The
++// text that tagShorthand returns decides, so "!<tag:yaml.org,2002:map>" counts
++// as "!!map". Comments and the anchor of the mapping can stand between that
++// tag and the key. A second tag of the mapping can stand before the key on its
 +// line, as in "!t\n  !!map 010: |". tagAboveKey leaves out that tag when the
 +// pair is movedPair, so the key then follows the first tag in the text. When
 +// the text keeps the second tag, as in "!t\n  !!map 010: x", go-yaml reads the
@@ -1613,7 +1622,7 @@
 +		} else if i := strings.Index(tagText, tagName); i >= 0 && (f.aliasThroughTag(tag) || lifts) {
  			// niceyaml: the anchor holds a tag before an alias that the
  			// decoder reads without the tag, as in "&y !t *x". The text
- 			// leaves out the tag, as formatTag does without the anchor. A
+ 			// leaves out the tag, as formatTag does without the anchor. The
 @@ -7161,22 +7766,6 @@
  		tagText = tagHead + tagText
  		value = tag.Value
@@ -1644,8 +1653,8 @@
 -	if tag, ok := n.Value.(*ast.TagNode); ok && text == "" && !tagFirst && !propsAboveNode(n, value) {
 +	if tag, ok := n.Value.(*ast.TagNode); ok && text == "" && !propsAboveNode(n, value) {
  		if i := strings.LastIndex(tagText, tagName); i >= 0 && tagName == f.tagValue(tag.Start) && f.liftsTag(tag) {
- 			// The tag goes right before its plain scalar, or before the
- 			// header of its block scalar, as joinTagNode writes it.
+ 			// The formatter writes the tag right before its plain scalar, or
+ 			// before the header of its block scalar, as joinTagNode does.
 @@ -7203,6 +7792,14 @@
  		text = f.formatNode(value)
  		f.aliasTag = nil
@@ -1663,8 +1672,8 @@
  	if !propsAboveNode(n, value) || !strings.Contains(anchor, name) ||
 @@ -7210,18 +7807,7 @@
  		// A node without text, such as the value that the parser gives a
- 		// secondary tag before the end of a flow entry, gives the
- 		// properties no line to move to.
+ 		// secondary tag before the end of a flow entry, does not give the
+ 		// properties a line to move to.
 -		switch {
 -		case !tagFirst:
 -			return anchor + comment + tagText + tagComment + text
@@ -1687,7 +1696,7 @@
  				}
 +				quotedToken := f.quoted
  				if scalar != nil {
- 					// niceyaml: the tag of the alias goes right before
+ 					// niceyaml: the alias writes its tag right before
  					// the scalar of the anchor, in place of the props of
  					// the anchor, as liftsAliasTag describes.
  					f.lifted, f.liftedTag, f.liftedText = scalar.GetToken(), f.tagValue(aliasTag.Start), quoted
@@ -1710,7 +1719,7 @@
  	}
  	return ret
  }
-@@ -8036,9 +8626,8 @@
+@@ -8036,11 +8626,11 @@
  }
  
  // formatFlowKey writes the key n of a flow mapping as [Formatter.formatFlow]
@@ -1718,18 +1727,23 @@
 -// refuses a tag before an anchor on a flow collection that is a key, as in
 -// "{!!seq &a [1]: 1}", and reads "{&a !!seq [1]: 1}". A plain "<<" key,
 +// does, with an anchor of the key before its tag, as formatFlow writes it.
-+// So "{!!seq &a [1]: 1}" gives "{&a !!seq [1]: 1}". A plain "<<" key,
- // or a longer key such as "b<<", that mergeKeyNode finds goes into mergeKey,
- // so formatFlowString quotes it, as formatKeyText describes.
+-// or a longer key such as "b<<", that mergeKeyNode finds goes into mergeKey,
+-// so formatFlowString quotes it, as formatKeyText describes.
++// So "{!!seq &a [1]: 1}" gives "{&a !!seq [1]: 1}". While formatFlowKey
++// writes the key, mergeKey holds the plain "<<" that mergeKeyNode finds, or
++// a longer key such as "b<<". So formatFlowString quotes it, as
++// formatKeyText describes.
  //
+ // An implicit key sits on one line. An explicit key keeps the comments
+ // after the name of the anchor of an alias and the line comments of its
 @@ -8181,15 +8770,29 @@
  			f.aliasTag = nil
  			return f.flowProps("", g, text)
  		}
 +		if flowDropsTag(nn) {
 +			// niceyaml: the text writes the collection without the tag,
-+			// as flowDropsTag describes. The anchor and the line
-+			// comment of the tag stay.
++			// as flowDropsTag describes. It keeps the anchor and the line
++			// comment of the tag.
 +			g := f.lineComment(nn.Comment, nn.Start)
 +			var props string
 +			value := nn.Value
@@ -1773,7 +1787,7 @@
 +			return f.flowProps(anchor, f.flowComment(g), f.formatFlow(tag.Value))
 +		}
  		if tag, ok := nn.Value.(*ast.TagNode); ok && f.localScalar(tag) != nil && f.localScalar(tag) == tag.Value.GetToken() {
- 			// The tag goes right before its plain scalar, as
+ 			// The text holds the tag right before its plain scalar, as
  			// flowTagProps writes it, and one comment ends the line of
 @@ -8212,18 +8821,6 @@
  			g := f.flowComment(joinComments(nameComment, f.lineComment(tag.Comment, tag.Start)))
@@ -1859,18 +1873,19 @@
  }
  
  // joinComments returns the comments of a and of b, without the comments
-@@ -8414,8 +9021,12 @@
+@@ -8414,8 +9021,13 @@
  
  // formatFlowString writes n as text that reads as the same string inside a
- // flow collection. A quoted string on one line keeps its text, and so does a
+ // flow collection. A quoted string on one line keeps its text. So does a
 -// plain string on one line without a flow indicator or a colon, unless
 -// mergeKey holds it.
 +// plain string on one line without a flow indicator, a colon, or a tab,
 +// unless mergeKey holds it or loneIndicator reports it. Go-yaml leaves a tab
 +// inside a plain scalar out of its value, as flowPlain describes. A plain
 +// string that starts with a document marker, with "...", or with a byte order
-+// mark takes double quotes too, because the text of an alias key can stand at
-+// the start of a line, as in "\"--- a\": 1" for "*x : 1".
++// mark takes double quotes too. The text of an alias key can stand at the
++// start of a line, where such a string does not read as itself, as in
++// "\"--- a\": 1" for "*x : 1".
  func (f *Formatter) formatFlowString(n *ast.StringNode) string {
  	text := f.flowText(n.Token)
  	if strings.ContainsAny(text, "\r\n") {

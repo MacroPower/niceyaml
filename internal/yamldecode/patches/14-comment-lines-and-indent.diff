@@ -99,8 +99,8 @@
 +		prev.Prev.Position.Line == prev.Position.Line {
 +		prev = beforeAnchors(prev)
 +	}
-+	// Some nodes have no key's ":", "?", dash, or "---" before their
-+	// anchors, as at the root. An anchor left of tk then gives the indent
++	// Some nodes do not have a key's ":", a "?", a dash, or a "---" before
++	// their anchors, as at the root. An anchor left of tk then gives the indent
 +	// in place of the column of tk. The node without its anchors takes the
 +	// indent of its first token in the same way. An anchor on a line above,
 +	// right of tk, leaves the column of tk.
@@ -187,8 +187,8 @@
 +//
 +// niceyaml: the parse of internal/docparse indents the empty lines at the
 +// end of a block scalar with the keep indicator "+". Go-yaml's printer
-+// then writes them. The last of them stays bare when the printer writes
-+// a blank line after the scalar. The formatter writes each of those lines
++// then writes them. The last of them is bare when the printer writes a
++// blank line after the scalar. The formatter writes each of those lines
 +// bare, so the text of the scalar does not depend on its place.
  func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
 -	return f.origin(n.Start) + f.formatCommentGroup(n.Comment) +
