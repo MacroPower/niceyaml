@@ -685,9 +685,9 @@
 +		f.verbatimKeyTags = f.scalarKey(n)
  		text = f.formatKeyText(n.Key)
 +		f.verbatimKeyTags = false
- 		comment = f.formatCommentGroup(n.Key.GetComment())
- 	}
- 	colon := explicit.Start.Position.Column
+ 		if indicatorLineComment(explicit) {
+ 			comment = f.formatCommentGroup(n.Key.GetComment())
+ 		}
 @@ -4044,6 +4340,30 @@
  	return ok && s.Token.Type == token.StringType && s.Value == "<<"
  }

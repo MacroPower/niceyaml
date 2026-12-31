@@ -47948,7 +47948,8 @@ func TestDocument_Decode_TextOfCommentsOfExplicitKeyIndicatorAndColon(t *testing
 	// of an explicit key and the comment on the line of the colon after
 	// that key. An explicit key that the text writes as an implicit key has
 	// the comment of the "?" on the line above it. The text of a key without
-	// a colon holds the comment of the "?" and the line comment of the key.
+	// a colon holds the comment of the "?" and the line comment of the key,
+	// each one time.
 	// The text reads as the document reads.
 	tcs := map[string]struct {
 		input string
@@ -47984,7 +47985,35 @@ func TestDocument_Decode_TextOfCommentsOfExplicitKeyIndicatorAndColon(t *testing
 		},
 		"line comment of a key without a colon": {
 			input: "? # d\n  a # c\n",
-			want:  "? # d\n  a # c\n: null # c\n",
+			want:  "? # d\n  a # c\n: null\n",
+		},
+		"line comment of a key without a colon below the indicator": {
+			input: "?\n  a # c\n",
+			want:  "? \n  a # c\n: null\n",
+		},
+		"line comment of a key without a colon at the end of the text": {
+			input: "?\n  a # c",
+			want:  "? \n  a # c\n: null",
+		},
+		"line comment of a key without a colon in a nested mapping": {
+			input: "v:\n  ? # d\n    a # c\n",
+			want:  "v:\n  ? # d\n    a # c\n  : null\n",
+		},
+		"line comment of a key without a colon before an entry": {
+			input: "?\n  a # c\nb: 1\n",
+			want:  "? \n  a # c\n: null\nb: 1\n",
+		},
+		"line comment of a sequence key without a colon": {
+			input: "? - 1\n  - 2 # c\n",
+			want:  "? - 1\n  - 2 # c\n: null\n",
+		},
+		"line comment of a flow sequence key without a colon": {
+			input: "? [1,\n  2] # c\n",
+			want:  "? [1,\n  2] # c\n: null\n",
+		},
+		"line comment of an aliased key without a colon": {
+			input: "s: &q\n  ?\n    a # c\nt: *q\n",
+			want:  "s: &q\n  ? \n    a # c\n  : null\nt:\n  ? \n    a # c\n  : null\n",
 		},
 		"blank line below the comment": {
 			input: "? # d\n\n  a\n: # c\n  2\n",

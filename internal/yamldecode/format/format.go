@@ -4335,6 +4335,12 @@ func hasColon(n *ast.MappingValueNode) bool {
 // colon on its line, because a scalar at the indent of the mapping does
 // not read as the value of the pair.
 //
+// The parser gives the key the comment on the line of the `?`, as in
+// "? # d\n  a", or the line comment after a node that ends on a later line,
+// as in "?\n  a # c". The node of the key holds that line comment too, so
+// the text of the key ends with it, and the formatter does not write it
+// again after the null.
+//
 // The text of the key can end with the line breaks that end its line and
 // with the indent of the next line. The colon then takes the line after
 // those line breaks, and a line break and that indent follow the colon
@@ -4366,7 +4372,9 @@ func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast
 		f.verbatimKeyTags = f.scalarKey(n)
 		text = f.formatKeyText(n.Key)
 		f.verbatimKeyTags = false
-		comment = f.formatCommentGroup(n.Key.GetComment())
+		if indicatorLineComment(explicit) {
+			comment = f.formatCommentGroup(n.Key.GetComment())
+		}
 	}
 	colon := explicit.Start.Position.Column
 	line := strings.Repeat(" ", colon-1) + ":"
