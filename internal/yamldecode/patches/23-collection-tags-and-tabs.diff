@@ -1106,16 +1106,16 @@
 @@ -3619,7 +4149,11 @@
  // tag that customStringTag and groupedTag report after the anchor, as in
  // "? &x !<tag:x,2000:int> \"\"". It leaves out each other tag, because
- // go-yaml reads "&x !t null" as the string "null". The caller writes a
--// binary tag with the text of nullText.
-+// binary tag with the text of nullText. Go-yaml refuses a tab at the start
+ // go-yaml reads "&x !t null" as the string "null". The text of nullText
+-// holds a binary tag of n.
++// holds a binary tag of n. Go-yaml refuses a tab at the start
 +// of a line, also on a blank line. So a space takes the place of each tab
 +// in the blanks that the origins of the tags and the anchors hold. The text
 +// keeps a tab on a blank line below the `?` or below a comment, because
 +// the origin of the `?` or of the comment holds it.
  func (f *Formatter) formatAnchoredNullProps(n ast.Node) (string, string) {
  	var text, anchor, tag string
- 	line := 0
+ 	null := " " + f.nullText(n)
 @@ -3644,11 +4178,13 @@
  		if tk.Position.Line != line {
  			// The blanks before the first property of a line indent the

@@ -93,58 +93,7 @@
  }
  
  // getIndentNum returns the indent of the lines of n. The first token of a
-@@ -1233,19 +1244,23 @@
- // reports, and a colon after it. It returns the comment after the colon
- // apart. In a block mapping, the document writes that colon. In a flow
- // collection, the formatter writes a colon after every key. The formatter
--// writes "null" after a `?` alone, as formatNullKey does. It writes
--// "null" after an anchor of the null too. After a tag that customStringTag reports, it writes `""` in place
--// of "null", with or without an anchor, as in "? &x !!int \"\"". The
--// colon takes a line of its own at the column of the
--// `?`. The lexer leaves the line breaks before the colon out of the text of
--// a `?` alone. A colon on the line of the `?` reads as part of the key, so
--// the text "?: 1" reads as the key "?". The parser also refuses a colon on
--// the line of a local tag. A comment on the line of the `?` stays on the
--// line of the key, and a comment after the colon stays after the colon. The
--// parser gives the key the comment after the colon, or else the comment of
--// the line of the `?`. A null after a `?` alone then holds no comment, so
--// the formatter takes the comment of the line of the `?` from the token
--// after the `?`.
-+// writes "null" after a `?` alone, as formatNullKey does. It writes the
-+// text of nullText after an anchor of the null, as in "? &x null" and
-+// "? &x \"\"". After a tag that
-+// customStringTag reports, it writes `""` in place of "null", with or
-+// without an anchor, as in "? &x !!int \"\"". After a key that
-+// replacedNull reports, it writes the text of nullText, as in
-+// "? &x !!binary \"\"". After a key that spelledStringNull reports, it writes
-+// `""` in place of the tag, as in "? \"\"". The colon takes a line of its
-+// own at the column of the `?`. The lexer leaves the line breaks before
-+// the colon out of the text of a `?` alone. A colon on the line of the
-+// `?` reads as part of the key, so the text "?: 1" reads as the key "?". The
-+// parser also refuses a colon on the line of a local tag. A comment on the
-+// line of the `?` stays on the line of the key, and a comment after the
-+// colon stays after the colon. The parser gives the key the comment after
-+// the colon, or else the comment of the line of the `?`. A null after a `?`
-+// alone then holds no comment, so the formatter takes the comment of the
-+// line of the `?` from the token after the `?`.
- //
- // The comment lines in above stand between the key and the colon, and
- // formatNullKeyWithColon writes them as formatAboveColon does.
-@@ -1273,10 +1288,10 @@
- 		breaks = "\n"
- 	}
- 	switch {
--	case customStringNull(key.Value):
-+	case customStringNull(key.Value), spelledStringNull(key.Value):
- 		trimmed += ` ""`
--	case anchoredNull(key.Value):
--		trimmed += " null"
-+	case replacedNull(key.Value), anchoredNull(key.Value):
-+		trimmed += " " + nullText(key.Value)
- 	}
- 	if comment != "" {
- 		trimmed += " " + strings.Trim(comment, " \t\r\n")
-@@ -1531,13 +1546,167 @@
+@@ -1531,13 +1546,153 @@
  	return tag.Directive != nil && !yamlscan.CoreDirective(tag)
  }
  
@@ -162,20 +111,6 @@
 +func spelledStringTag(tag *ast.TagNode) bool {
 +	return stringTag(tag) && !customStringTag(tag) &&
 +		token.ReservedTagKeyword(tag.Start.Value) != token.StringTag
-+}
-+
-+// spelledStringNull reports whether n, a node that nullKey reports, is a
-+// tag that spelledStringTag reports right above its null, as in
-+// "? !<tag:yaml.org,2002:str>". formatNullProps leaves such a tag out, and
-+// the caller writes `""` in its place, as in "? \"\"\n: 1", which go-yaml
-+// reads as the decoder reads the key. In a flow collection, the parser
-+// gives such a tag a node of `""` in place of a null, so the rule covers
-+// block keys only. A key with an anchor is left to nullText, so the
-+// caller writes `""` after the anchor, as in "? &x \"\"". An alias of the
-+// anchor writes `""` too, as nullAlias describes.
-+func spelledStringNull(n ast.Node) bool {
-+	tag, ok := n.(*ast.TagNode)
-+	return ok && spelledStringTag(tag) && isImplicitNull(tag.Value)
 +}
 +
 +// stringNull reports whether n, a node that nullKey reports, holds a tag
@@ -318,55 +253,52 @@
  	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag,
  		token.TimestampTag, token.BooleanTag, token.NullTag:
  		return true
-@@ -1660,17 +1844,19 @@
- 	if nullKey(explicit) {
- 		text, comment = f.formatNullKey(explicit)
- 		switch {
--		case customStringNull(explicit.Value):
--			// niceyaml: go-yaml reads `""` after such a tag, as
-+		case customStringNull(explicit.Value), spelledStringNull(explicit.Value):
-+			// niceyaml: go-yaml reads `""` after such a tag, and in
-+			// place of a tag that spelledStringTag reports, as
- 			// formatNullKeyWithColon writes it.
- 			trimmed := strings.TrimRight(text, " \t\r\n")
- 			text = trimmed + ` ""` + text[len(trimmed):]
--		case anchoredNull(explicit.Value):
--			// niceyaml: go-yaml reads an anchor only with a node on its
--			// line, so the formatter writes "null" after the anchor, as
--			// formatNullKeyWithColon does.
-+		case replacedNull(explicit.Value), anchoredNull(explicit.Value):
-+			// niceyaml: go-yaml misreads a binary tag without a scalar, as
-+			// replacedNull describes, and it reads an anchor only with a
-+			// node on its line. So formatNullKeyWithColon writes the same
-+			// text.
- 			trimmed := strings.TrimRight(text, " \t\r\n")
--			text = trimmed + " null" + text[len(trimmed):]
-+			text = trimmed + " " + nullText(explicit.Value) + text[len(trimmed):]
- 		}
- 	} else {
- 		text = f.formatKeyText(n.Key)
-@@ -1904,8 +2090,9 @@
+@@ -1888,8 +2075,10 @@
+ // anchor, it writes what formatAnchoredNullProps returns. A tag alone
+ // stands for a node without text, as in "? !t". Go-yaml does not read some
+ // tags right without a scalar. In the place of a tag that customStringTag
+-// reports, formatNullProps writes the text of customStringText. The blanks
+-// and the line breaks around the tag stay.
++// reports, formatNullProps writes the text of customStringText. In the place
++// of a tag that spelledStringTag or binaryTag reports, it writes the text of
++// tagNullText, as in "? \"\"" and "? !!binary \"\"". The blanks and the
++// line breaks around the tag stay.
+ func (f *Formatter) formatNullProps(n ast.Node) (string, string) {
+ 	if anchoredNull(n) {
+ 		return f.formatAnchoredNullProps(n)
+@@ -1904,9 +2090,11 @@
  	if !ok {
  		return "", f.formatCommentGroup(n.GetComment())
  	}
 -	text := f.origin(tag.Start)
--	if customStringTag(tag) && !groupedTag(tag) {
 +	text := f.propOrigin(tag.Start)
-+	if custom := customStringTag(tag); custom && !groupedTag(tag) ||
-+		!custom && (spelledStringTag(tag) || binaryTag(tag)) {
- 		text = strings.Replace(f.origin(tag.Start), tag.Start.Value, "", 1)
+ 	switch value := tag.Start.Value; {
+ 	case customStringTag(tag):
+ 		text = strings.Replace(text, value, customStringText(tag), 1)
++	case spelledStringTag(tag), binaryTag(tag):
++		text = strings.Replace(text, value, f.tagNullText(tag), 1)
  	}
  	comment := f.formatCommentGroup(tag.Comment)
-@@ -1924,7 +2111,8 @@
+@@ -1924,7 +2111,9 @@
  // returns the comment on the line of the last property apart. It writes a
  // tag that customStringTag and groupedTag report after the anchor, as in
  // "? &x !<tag:x,2000:int> \"\"". It leaves out each other tag, because
 -// go-yaml reads "&x !t null" as the string "null".
-+// go-yaml reads "&x !t null" as the string "null". The caller writes a
-+// binary tag with the text of nullText.
++// go-yaml reads "&x !t null" as the string "null". The text of nullText
++// holds a binary tag of n.
  func (f *Formatter) formatAnchoredNullProps(n ast.Node) (string, string) {
  	var text, anchor, tag string
++	null := " " + f.nullText(n)
  	line := 0
+@@ -1954,7 +2141,7 @@
+ 			if after == "" {
+ 				after = f.formatCommentGroup(n.GetComment())
+ 			}
+-			return text + anchor + tag + " null" + rest, after
++			return text + anchor + tag + null + rest, after
+ 		}
+ 		text += rest + after
+ 	}
 @@ -1986,6 +2174,13 @@
  	return above, after
  }

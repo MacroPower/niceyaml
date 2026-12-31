@@ -814,13 +814,10 @@
  	}
  	trimmed := strings.TrimRight(text, " \t\r\n")
  	breaks := strings.Map(func(r rune) rune {
-@@ -2153,7 +2563,17 @@
- 	case customStringNull(key.Value), f.spelledStringNull(key.Value):
- 		trimmed += ` ""`
- 	case replacedNull(key.Value), anchoredNull(key.Value):
--		trimmed += " " + nullText(key.Value)
-+		trimmed += " " + f.nullText(key.Value)
-+	}
+@@ -2153,5 +2563,15 @@
+ 	if breaks == "" {
+ 		breaks = "\n"
+ 	}
 +	if fields := strings.Fields(trimmed); comment != "" && after == "" && !hasColon(n) && isImplicitNull(n.Value) &&
 +		len(fields) > 0 && !strings.HasPrefix(fields[len(fields)-1], "!") {
 +		// niceyaml: in a flow collection, the line comment of a key
@@ -830,7 +827,7 @@
 +		// a key that ends with a tag, as in "[{? !t : null}]", so such a
 +		// key keeps the colon on the line after the comment.
 +		return trimmed + ":", strings.TrimLeft(comment, " \t")
- 	}
++	}
  	if comment != "" {
  		trimmed += " " + strings.Trim(comment, " \t\r\n")
 @@ -2202,12 +2622,14 @@

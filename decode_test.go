@@ -46639,7 +46639,7 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"no node before a space as the last key": {
 			input: "v:\n  ? \n",
-			want:  "? null \n: null\n",
+			want:  "? null\n: null\n",
 		},
 		"no node with a comment": {
 			input: "v:\n  ? # c\n  b: 2\n",
@@ -46934,6 +46934,34 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutNode(t *testing.T) {
 		"flow sequence in a block sequence with an anchor below the key with a comment": {
 			input: "v:\n  - [? # l\n    &x]\n",
 			want:  "- [{? # l\n  &x null\n   : null}]\n",
+		},
+		"binary tag with a comment below the key": {
+			input: "v:\n  ?\n    !!binary # t\n  b: 2\n",
+			want:  "? \n  !!binary \"\" # t\n: null\nb: 2\n",
+		},
+		"binary tag with a comment below the key before an explicit key": {
+			input: "v:\n  ?\n    !!binary # t\n  ? b\n  : 1\n",
+			want:  "? \n  !!binary \"\" # t\n: null\n? b\n: 1\n",
+		},
+		"binary tag with a comment below the key in a sequence entry": {
+			input: "v:\n  - ?\n      !!binary # t\n    b: 2\n",
+			want:  "- ? \n    !!binary \"\" # t\n  : null\n  b: 2\n",
+		},
+		"binary tag with a comment below the key and a line of spaces": {
+			input: "v:\n  ?\n  \n    !!binary # t\n  b: 2\n",
+			want:  "? \n\n  !!binary \"\" # t\n: null\nb: 2\n",
+		},
+		"binary tag with a comment below the key before a colon": {
+			input: "v:\n  ?\n    !!binary # t\n  : 1\n  b: 2\n",
+			want:  "? \n  !!binary \"\" # t\n: 1\nb: 2\n",
+		},
+		"custom secondary tag with a comment below the key": {
+			input: "%TAG !! tag:x,2000:\n---\nv:\n  ?\n    !!seq # t\n  b: 2\n",
+			want:  "? \n  \"\" # t\n: null\nb: 2\n",
+		},
+		"tag below a line of spaces": {
+			input: "v:\n  ?\n  \n    !t\n  b: 2\n",
+			want:  "? \n\n  !t\n: null\nb: 2\n",
 		},
 	}
 
@@ -47641,6 +47669,73 @@ func TestDocument_Decode_TextOfExplicitKeyEndOfLineBeforeColonLine(t *testing.T)
 			reread, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, want, reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfBlankLineBelowExplicitKeyIndicator(t *testing.T) {
+	t.Parallel()
+
+	// The token of a "?" above a line of spaces or tabs holds the line
+	// break after the "?". Go-yaml reads a "?" that ends its line as a
+	// plain scalar, so a type that reads text gets a space after such a
+	// "?". Niceyaml and go-yaml read the text as the value that a decode
+	// of the document into any gives.
+	tcs := map[string]struct {
+		input string
+		want  rawString
+	}{
+		"line of spaces": {
+			input: "v:\n  ?\n  \n    a\n  : 1\n",
+			want:  "? \n\n  a\n: 1\n",
+		},
+		"line with a tab": {
+			input: "v:\n  ?\n\t\n    a\n  : 1\n",
+			want:  "? \n\n  a\n: 1\n",
+		},
+		"space after the indicator": {
+			input: "v:\n  ? \n  \n    a\n  : 1\n",
+			want:  "? \n\n  a\n: 1\n",
+		},
+		"crlf line breaks": {
+			input: "v:\r\n  ?\r\n  \r\n    a\r\n  : 1\r\n",
+			want:  "? \n\n  a\n: 1\n",
+		},
+		"sequence entry": {
+			input: "v:\n  - ?\n    \n      a\n    : 1\n",
+			want:  "- ? \n  \n    a\n  : 1\n",
+		},
+		"key without a colon": {
+			input: "v:\n  ?\n  \n    a\n  b: 2\n",
+			want:  "? \n\n  a\n: null\nb: 2\n",
+		},
+		"flow mapping": {
+			input: "v: {?\n  \n  a: 1}\n",
+			want:  "{? \n  \n  a: 1}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[map[string]rawString](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got["v"])
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, string(got["v"])).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want["v"], reread)
+
+			var upstream any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got["v"]), &upstream))
+			assert.Equal(t, want["v"], upstream)
 		})
 	}
 }

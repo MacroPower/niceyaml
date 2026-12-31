@@ -21,8 +21,8 @@
 -// writes "null" after a `?` alone, as formatNullKey does, and after an
 -// anchor of the null. The parser refuses an anchor right before a colon on
 -// the next line. The colon takes a line of its own at the column of the
-+// writes "null" after a `?` alone, as formatNullKey does. It writes
-+// "null" after an anchor of the null too. The colon takes a line of its own at the column of the
++// writes the text of the key as formatNullKey does. The colon takes a line
++// of its own at the column of the
  // `?`. The lexer leaves the line breaks before the colon out of the text of
  // a `?` alone. A colon on the line of the `?` reads as part of the key, so
  // the text "?: 1" reads as the key "?". The parser also refuses a colon on
@@ -35,6 +35,16 @@
  			tk.Type == token.CommentType && tk.Position.Line == key.Start.Position.Line {
  			comment = tk.Origin
  		}
+@@ -1132,9 +1133,6 @@
+ 	if breaks == "" {
+ 		breaks = "\n"
+ 	}
+-	if anchoredNull(key.Value) {
+-		trimmed += " null"
+-	}
+ 	if comment != "" {
+ 		trimmed += " " + strings.Trim(comment, " \t\r\n")
+ 	}
 @@ -1323,6 +1324,25 @@
  	}
  }
@@ -74,19 +84,16 @@
  //
  // The text of a value on the colon line can end with its line break and
  // the indent of the next entry. The formatter does not add a line break
-@@ -1398,9 +1424,9 @@
+@@ -1398,9 +1424,2 @@
  	if nullKey(explicit) {
  		text, comment = f.formatNullKey(explicit)
- 		if anchoredNull(explicit.Value) {
+-		if anchoredNull(explicit.Value) {
 -			// The parser refuses an anchor right before a colon on the
 -			// next line, so the formatter writes "null" after the
 -			// anchor, as formatNullKeyWithColon does.
-+			// niceyaml: go-yaml reads an anchor only with a node on its
-+			// line, so the formatter writes "null" after the anchor, as
-+			// formatNullKeyWithColon does.
- 			trimmed := strings.TrimRight(text, " \t\r\n")
- 			text = trimmed + " null" + text[len(trimmed):]
- 		}
+-			trimmed := strings.TrimRight(text, " \t\r\n")
+-			text = trimmed + " null" + text[len(trimmed):]
+-		}
 @@ -1448,7 +1521,11 @@
  		line += "\n"
  	}
@@ -174,7 +181,7 @@
  // blockCollection reports whether n is a block mapping or a block
  // sequence, also under a tag or an anchor.
  func blockCollection(n ast.Node) bool {
-@@ -1501,130 +1598,148 @@
+@@ -1501,130 +1598,146 @@
  // formatNullKey writes key, a key that nullKey reports, without its
  // comment, and it returns the comment apart. The parser gives the null
  // the text "null", which reads as a key of its own when it sits on the
@@ -182,11 +189,10 @@
 -// text, so the formatter leaves out the null after one. Right after the
 -// `?`, the formatter writes "null" on the line of the `?`, because the
 -// lexer of go-yaml reads a `?` that ends its line as a plain scalar.
-+// line after the `?`. A tag alone stands for a node without text, so
-+// formatNullKey leaves out the null after one. It leaves out the null
-+// after an anchor too, and the caller writes it. Right after the `?`, the
-+// formatter writes "null" on the line of the `?`, because the lexer of
-+// go-yaml reads a `?` that ends its line as a plain scalar.
++// line after the `?`. A tag or an anchor of the null gets the text that
++// formatNullProps returns, as in "? !t" and "? &x null". Right after the
++// `?`, the formatter writes "null" on the line of the `?`, because the lexer
++// of go-yaml reads a `?` that ends its line as a plain scalar.
 +//
 +// The text of a key with an anchor also holds the comment on the line of
 +// the `?` above the tags and the anchors, as in "? # c\n  &x". The parser
@@ -243,7 +249,7 @@
 +	props = above + props
 +	if props == "" {
 +		trimmed := strings.TrimRight(text, " \t\r\n")
-+		return trimmed + " null" + text[len(trimmed):], comment
++		return trimmed + " null" + strings.TrimLeft(text[len(trimmed):], " "), comment
  	}
 -	tag, ok := anchor.Value.(*ast.TagNode)
 -	if !ok || !propsAboveNode(anchor, tag) {
@@ -262,10 +268,9 @@
 +}
 +
 +// formatNullProps writes the tags and the anchors of n, a node that
-+// nullKey reports, without the text of the null. It returns the comment of
-+// n apart. For a node with an anchor, it writes what
-+// formatAnchoredNullProps returns. A tag alone
-+// stays as it stands.
++// nullKey reports. It returns the comment of n apart. For a node with an
++// anchor, it writes what formatAnchoredNullProps returns. A tag alone
++// stands for a node without text, as in "? !t".
 +func (f *Formatter) formatNullProps(n ast.Node) (string, string) {
 +	if anchoredNull(n) {
 +		return f.formatAnchoredNullProps(n)
@@ -303,10 +308,10 @@
 -	for n != nil {
 -		var c string
 +// formatAnchoredNullProps writes the tags and the anchors of n, a node
-+// that anchoredNull reports, as the anchor alone. The anchor takes the
-+// place of the last property, because go-yaml reads an anchor only with a
-+// node on its line, and the caller writes the text of the null right
-+// after it. Each line that held a property stays, with its comments, as
++// that anchoredNull reports, as the anchor and the text of nullText. The
++// anchor takes the place of the last property, and the text of the null
++// follows it, because go-yaml reads an anchor only with a node on its
++// line. Each line that held a property stays, with its comments, as
 +// in "? # c\n  &x null" for "? !t # c\n  &x". formatAnchoredNullProps
 +// returns the comment on the line of the last property apart. It leaves
 +// out the tags, because go-yaml reads "&x !t null" as the string "null".
@@ -390,7 +395,7 @@
 -		default:
 -			c = f.formatCommentGroup(n.GetComment())
 -			n = nil
-+			return text + anchor + rest, after
++			return text + anchor + " null" + rest, after
  		}
 -		if comment == "" {
 -			comment = c

@@ -1270,32 +1270,20 @@
  	if f.existsComment {
  		text = lineBlanks(n.Start)
  	}
-@@ -3351,21 +3604,22 @@
+@@ -3351,15 +3604,15 @@
  // collection, the formatter writes a colon after every key. The formatter
- // writes "null" after a `?` alone, as formatNullKey does. It writes the
- // text of nullText after an anchor of the null, as in "? &x null" and
--// "? &x \"\"". After a tag that
--// customStringTag reports, it writes `""` in place of "null", with or
--// without an anchor, as in "? &x !!int \"\"". After a key that
--// replacedNull reports, it writes the text of nullText, as in
--// "? &x !!binary \"\"". After a key that spelledStringNull reports, it writes
--// `""` in place of the tag, as in "? \"\"". The colon takes a line of its
--// own at the column of the `?`. The lexer leaves the line breaks before
--// the colon out of the text of a `?` alone. A colon on the line of the
--// `?` reads as part of the key, so the text "?: 1" reads as the key "?". The
--// parser also refuses a colon on the line of a local tag. A comment on the
--// line of the `?` stays on the line of the key, and a comment after the
--// colon stays after the colon. The parser gives the key the comment after
--// the colon, or else the comment of the line of the `?`. A null after a `?`
--// alone then holds no comment, so the formatter takes the comment of the
--// line of the `?` from the token after the `?`.
-+// "? &x \"\"". After a tag that customStringTag reports, it writes `""` in
-+// place of "null", with or without an anchor, as in
-+// "? &x !<tag:x,2000:int> \"\"". After a key that replacedNull reports, it
-+// writes the text of nullText, as in "? !!binary \"\"" and
-+// "? &x !!binary \"\"". After a key that spelledStringNull reports, it
-+// writes `""` in place of the tag, as in "? \"\"". The colon
-+// takes a line of its own at the column of the `?`. The scanner of
+ // writes the text of the key as formatNullKey does. The colon takes a line
+-// of its own at the column of the
+-// `?`. The lexer leaves the line breaks before the colon out of the text of
+-// a `?` alone. A colon on the line of the `?` reads as part of the key, so
+-// the text "?: 1" reads as the key "?". The parser also refuses a colon on
+-// the line of a local tag. A comment on the line of the `?` stays on the
+-// line of the key, and a comment after the colon stays after the colon. The
+-// parser gives the key the comment after the colon, or else the comment of
+-// the line of the `?`. A null after a `?` alone then holds no comment, so
+-// the formatter takes the comment of the line of the `?` from the token
+-// after the `?`.
++// of its own at the column of the `?`. The scanner of
 +// internal/yamlscan gives the line breaks before the colon to the text of
 +// the colon, so the text of a `?` alone does not hold them. A colon on the
 +// line of the `?` reads as part of the key, so the text "?: 1" reads as
@@ -1726,7 +1714,7 @@
  //
  // With comments, the formatter moves such a comment to a later line. The
  // comment takes the line break after it along. The text of the node then
-@@ -7672,18 +7987,23 @@
+@@ -7672,28 +7987,43 @@
  		next.Position.Line == tk.Position.Line
  }
  
@@ -1762,12 +1750,22 @@
  // those comments, and each ends its line. A `?` at column 0 reads as a
  // key of an outer mapping. So keyIndicator writes the indent of a `?`
  // whose text holds a line break before it, as keyLineIndent finds it. It
-@@ -7694,6 +8014,9 @@
+ // also writes the indent of the `?` of an entry of a block mapping after
+ // the comments that the formatter writes.
++//
++// Above a line of spaces or tabs, the text of a `?` also holds the line
++// break after it. Go-yaml reads a `?` that ends its line as a plain scalar,
++// so keyIndicator writes a space after such a `?`, as in "? \n\n  a".
+ func (f *Formatter) keyIndicator(tk *token.Token) string {
+ 	text := f.origin(tk)
  	if tk.Position != nil {
  		text = f.keyLineIndent(tk, text)
  	}
 +	if tk.Origin == "" {
 +		return text
++	}
++	if i := strings.LastIndex(text, tk.Value) + 1; startsWithLineBreak(text[i:]) {
++		text = text[:i] + " " + text[i:]
 +	}
  	prev := tk.Prev
  	if prev == nil || prev.Position == nil || tk.Position == nil || prev.Position.Line != tk.Position.Line ||

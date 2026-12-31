@@ -677,13 +677,10 @@
  	}
  	if len(above) > 0 {
  		return f.formatAboveColon(trimmed, above, n.Start) + ":", after
-@@ -3807,10 +4101,12 @@
- 			// node on its line. So formatNullKeyWithColon writes the same
- 			// text.
- 			trimmed := strings.TrimRight(text, " \t\r\n")
--			text = trimmed + " " + nullText(explicit.Value) + text[len(trimmed):]
-+			text = trimmed + " " + f.nullText(explicit.Value) + text[len(trimmed):]
- 		}
+@@ -3807,8 +4101,10 @@
+ 	var text, comment string
+ 	if nullKey(explicit) {
+ 		text, comment = f.formatNullKey(explicit)
  	} else {
 +		f.verbatimKeyTags = f.scalarKey(n)
  		text = f.formatKeyText(n.Key)

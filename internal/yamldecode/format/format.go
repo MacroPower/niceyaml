@@ -3654,15 +3654,8 @@ func (f *Formatter) formatAfterColon(comment string, value ast.Node) string {
 // reports, and a colon after it. It returns the comment after the colon
 // apart. In a block mapping, the document writes that colon. In a flow
 // collection, the formatter writes a colon after every key. The formatter
-// writes "null" after a `?` alone, as formatNullKey does. It writes the
-// text of nullText after an anchor of the null, as in "? &x null" and
-// "? &x \"\"". After a tag that customStringTag reports, it writes `""` in
-// place of "null", with or without an anchor, as in
-// "? &x !<tag:x,2000:int> \"\"". After a key that replacedNull reports, it
-// writes the text of nullText, as in "? !!binary \"\"" and
-// "? &x !!binary \"\"". After a key that spelledStringNull reports, it
-// writes `""` in place of the tag, as in "? \"\"". The colon
-// takes a line of its own at the column of the `?`. The scanner of
+// writes the text of the key as formatNullKey does. The colon takes a line
+// of its own at the column of the `?`. The scanner of
 // internal/yamlscan gives the line breaks before the colon to the text of
 // the colon, so the text of a `?` alone does not hold them. A colon on the
 // line of the `?` reads as part of the key, so the text "?: 1" reads as
@@ -3727,12 +3720,6 @@ func (f *Formatter) formatNullKeyWithColon(
 	}, text[len(trimmed):])
 	if breaks == "" {
 		breaks = "\n"
-	}
-	switch {
-	case customStringNull(key.Value), f.spelledStringNull(key.Value):
-		trimmed += ` ""`
-	case replacedNull(key.Value), anchoredNull(key.Value):
-		trimmed += " " + f.nullText(key.Value)
 	}
 	if fields := strings.Fields(trimmed); comment != "" && after == "" && !hasColon(n) && isImplicitNull(n.Value) &&
 		len(fields) > 0 && !strings.HasPrefix(fields[len(fields)-1], "!") {
@@ -4048,19 +4035,6 @@ func (f *Formatter) spelledStringTag(tag *ast.TagNode) bool {
 		token.ReservedTagKeyword(f.tagValue(tag.Start)) != token.StringTag
 }
 
-// spelledStringNull reports whether n, a node that nullKey reports, is a
-// tag that spelledStringTag reports right above its null. formatNullProps
-// leaves such a tag out, and the caller writes `""` in its place, as in
-// "? \"\"\n: 1", which go-yaml reads as the decoder reads the key. In a
-// flow collection, the parser gives such a tag a node of `""` in place of a
-// null, so the rule covers block keys only. A key with an anchor is left to
-// nullText, so the caller writes `""` after the anchor, as in "? &x \"\"".
-// An alias of the anchor writes `""` too, as nullAlias describes.
-func (f *Formatter) spelledStringNull(n ast.Node) bool {
-	tag, ok := n.(*ast.TagNode)
-	return ok && f.spelledStringTag(tag) && isImplicitNull(tag.Value)
-}
-
 // spelledStringDefault reports whether n is a tag inside a flow
 // collection that spelledStringTag reports over the value that tagDefault
 // reports, after the anchors that n holds, as in
@@ -4347,15 +4321,13 @@ func hasColon(n *ast.MappingValueNode) bool {
 // The value of such a pair is mostly an implicit null without text in the
 // document. The formatter writes "null" after the colon for it, as in
 // "? a\n: null". It leaves out the comment of that null, because the parser
-// copies the comment after the key onto it. The parser also reads a node
-// after a tag on the line of the `?` as the value of the pair. That node is
-// an anchor on that line or a node below it.
+// copies the comment after the key onto it. The parser of go-yaml also reads
+// a node below a tag on the line of the `?` as the value of the pair. The
+// parser of internal/yamlparse reads that node as the node of the key.
 // A block mapping or a block sequence keeps its own lines after the colon
 // line, because its indent marks its entries. Any other value follows the
 // colon on its line, because a scalar at the indent of the mapping does
-// not read as the value of the pair. A tag or an anchor of an implicit
-// null gets the text "null", because go-yaml reads the lines after a bare
-// anchor as its node.
+// not read as the value of the pair.
 //
 // The text of the key can end with the line breaks that end its line and
 // with the indent of the next line. The colon then takes the line after
@@ -4384,21 +4356,6 @@ func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast
 	var text, comment string
 	if nullKey(explicit) {
 		text, comment = f.formatNullKey(explicit)
-		switch {
-		case customStringNull(explicit.Value), f.spelledStringNull(explicit.Value):
-			// niceyaml: go-yaml reads `""` after such a tag, and in
-			// place of a tag that spelledStringTag reports, as
-			// formatNullKeyWithColon writes it.
-			trimmed := strings.TrimRight(text, " \t\r\n")
-			text = trimmed + ` ""` + text[len(trimmed):]
-		case replacedNull(explicit.Value), anchoredNull(explicit.Value):
-			// niceyaml: go-yaml misreads a binary tag without a scalar, as
-			// replacedNull describes, and it reads an anchor only with a
-			// node on its line. So formatNullKeyWithColon writes the same
-			// text.
-			trimmed := strings.TrimRight(text, " \t\r\n")
-			text = trimmed + " " + f.nullText(explicit.Value) + text[len(trimmed):]
-		}
 	} else {
 		f.verbatimKeyTags = f.scalarKey(n)
 		text = f.formatKeyText(n.Key)
@@ -4411,12 +4368,6 @@ func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast
 	switch {
 	case isImplicitNull(n.Value):
 		line += " null"
-	case nullKey(n.Value):
-		props, propsComment := f.formatNullProps(n.Value)
-		line += " " + strings.Trim(props, " \t") + " null"
-		if comment == "" {
-			comment = propsComment
-		}
 	default:
 		value := f.formatNode(n.Value)
 		rest := trimLineBreak(value)
@@ -4705,11 +4656,10 @@ func nullKey(key ast.Node) bool {
 // formatNullKey writes key, a key that nullKey reports, without its
 // comment, and it returns the comment apart. The parser gives the null
 // the text "null", which reads as a key of its own when it sits on the
-// line after the `?`. A tag alone stands for a node without text, so
-// formatNullKey leaves out the null after one. It leaves out the null
-// after an anchor too, and the caller writes it. Right after the `?`, the
-// formatter writes "null" on the line of the `?`, because the lexer of
-// go-yaml reads a `?` that ends its line as a plain scalar.
+// line after the `?`. A tag or an anchor of the null gets the text that
+// formatNullProps returns, as in "? !t" and "? &x null". Right after the
+// `?`, the formatter writes "null" on the line of the `?`, because the lexer
+// of go-yaml reads a `?` that ends its line as a plain scalar.
 //
 // The text of a key with an anchor also holds the comment on the line of
 // the `?` above the tags and the anchors, as in "? # c\n  &x". The parser
@@ -4746,7 +4696,7 @@ func (f *Formatter) formatNullKey(key *ast.MappingKeyNode) (string, string) {
 	props = above + props
 	if props == "" {
 		trimmed := strings.TrimRight(text, " \t\r\n")
-		return trimmed + " null" + text[len(trimmed):], comment
+		return trimmed + " null" + strings.TrimLeft(text[len(trimmed):], " "), comment
 	}
 	if strings.HasSuffix(text, key.Start.Value) && startsWithLineBreak(props) {
 		text += " "
@@ -4755,12 +4705,14 @@ func (f *Formatter) formatNullKey(key *ast.MappingKeyNode) (string, string) {
 }
 
 // formatNullProps writes the tags and the anchors of n, a node that
-// nullKey reports, without the text of the null. It returns the comment of
-// n apart. For a node with an anchor, it writes what
-// formatAnchoredNullProps returns. For a tag alone, it leaves out a tag
-// that go-yaml does not read right without a scalar, and the caller writes
-// the text of the null in its place. The blanks and the line breaks around
-// the tag stay.
+// nullKey reports. It returns the comment of n apart. For a node with an
+// anchor, it writes what formatAnchoredNullProps returns. A tag alone
+// stands for a node without text, as in "? !t". Go-yaml does not read some
+// tags right without a scalar. In the place of a tag that customStringTag
+// reports, formatNullProps writes the text of customStringText. In the place
+// of a tag that spelledStringTag or binaryTag reports, it writes the text of
+// tagNullText, as in "? \"\"" and "? !!binary \"\"". The blanks and the
+// line breaks around the tag stay.
 func (f *Formatter) formatNullProps(n ast.Node) (string, string) {
 	if anchoredNull(n) {
 		return f.formatAnchoredNullProps(n)
@@ -4770,9 +4722,11 @@ func (f *Formatter) formatNullProps(n ast.Node) (string, string) {
 		return "", f.formatCommentGroup(n.GetComment())
 	}
 	text := f.propOrigin(tag.Start)
-	if custom := customStringTag(tag); custom && !groupedTag(tag) ||
-		!custom && (f.spelledStringTag(tag) || binaryTag(tag)) {
-		text = strings.Replace(f.origin(tag.Start), f.tagValue(tag.Start), "", 1)
+	switch value := f.tagValue(tag.Start); {
+	case customStringTag(tag):
+		text = strings.Replace(text, value, f.customStringText(tag), 1)
+	case f.spelledStringTag(tag), binaryTag(tag):
+		text = strings.Replace(text, value, f.tagNullText(tag), 1)
 	}
 	comment := f.formatCommentGroup(tag.Comment)
 	if comment == "" {
@@ -4782,22 +4736,23 @@ func (f *Formatter) formatNullProps(n ast.Node) (string, string) {
 }
 
 // formatAnchoredNullProps writes the tags and the anchors of n, a node
-// that anchoredNull reports, as the anchor alone. The anchor takes the
-// place of the last property, because go-yaml reads an anchor only with a
-// node on its line, and the caller writes the text of the null right
-// after it. Each line that held a property stays, with its comments, as
+// that anchoredNull reports, as the anchor and the text of nullText. The
+// anchor takes the place of the last property, and the text of the null
+// follows it, because go-yaml reads an anchor only with a node on its
+// line. Each line that held a property stays, with its comments, as
 // in "? # c\n  &x null" for "? !t # c\n  &x". formatAnchoredNullProps
 // returns the comment on the line of the last property apart. It writes a
 // tag that customStringTag and groupedTag report after the anchor, as in
 // "? &x !<tag:x,2000:int> \"\"". It leaves out each other tag, because
-// go-yaml reads "&x !t null" as the string "null". The caller writes a
-// binary tag with the text of nullText. Go-yaml refuses a tab at the start
+// go-yaml reads "&x !t null" as the string "null". The text of nullText
+// holds a binary tag of n. Go-yaml refuses a tab at the start
 // of a line, also on a blank line. So a space takes the place of each tab
 // in the blanks that the origins of the tags and the anchors hold. The text
 // keeps a tab on a blank line below the `?` or below a comment, because
 // the origin of the `?` or of the comment holds it.
 func (f *Formatter) formatAnchoredNullProps(n ast.Node) (string, string) {
 	var text, anchor, tag string
+	null := " " + f.nullText(n)
 	line := 0
 	for {
 		// The property starts at tk and ends with last.
@@ -4833,7 +4788,7 @@ func (f *Formatter) formatAnchoredNullProps(n ast.Node) (string, string) {
 			if after == "" {
 				after = f.formatCommentGroup(n.GetComment())
 			}
-			return text + anchor + tag + rest, after
+			return text + anchor + tag + null + rest, after
 		}
 		text += rest + after
 	}
@@ -8035,6 +7990,10 @@ func commentOnLine(tk *token.Token) bool {
 // whose text holds a line break before it, as keyLineIndent finds it. It
 // also writes the indent of the `?` of an entry of a block mapping after
 // the comments that the formatter writes.
+//
+// Above a line of spaces or tabs, the text of a `?` also holds the line
+// break after it. Go-yaml reads a `?` that ends its line as a plain scalar,
+// so keyIndicator writes a space after such a `?`, as in "? \n\n  a".
 func (f *Formatter) keyIndicator(tk *token.Token) string {
 	text := f.origin(tk)
 	if tk.Position != nil {
@@ -8042,6 +8001,9 @@ func (f *Formatter) keyIndicator(tk *token.Token) string {
 	}
 	if tk.Origin == "" {
 		return text
+	}
+	if i := strings.LastIndex(text, tk.Value) + 1; startsWithLineBreak(text[i:]) {
+		text = text[:i] + " " + text[i:]
 	}
 	prev := tk.Prev
 	if prev == nil || prev.Position == nil || tk.Position == nil || prev.Position.Line != tk.Position.Line ||

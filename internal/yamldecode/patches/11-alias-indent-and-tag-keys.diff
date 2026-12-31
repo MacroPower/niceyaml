@@ -90,29 +90,6 @@
  }
  
  // colonTail returns the text after the ":" of the colon of n when that
-@@ -1001,7 +1041,9 @@
- // apart. In a block mapping, the document writes that colon. In a flow
- // collection, the formatter writes a colon after every key. The formatter
- // writes "null" after a `?` alone, as formatNullKey does. It writes
--// "null" after an anchor of the null too. The colon takes a line of its own at the column of the
-+// "null" after an anchor of the null too. After a tag that customStringTag reports, it writes `""` in place
-+// of "null", with or without an anchor, as in "? &x !!int \"\"". The
-+// colon takes a line of its own at the column of the
- // `?`. The lexer leaves the line breaks before the colon out of the text of
- // a `?` alone. A colon on the line of the `?` reads as part of the key, so
- // the text "?: 1" reads as the key "?". The parser also refuses a colon on
-@@ -1037,7 +1079,10 @@
- 	if breaks == "" {
- 		breaks = "\n"
- 	}
--	if anchoredNull(key.Value) {
-+	switch {
-+	case customStringNull(key.Value):
-+		trimmed += ` ""`
-+	case anchoredNull(key.Value):
- 		trimmed += " null"
- 	}
- 	if comment != "" {
 @@ -1231,10 +1276,94 @@
  	}
  }
@@ -225,47 +202,32 @@
  }
  
  // endsWithProp reports whether the text of key, an explicit key, ends
-@@ -1331,7 +1466,13 @@
- 	var text, comment string
- 	if nullKey(explicit) {
- 		text, comment = f.formatNullKey(explicit)
--		if anchoredNull(explicit.Value) {
-+		switch {
-+		case customStringNull(explicit.Value):
-+			// niceyaml: go-yaml reads `""` after such a tag, as
-+			// formatNullKeyWithColon writes it.
-+			trimmed := strings.TrimRight(text, " \t\r\n")
-+			text = trimmed + ` ""` + text[len(trimmed):]
-+		case anchoredNull(explicit.Value):
- 			// niceyaml: go-yaml reads an anchor only with a node on its
- 			// line, so the formatter writes "null" after the anchor, as
- 			// formatNullKeyWithColon does.
-@@ -1558,8 +1699,10 @@
+@@ -1558,7 +1699,10 @@
  // formatNullProps writes the tags and the anchors of n, a node that
- // nullKey reports, without the text of the null. It returns the comment of
- // n apart. For a node with an anchor, it writes what
--// formatAnchoredNullProps returns. A tag alone
--// stays as it stands.
-+// formatAnchoredNullProps returns. For a tag alone, it leaves out a tag
-+// that go-yaml does not read right without a scalar, and the caller writes
-+// the text of the null in its place. The blanks and the line breaks around
-+// the tag stay.
+ // nullKey reports. It returns the comment of n apart. For a node with an
+ // anchor, it writes what formatAnchoredNullProps returns. A tag alone
+-// stands for a node without text, as in "? !t".
++// stands for a node without text, as in "? !t". Go-yaml does not read some
++// tags right without a scalar. In the place of a tag that customStringTag
++// reports, formatNullProps writes the text of customStringText. The blanks
++// and the line breaks around the tag stay.
  func (f *Formatter) formatNullProps(n ast.Node) (string, string) {
  	if anchoredNull(n) {
  		return f.formatAnchoredNullProps(n)
-@@ -1569,6 +1712,9 @@
+@@ -1569,6 +1712,10 @@
  		return "", f.formatCommentGroup(n.GetComment())
  	}
  	text := f.origin(tag.Start)
-+	if customStringTag(tag) && !groupedTag(tag) {
-+		text = strings.Replace(f.origin(tag.Start), tag.Start.Value, "", 1)
++	switch value := tag.Start.Value; {
++	case customStringTag(tag):
++		text = strings.Replace(text, value, customStringText(tag), 1)
 +	}
  	comment := f.formatCommentGroup(tag.Comment)
  	if comment == "" {
  		comment = f.formatCommentGroup(tag.Value.GetComment())
 @@ -1582,10 +1728,12 @@
- // node on its line, and the caller writes the text of the null right
- // after it. Each line that held a property stays, with its comments, as
+ // follows it, because go-yaml reads an anchor only with a node on its
+ // line. Each line that held a property stays, with its comments, as
  // in "? # c\n  &x null" for "? !t # c\n  &x". formatAnchoredNullProps
 -// returns the comment on the line of the last property apart. It leaves
 -// out the tags, because go-yaml reads "&x !t null" as the string "null".
@@ -293,8 +255,8 @@
  			if after == "" {
  				after = f.formatCommentGroup(n.GetComment())
  			}
--			return text + anchor + rest, after
-+			return text + anchor + tag + rest, after
+-			return text + anchor + " null" + rest, after
++			return text + anchor + tag + " null" + rest, after
  		}
  		text += rest + after
  	}

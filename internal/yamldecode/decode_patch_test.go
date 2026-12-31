@@ -22627,7 +22627,7 @@ func TestUnmarshalerBytesBinaryTagWithoutContent(t *testing.T) {
 		},
 		"explicit key without a colon": {
 			src:  "v:\n  ? !!binary\n  ? b\n",
-			want: "? !!binary \"\" \n: null\n? b\n: null",
+			want: "? !!binary \"\"\n: null\n? b\n: null",
 		},
 		"anchored explicit key": {
 			src:  "v:\n  ? &x !!binary\n  : 1\n",
