@@ -212,7 +212,7 @@ func (q quoter) emptyTag(node ast.Node) ast.Node {
 // it wrote the tag. It then marks the empty node under the anchors of key
 // as null, so the printer writes "null: c" and "&a null: c". Go-yaml reads
 // the empty node under such a tag as null too. Under a tag in
-// [scalarTags], nullKey marks the empty node as [unspacedNull] does.
+// [scalarTags], nullKey replaces the empty node as [unspacedNull] does.
 func (q quoter) nullKey(key ast.MapKeyNode) ast.MapKeyNode {
 	tag, ok := key.(*ast.TagNode)
 	if ok && !scalarTags[yamlscan.CoreTag(tag.Start.Value)] {
@@ -242,38 +242,49 @@ func (q quoter) nullKey(key ast.MapKeyNode) ast.MapKeyNode {
 	return key
 }
 
-// unspacedNull marks the empty node of key as null when an anchor stands
-// right on that node under a tag in [scalarTags], as in "!!int &a : c".
-// The go-yaml printer writes the anchor right before the ":", as in "!!int
-// &a: c", and YAML 1.2 reads "&a:" as the anchor "a:". The printer then
-// writes "!!int &a null: c", which reads back as the same key. A decode
-// reads a written null under "!!str" or "!!binary" by its text, so there
-// the empty node becomes the empty string, and the printer writes "!!str
-// &a \"\": c".
+// unspacedNull replaces the empty node of key when an anchor stands right
+// on that node under a tag in [scalarTags], as in "!!null &a : c". The node
+// that [spacedNull] returns takes its place.
 func unspacedNull(key ast.MapKeyNode) {
 	tag, ok := key.(*ast.TagNode)
 	if !ok {
 		return
 	}
 
+	if content, ok := spacedNull(tag); ok {
+		setContent(tag, content)
+	}
+}
+
+// spacedNull returns the node that a key writes in place of the empty node
+// under tag, and true, when an anchor stands right on that node. The caller
+// passes a tag in [scalarTags]. The go-yaml printer writes the anchor right
+// before the ":", as in "!!null &a: c", and YAML 1.2 reads "&a:" as the
+// anchor "a:". With a written null, the printer writes "!!null &a null: c",
+// which reads back as the same key. A decode reads a written null under
+// "!!str" or "!!binary" by its text. So there spacedNull returns the empty
+// string, and the printer writes "!!str &a \"\": c". SpacedNull returns nil
+// and false for a tag on any other node. It does not change tag.
+func spacedNull(tag *ast.TagNode) (ast.Node, bool) {
 	if _, ok := tag.Value.(*ast.AnchorNode); !ok {
-		return
+		return nil, false
 	}
 
 	null, ok := unanchor(tag.Value).(*ast.NullNode)
 	if !ok || null.Token.Type != token.ImplicitNullType {
-		return
+		return nil, false
 	}
 
-	if name := yamlscan.CoreTag(tag.Start.Value); name != token.StringTag && name != token.BinaryTag {
-		null.Token.Type = token.NullType
+	switch yamlscan.CoreTag(tag.Start.Value) {
+	case token.StringTag, token.BinaryTag:
+		tk := *null.Token
+		tk.Type, tk.Value, tk.Origin = token.DoubleQuoteType, "", `""`
 
-		return
+		return ast.String(&tk), true
+
+	default:
+		return writtenNull(null), true
 	}
-
-	tk := *null.Token
-	tk.Type, tk.Value, tk.Origin = token.DoubleQuoteType, "", `""`
-	setContent(tag, ast.String(&tk))
 }
 
 // setContent puts content under tag in place of the node that [unanchor]
@@ -2194,13 +2205,13 @@ func printableEntry(mv *ast.MappingValueNode, keep *bool, flow bool) (*ast.Mappi
 	}
 
 	if explicit, ok := k.(*ast.MappingKeyNode); !ok {
-		if c, ok := printableKey(k, false); ok {
+		if c, ok := printableKey(k); ok {
 			k, keyCopied = c, true
 		}
 	} else if inner, ok := explicit.Value.(ast.MapKeyNode); ok && flow && !astnode.IsNil(inner) {
 		// In a flow collection, the printer writes the ":" right after the
 		// node of an explicit key, as in "{? &a: c}".
-		if c, ok := printableKey(inner, false); ok {
+		if c, ok := printableKey(inner); ok {
 			e := *explicit
 			e.Value = c
 			k, keyCopied = &e, true
@@ -2496,13 +2507,15 @@ func blockColumn(node ast.Node) int {
 // the empty node in the parse of the text and names the tag in the error.
 // With the anchor, the text "!!int &x: 2" reads back as the number 2.
 //
-// Scalar reports whether key stands under a tag in [scalarTags]. Under
-// such a tag, go-yaml reads null as another value than the empty node,
-// such as the string "null" under "!!str". So the empty node there keeps
-// its form. An empty plain string prints in double quotes. The parse gives
-// one to a key under "!!str", as in "!!str &a : c". PrintableKey returns
-// key and false when key does not hold such a node.
-func printableKey(key ast.MapKeyNode, scalar bool) (ast.MapKeyNode, bool) {
+// Under any other tag in [scalarTags], an empty node below an anchor prints
+// as [spacedNull] returns it, as in "!!null &x null: 2" and
+// "!!str &x \"\": 2". Without an anchor, the empty node keeps its form,
+// because the printer writes a space after the tag, as in "!!null : 2".
+//
+// An empty plain string prints in double quotes. The parse gives one to a
+// key under "!!str", as in "!!str &a : c". PrintableKey returns key and
+// false when key prints as it is.
+func printableKey(key ast.MapKeyNode) (ast.MapKeyNode, bool) {
 	switch n := key.(type) {
 	case *ast.TagNode:
 		value, ok := n.Value.(ast.MapKeyNode)
@@ -2514,20 +2527,30 @@ func printableKey(key ast.MapKeyNode, scalar bool) (ast.MapKeyNode, bool) {
 			name := yamlscan.CoreTag(n.Start.Value)
 
 			if !scalarTags[name] {
-				c, _ := printableKey(value, false)
+				c, _ := printableKey(value)
 
 				return movedKey(c, n.Start), true
 			}
 
+			tag := *n
+
 			if emptyRefusedTags[name] {
-				tag := *n
 				tag.Value = null
 
 				return &tag, true
 			}
+
+			content, ok := spacedNull(n)
+			if !ok {
+				return key, false
+			}
+
+			tag.Value = withContent(n.Value, content)
+
+			return &tag, true
 		}
 
-		c, ok := printableKey(value, true)
+		c, ok := printableKey(value)
 		if !ok {
 			return key, false
 		}
@@ -2543,7 +2566,7 @@ func printableKey(key ast.MapKeyNode, scalar bool) (ast.MapKeyNode, bool) {
 			return key, false
 		}
 
-		c, ok := printableKey(value, scalar)
+		c, ok := printableKey(value)
 		if !ok {
 			return key, false
 		}
@@ -2554,7 +2577,7 @@ func printableKey(key ast.MapKeyNode, scalar bool) (ast.MapKeyNode, bool) {
 		return &anchor, true
 
 	case *ast.NullNode:
-		if scalar || n.Token.Type != token.ImplicitNullType {
+		if n.Token.Type != token.ImplicitNullType {
 			return key, false
 		}
 

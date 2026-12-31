@@ -6698,8 +6698,8 @@ func TestMarshal_documentInSequenceAST(t *testing.T) {
 // TestMarshal_documentUnderNodeAST checks an encode of a document that a
 // program put under a tag or an anchor, or after the "?" of an explicit key.
 // The encode writes the value of the document without its markers and does
-// not change the node. The rows without a document hold a block collection
-// at the column that the root of a document has.
+// not change the node. The rows without a document hold an empty node, or a
+// block collection at the column that the root of a document has.
 func TestMarshal_documentUnderNodeAST(t *testing.T) {
 	t.Parallel()
 
@@ -6712,6 +6712,11 @@ func TestMarshal_documentUnderNodeAST(t *testing.T) {
 
 	entry, ok := goYAMLBody(t, "b: 1\n").(*ast.MappingNode)
 	require.True(t, ok)
+
+	empty, ok := goYAMLBody(t, "a:\n").(*ast.MappingNode)
+	require.True(t, ok)
+
+	emptyNode := empty.Values[0].Value
 
 	tcs := map[string]struct {
 		// Holds one node under a tag, an anchor, or a "?", which value
@@ -6829,6 +6834,56 @@ func TestMarshal_documentUnderNodeAST(t *testing.T) {
 			input: "!!str &x 1 : 2\n",
 			value: goYAMLDocument(t, "---\n"),
 			want:  "!!str &x \"\": 2\n",
+		},
+		"empty document under a null tag with an anchor in a key": {
+			input: "!!null &x 1 : 2\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "!!null &x null: 2\n",
+		},
+		"empty document under a verbatim null tag with an anchor in a key": {
+			input: "!<tag:yaml.org,2002:null> &x 1 : 2\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "!<tag:yaml.org,2002:null> &x null: 2\n",
+		},
+		"empty document under a null tag with an anchor in a key between entries": {
+			input: "a: 1\n!!null &x 1 : 2\nz: *x\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "a: 1\n!!null &x null: 2\nz: *x\n",
+		},
+		"empty document under a null tag with an anchor in a key of a block mapping": {
+			input: "!!null &x 1 :\n  a: 2\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "!!null &x null:\n  a: 2\n",
+		},
+		"empty document under a null tag with an anchor in an explicit key": {
+			input: "? !!null &x 1\n: 2\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "!!null &x null: 2\n",
+		},
+		"empty document under a null tag in a key": {
+			input: "!!null 1 : 2\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "!!null null: 2\n",
+		},
+		"empty node under a null tag with an anchor in a key": {
+			input: "!!null &x 1 : 2\n",
+			value: emptyNode,
+			want:  "!!null &x null: 2\n",
+		},
+		"empty node under a str tag with an anchor in a key": {
+			input: "!!str &x 1 : 2\n",
+			value: emptyNode,
+			want:  "!!str &x \"\": 2\n",
+		},
+		"empty node under a binary tag with an anchor in a key": {
+			input: "!!binary &x MQ== : 2\nz: *x\n",
+			value: emptyNode,
+			want:  "!!binary &x \"\": 2\nz: *x\n",
+		},
+		"empty node under a str tag in a key": {
+			input: "!!str 1 : 2\n",
+			value: emptyNode,
+			want:  "!!str \"\": 2\n",
 		},
 		"document of comments under a tag": {
 			input: "[!t 1, 2]\n",
