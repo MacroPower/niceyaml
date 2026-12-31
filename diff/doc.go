@@ -120,11 +120,8 @@
 //
 //	hunks := result.HunksOf(view, 3)
 //
-// The hunks of one side-by-side pane alone do not pair with the other
-// pane. A pure insertion or deletion marks only the rows of one pane, so
-// the hunks of the other pane leave out those rows. [Result.PaneHunksOf]
-// forms each hunk from the marks of both panes and slices both by the same
-// rows:
+// [Result.PaneHunksOf] forms the hunks of both side-by-side panes from the
+// marks of either one, so the rows of the two results line up:
 //
 //	left, right := result.Before(), result.After()
 //	result.Carry(left, beforeView, afterView)
@@ -146,21 +143,13 @@
 //	}))
 //	result, err := differ.Diff(ctx, before.Lines(), after.Lines())
 //
-// The key decides only which lines the diff pairs, and every rendering
-// shows each line as its revision wrote it. An unchanged row of the
-// unified view shows the line of the after revision. [WithAlgorithm] sets
-// the algorithm that aligns the lines, and the algorithm receives the
-// keys.
+// [WithAlgorithm] sets the algorithm that aligns the lines.
 //
 // Diff output is a [line.View] rather than a YAML document, because the
 // interleaved lines of two revisions do not parse as one. Each line
 // carries a [line.Flag] that marks it as inserted, deleted, or unchanged.
 // Each hunk header is a [line.Annotation] that [Result.Hunks] places
-// [line.Above] the first line of its hunk. A header does not mark its
-// line, as [line.Annotation.Marks] reports. [line.View.Hunks] cannot
-// recompute a header, so it drops the headers of a view. [Result.HunksOf]
-// narrows a view of hunks and puts a new header above each hunk, and
-// [Result.PaneHunksOf] does the same for the panes.
+// [line.Above] the first line of its hunk.
 //
 // A Differ is safe for concurrent use when its [lcs.Algorithm] and its
 // line key are safe for concurrent use. The default [lcs.Hirschberg] and

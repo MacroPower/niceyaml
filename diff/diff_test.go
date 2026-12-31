@@ -1173,7 +1173,9 @@ func TestDiffResult_PaneHunks(t *testing.T) {
 	tcs := map[string]struct {
 		before, after         string
 		wantBefore, wantAfter string
-		context               int
+		// The rows that View.Hunks of each pane alone holds.
+		wantAloneBefore, wantAloneAfter []int
+		context                         int
 	}{
 		// The insertion flags only rows of the after pane, and the
 		// deletion flags only rows of the before pane. The hunks of each
@@ -1207,6 +1209,8 @@ func TestDiffResult_PaneHunks(t *testing.T) {
 				"     | ",
 				"  11 | k10: 10",
 			),
+			wantAloneBefore: []int{9, 10, 11},
+			wantAloneAfter:  []int{2, 3, 4, 5},
 		},
 		"modified lines share rows": {
 			before:  stringtest.LinesLF(twelve...),
@@ -1222,6 +1226,8 @@ func TestDiffResult_PaneHunks(t *testing.T) {
 				"   6 + k6: x",
 				"   7 + k7: y",
 			),
+			wantAloneBefore: []int{5, 6},
+			wantAloneAfter:  []int{5, 6},
 		},
 		"changes within twice the context share a hunk": {
 			before:  stringtest.LinesLF(twelve...),
@@ -1245,6 +1251,7 @@ func TestDiffResult_PaneHunks(t *testing.T) {
 				"     | ",
 				"   6 | k8: 8",
 			),
+			wantAloneBefore: []int{2, 3, 4, 5, 6, 7},
 		},
 		"no changes": {
 			before: stringtest.LinesLF(twelve...),
@@ -1267,6 +1274,9 @@ func TestDiffResult_PaneHunks(t *testing.T) {
 			assert.Equal(t, heldRows(left), heldRows(right))
 			assertSameContent(t, result.Before(), left)
 			assertSameContent(t, result.After(), right)
+
+			assert.Equal(t, tc.wantAloneBefore, heldRows(result.Before().Hunks(tc.context)))
+			assert.Equal(t, tc.wantAloneAfter, heldRows(result.After().Hunks(tc.context)))
 
 			// Without a gap, the headers match the unified hunks.
 			assert.Equal(t, hunkHeaders(result.Hunks(tc.context)), hunkHeaders(left))
@@ -1463,12 +1473,15 @@ func TestDiffResult_PaneHunks_HeldLines(t *testing.T) {
 	gapped := []position.Span{position.NewSpan(0, 2), position.NewSpan(5, 7)}
 
 	tcs := map[string]struct {
-		after   string
-		context int
-		want    []string
+		after       string
+		context     int
+		want        []string
+		wantUnified []string
 	}{
 		// The panes pair line 2 with line 2 and line 6 with line 6, so the
-		// gap splits them between two rows.
+		// gap splits them between two rows. The unified view lists both
+		// deletes ahead of both inserts, so the gap splits it inside the
+		// run, and its hunks differ from the pane hunks.
 		"changes on both sides of the gap": {
 			after: stringtest.LinesLF(
 				"a: 1",
@@ -1479,7 +1492,8 @@ func TestDiffResult_PaneHunks_HeldLines(t *testing.T) {
 				"f: 9",
 				"g: 7",
 			),
-			want: []string{"@@ -2 +2 @@", "@@ -6 +6 @@"},
+			want:        []string{"@@ -2 +2 @@", "@@ -6 +6 @@"},
+			wantUnified: []string{"@@ -2 +1,0 @@", "@@ -6 +2 @@", "@@ -6,0 +6 @@"},
 		},
 		"context stops at the gap": {
 			after: stringtest.LinesLF(
@@ -1491,8 +1505,9 @@ func TestDiffResult_PaneHunks_HeldLines(t *testing.T) {
 				"f: 6",
 				"g: 8",
 			),
-			context: 1,
-			want:    []string{"@@ -1,2 +1,2 @@", "@@ -6,2 +6,2 @@"},
+			context:     1,
+			want:        []string{"@@ -1,2 +1,2 @@", "@@ -6,2 +6,2 @@"},
+			wantUnified: []string{"@@ -1,2 +1,2 @@", "@@ -6,2 +6,2 @@"},
 		},
 	}
 
@@ -1503,9 +1518,12 @@ func TestDiffResult_PaneHunks_HeldLines(t *testing.T) {
 			beforeView := niceyaml.NewSourceFromString(sevenLines).View().Slice(gapped...)
 			afterView := niceyaml.NewSourceFromString(tc.after).View().Slice(gapped...)
 
-			left, right := yamltest.DiffLines(t, beforeView, afterView).PaneHunks(tc.context)
+			result := yamltest.DiffLines(t, beforeView, afterView)
+
+			left, right := result.PaneHunks(tc.context)
 			assert.Equal(t, tc.want, hunkHeaders(left))
 			assert.Equal(t, tc.want, hunkHeaders(right))
+			assert.Equal(t, tc.wantUnified, hunkHeaders(result.Hunks(tc.context)))
 		})
 	}
 }
@@ -3196,6 +3214,11 @@ func TestDiffResult_Origins_SharedLines(t *testing.T) {
 	assert.NotEqual(t, deleted, inserted)
 	assert.Equal(t, line.FlagDeleted, unified.Flag(deleted))
 	assert.Equal(t, line.FlagInserted, unified.Flag(inserted))
+
+	// Index finds only the first of the two rows.
+	index, ok := unified.Index(src.Line(0))
+	require.True(t, ok)
+	assert.Equal(t, min(deleted, inserted), index)
 
 	// The marks of each revision appear on the row of its own copy.
 	beforeView, afterView := line.NewView(before), line.NewView(after)
