@@ -625,3 +625,38 @@ func TestCheckType(t *testing.T) {
 		})
 	}
 }
+
+// pointerLoop is a pointer type that points to itself.
+type pointerLoop *pointerLoop
+
+func TestCheckTypePointerLoop(t *testing.T) {
+	t.Parallel()
+
+	type loopConfig struct {
+		Loop  pointerLoop   `json:"loop"`
+		Loops []pointerLoop `json:"loops"`
+		Seats int           `json:"seats"`
+	}
+
+	s, err := schema.Compile(t.Context(), []byte(`{"required": ["loop", "loops", "seats"],
+  "properties": {"loop": {}, "loops": {"items": {}}, "seats": {}}}`))
+	require.NoError(t, err)
+
+	require.NoError(t, schema.CheckType[pointerLoop](s))
+	require.NoError(t, schema.CheckType[loopConfig](s))
+
+	// The check reports each required field, also when its default holds a
+	// pointer that points to itself.
+	err = schema.CheckType[loopConfig](s, niceyaml.TypeDefaults(func(c *loopConfig) {
+		var loop pointerLoop
+
+		loop = &loop
+		c.Loop = loop
+		c.Loops = []pointerLoop{loop}
+		c.Seats = 20
+	}))
+	require.ErrorIs(t, err, schema.ErrUnusedDefault)
+	require.ErrorContains(t, err, "$.loop: required, so its default 0x")
+	require.ErrorContains(t, err, "$.loops: required, so its default [0x")
+	require.ErrorContains(t, err, "$.seats: required, so its default 20 never applies")
+}

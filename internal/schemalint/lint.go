@@ -91,8 +91,14 @@ type defaultsKey struct {
 // the value starts from v. The walk follows properties, items, and
 // additionalProperties of each schema in the chain of s. For a pointer, it
 // reads the target. The target starts from the value that the pointer
-// holds, or from the defaults of its type for a nil pointer.
+// holds, or from the defaults of its type for a nil pointer. The walk
+// skips a pointer type such as "type P *P", which points to itself and
+// never ends in another type.
 func (w *defaultsWalk) walk(s *jsonschema.Schema, t reflect.Type, v reflect.Value, path paths.Path) {
+	if unmarshaler.Base(t).Kind() == reflect.Pointer {
+		return
+	}
+
 	for t.Kind() == reflect.Pointer {
 		if v.IsNil() {
 			v = w.defaults(t.Elem())
@@ -242,8 +248,17 @@ func replacedWhole(t reflect.Type) bool {
 
 // valueText returns v as the JSON text that a schema holds, such as 20 or
 // "SEK". For a value that does not encode as JSON, it returns the text that
-// [fmt.Sprint] writes.
+// [fmt.Sprint] writes. It also returns that text when the type of v reaches
+// a pointer type that points to itself, because [json.Marshal] can follow
+// such a pointer forever.
 func valueText(v reflect.Value) string {
+	loops := yamlfield.Reaches(v.Type(), func(t reflect.Type) (bool, bool) {
+		return unmarshaler.Base(t).Kind() == reflect.Pointer, false
+	})
+	if loops {
+		return fmt.Sprint(v.Interface())
+	}
+
 	text, err := json.Marshal(v.Interface())
 	if err != nil {
 		return fmt.Sprint(v.Interface())
