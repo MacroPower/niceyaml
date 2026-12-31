@@ -7423,6 +7423,154 @@ func TestMarshal_entryAsValueAST(t *testing.T) {
 	}
 }
 
+// TestMarshal_explicitFlowEntryAST checks an encode of a mapping entry in
+// flow style that has an explicit key and that a program put outside a flow
+// collection. The encode writes the entry in block style there, so its value
+// does not become a part of its key. It does not change the node.
+func TestMarshal_explicitFlowEntryAST(t *testing.T) {
+	t.Parallel()
+
+	inSequence := func(input string) func(*testing.T, *ast.MappingValueNode) ast.Node {
+		return func(t *testing.T, entry *ast.MappingValueNode) ast.Node {
+			t.Helper()
+
+			seq, ok := goYAMLBody(t, input).(*ast.SequenceNode)
+			require.True(t, ok)
+
+			seq.Values[0] = entry
+
+			return seq
+		}
+	}
+
+	inMapping := func(input string, index int) func(*testing.T, *ast.MappingValueNode) ast.Node {
+		return func(t *testing.T, entry *ast.MappingValueNode) ast.Node {
+			t.Helper()
+
+			mapping, ok := goYAMLBody(t, input).(*ast.MappingNode)
+			require.True(t, ok)
+
+			mapping.Values[index] = entry
+
+			return mapping
+		}
+	}
+
+	root := func(_ *testing.T, entry *ast.MappingValueNode) ast.Node { return entry }
+
+	tcs := map[string]struct {
+		// Holds a mapping whose first entry place takes.
+		entry string
+		// Returns the node to encode, which holds the entry.
+		place func(t *testing.T, entry *ast.MappingValueNode) ast.Node
+		want  string
+	}{
+		"root": {
+			entry: "? b\n: 1\n",
+			place: root,
+			want:  "b: 1\n",
+		},
+		"body of a document": {
+			entry: "? b\n: 1\n",
+			place: func(t *testing.T, entry *ast.MappingValueNode) ast.Node {
+				t.Helper()
+
+				doc := goYAMLDocument(t, "a\n")
+				doc.Body = entry
+
+				return doc
+			},
+			want: "b: 1\n",
+		},
+		"block sequence": {
+			entry: "? b\n: 1\n",
+			place: inSequence("- 1\n- 2\n"),
+			want:  "- b: 1\n- 2\n",
+		},
+		"first entry of a block mapping": {
+			entry: "? b\n: 1\n",
+			place: inMapping("k: 1\nz: 2\n", 0),
+			want:  "b: 1\nz: 2\n",
+		},
+		"last entry of a block mapping": {
+			entry: "? b\n: 1\n",
+			place: inMapping("k: 1\nz: 2\n", 1),
+			want:  "k: 1\nb: 1\n",
+		},
+		"explicit key": {
+			entry: "? b\n: 1\n",
+			place: func(t *testing.T, entry *ast.MappingValueNode) ast.Node {
+				t.Helper()
+
+				mapping, ok := goYAMLBody(t, "? a\n: 2\n").(*ast.MappingNode)
+				require.True(t, ok)
+
+				key, ok := mapping.Values[0].Key.(*ast.MappingKeyNode)
+				require.True(t, ok)
+
+				key.Value = entry
+
+				return mapping
+			},
+			want: "? \n  b: 1\n: 2\n",
+		},
+		"collection as the key": {
+			entry: "? [b, c]\n: 1\n",
+			place: inSequence("- 1\n- 2\n"),
+			want:  "- ? [b, c]\n  : 1\n- 2\n",
+		},
+		"empty value": {
+			entry: "? b\n",
+			place: inSequence("- 1\n- 2\n"),
+			want:  "- b:\n- 2\n",
+		},
+		"literal block as the value": {
+			entry: "? b\n: |\n  x\n",
+			place: inSequence("- 1\n- 2\n"),
+			want:  "- b: |\n    x\n- 2\n",
+		},
+		"flow mapping as the value": {
+			entry: "? b\n: {c: 1}\n",
+			place: inMapping("k: 1\nz: 2\n", 0),
+			want:  "b: {c: 1}\nz: 2\n",
+		},
+		"flow sequence": {
+			entry: "? b\n: 1\n",
+			place: inSequence("[1, 2]\n"),
+			want:  "[{? b: 1}, 2]\n",
+		},
+		"flow mapping": {
+			entry: "? b\n: 1\n",
+			place: inMapping("{k: 1, z: 2}\n", 0),
+			want:  "{? b: 1, z: 2}\n",
+		},
+		"key without a question mark": {
+			entry: "b:\n- 1\n",
+			place: inSequence("- 1\n- 2\n"),
+			want:  "- b: [1]\n- 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			mapping, ok := yamltest.FirstDocument(t, tc.entry).AST().(*ast.MappingNode)
+			require.True(t, ok)
+
+			entry := mapping.Values[0]
+			entry.IsFlowStyle = true
+
+			node := tc.place(t, entry)
+			before := node.String()
+
+			assert.Equal(t, tc.want, mustEncode(t, node))
+			assert.Equal(t, before, node.String())
+			assert.True(t, entry.IsFlowStyle)
+		})
+	}
+}
+
 // TestMarshal_emptyDocumentValueAST checks an encode of a document without
 // a value that a program made the value of a key. The go-yaml printer panics
 // on a key with an empty document, so the test does not print the node.

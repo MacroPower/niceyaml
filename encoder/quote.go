@@ -773,6 +773,11 @@ func invalidString(node ast.Node) (byte, bool) {
 // stand under a tag or an anchor. The copy holds a mapping in place of such
 // an entry, as [entryMapping] returns it.
 //
+// The copy of an entry with an explicit key is in block style outside a flow
+// collection. The printer writes the ":" of an entry in flow style on the
+// line of the key, as in "? A: 1". A decode reads that line in a block
+// collection as a key that holds the mapping {A: 1}.
+//
 // Flow reports whether node sits in a flow collection. Uncommented does not
 // change node.
 func uncommented[T ast.Node](node T, flow bool) T {
@@ -807,6 +812,10 @@ func uncommented[T ast.Node](node T, flow bool) T {
 		}
 
 	case *ast.MappingValueNode:
+		if _, explicit := n.Key.(*ast.MappingKeyNode); explicit && !flow {
+			n.IsFlowStyle = false
+		}
+
 		flow = flow || n.IsFlowStyle
 		n.Key = uncommented(n.Key, flow)
 		n.Value = uncommented(entryMapping(documentValue(n.Value)), flow)

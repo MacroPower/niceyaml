@@ -955,6 +955,12 @@ func newDocEncoder(c config) *docEncoder {
 // of a writes as "a: {b: 1}" when its IsFlowStyle field is true. Otherwise
 // it writes as "a:\n  b: 1".
 //
+// An entry with an explicit key can have its IsFlowStyle field set to true
+// outside a flow collection. Encode writes such an entry in block style as
+// the root, as an entry of a block sequence or a block mapping, and after
+// the "?" of another explicit key. So the entry "? A\n: 1" writes as
+// "- A: 1" in a block sequence.
+//
 // A program can also put a block scalar in a flow collection, which cannot
 // hold one. Encode writes the text of the block there as a string in
 // double quotes, as in "{a: \"p\\nq\"}". A flow collection cannot hold a
