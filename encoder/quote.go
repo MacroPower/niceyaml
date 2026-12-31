@@ -170,22 +170,38 @@ func (q quoter) within(flow bool) quoter {
 	return q
 }
 
-// emptyTag returns node, or the empty node under the tag in place of node.
-// It replaces node when node is a tag on an empty node in a flow
-// collection, and the tag is not in [scalarTags]. The go-yaml parser
-// rejects a tag on an empty node before the end of a flow collection.
-// Go-yaml reads an empty node under any tag outside [scalarTags] as null,
-// as under "!!map", "!!seq", or a custom tag. Under such a tag, an empty
-// quoted string does not parse or reads back as a string. So emptyTag
-// drops the tag, and [quoter.Visit] writes the empty node as null.
-// EmptyTag looks through an anchor on node.
+// emptyTag returns node, or the node under the tag in place of node. It
+// replaces node when node is a tag on an empty node in a flow collection,
+// and the tag is not in [scalarTags]. The go-yaml parser rejects a tag on
+// an empty node before the end of a flow collection. Go-yaml reads an
+// empty node under any tag outside [scalarTags] as null, as under "!!map",
+// "!!seq", or a custom tag. Under such a tag, an empty quoted string does
+// not parse or reads back as a string. So emptyTag drops the tag, and
+// [quoter.Visit] writes the empty node as null.
+//
+// An anchor can stand between the tag and the empty node. A decode refuses
+// a null under an anchor and a tag that go-yaml reserves, as in "!!map &a
+// null". So emptyTag drops such a tag and keeps the anchor. It keeps a
+// custom tag there, as in "!t &a null", which a decode accepts. EmptyTag
+// also looks through an anchor on node.
 func (q quoter) emptyTag(node ast.Node) ast.Node {
 	switch n := node.(type) {
 	case *ast.TagNode:
-		null, ok := n.Value.(*ast.NullNode)
-		if ok && q.flow && null.Token.Type == token.ImplicitNullType &&
-			!scalarTags[yamlscan.CoreTag(n.Start.Value)] {
-			return null
+		null, ok := unanchor(n.Value).(*ast.NullNode)
+		if !ok || !q.flow || null.Token.Type != token.ImplicitNullType {
+			return node
+		}
+
+		name := yamlscan.CoreTag(n.Start.Value)
+		if scalarTags[name] {
+			return node
+		}
+
+		_, anchored := n.Value.(*ast.AnchorNode)
+		_, reserved := token.ReservedTagKeywordMap[name]
+
+		if !anchored || reserved {
+			return n.Value
 		}
 
 	case *ast.AnchorNode:

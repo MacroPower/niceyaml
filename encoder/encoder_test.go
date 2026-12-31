@@ -537,6 +537,43 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			opts:    []encoder.Option{flow},
 			want:    stringtest.LinesLF(`{j: {a: null}, k: [null], m: {a: &a null}}`),
 		},
+		"marshaled empty nodes under reserved tags before anchors in flow mapping": {
+			input: map[string]rawYAML{
+				"j": "a: !!map &a\nz: *a\n",
+				"k": "- !!seq &b\n- !!omap &c\n- !!set &d\n",
+				"m": "a: !!merge &e\nz: 1\n",
+				"o": "a: !<tag:yaml.org,2002:map> &f\n",
+			},
+			decoded: map[string]any{
+				"j": map[string]any{"a": nil, "z": nil},
+				"k": []any{nil, nil, nil},
+				"m": map[string]any{"a": nil, "z": uint64(1)},
+				"o": map[string]any{"a": nil},
+			},
+			opts: []encoder.Option{flow},
+			want: stringtest.LinesLF(
+				"{j: {a: &a null, z: *a}, k: [&b null, &c null, &d null], m: {a: &e null, z: 1}, o: {a: &f null}}",
+			),
+		},
+		"marshaled flow collections with empty nodes under reserved tags before anchors": {
+			input: map[string]rawYAML{
+				"j": "{a: !!map &a , z: 1}\n",
+				"k": "[!!set &b , 1]\n",
+				"m": "[!!merge &c , 1]\n",
+			},
+			decoded: map[string]any{
+				"j": map[string]any{"a": nil, "z": uint64(1)},
+				"k": []any{nil, uint64(1)},
+				"m": []any{nil, uint64(1)},
+			},
+			want: stringtest.LinesLF("j: {a: &a null, z: 1}", "k: [&b null, 1]", "m: [&c null, 1]"),
+		},
+		"marshaled empty node under custom tag before an anchor in flow mapping": {
+			input: rawYAML("{a: !t &a , z: 1}\n"),
+			// A decode reads a written null under a custom tag by its text.
+			decoded: map[string]string{"a": "null", "z": "1"},
+			want:    stringtest.LinesLF("{a: !t &a null, z: 1}"),
+		},
 		"marshaled empty key under collection tag in flow mapping": {
 			input:   map[string]rawYAML{"k": "? !!map\n: c\n"},
 			decoded: map[string]map[any]string{"k": {nil: "c"}},
