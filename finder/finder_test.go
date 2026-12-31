@@ -286,6 +286,18 @@ func TestFinder_Find(t *testing.T) {
 				return char
 			})},
 		},
+		"fold does not receive a character an earlier fold drops": {
+			input:  "k: a b",
+			search: "ab",
+			opts: []finder.Option{finder.WithFold(noSpace), finder.WithFold(func(char string) string {
+				if char == "" {
+					panic("fold received an empty character")
+				}
+
+				return char
+			})},
+			want: position.Ranges{yamltest.LineRange(0, 3, 6)},
+		},
 		"fold dropping whitespace joins lines": {
 			input:  "a: 1\nb: 2\n",
 			search: "1b",
@@ -410,6 +422,16 @@ func TestFinder_Find(t *testing.T) {
 		"CRLF source - LF search": {
 			input:  stringtest.LinesCRLF("a: 1", "b: 2"),
 			search: "1\nb",
+			want:   position.Ranges{position.NewRange(position.New(0, 3), position.New(1, 1))},
+		},
+		"bare CR source - LF search": {
+			input:  "a: 1\rb: 2\r",
+			search: "1\nb",
+			want:   position.Ranges{position.NewRange(position.New(0, 3), position.New(1, 1))},
+		},
+		"LF source - bare CR search": {
+			input:  "a: 1\nb: 2\n",
+			search: "1\rb",
 			want:   position.Ranges{position.NewRange(position.New(0, 3), position.New(1, 1))},
 		},
 		// A search of only combining marks folds to an empty string. That

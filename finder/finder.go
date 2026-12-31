@@ -59,9 +59,8 @@ import (
 // uses that map on every call without reading the lines again.
 //
 // A Finder holds only its settings and never changes after [New]. The
-// Finder and every Index it builds are therefore safe for concurrent use
-// when every fold that [WithFold] adds is safe for concurrent use. Without
-// such a fold, they are always safe for concurrent use.
+// Finder and every Index it builds are safe for concurrent use when every
+// fold that [WithFold] adds is safe for concurrent use.
 //
 // Example:
 //
@@ -186,20 +185,11 @@ func WithWidthFold(enabled bool) Option {
 // calls. A nil fold adds nothing.
 //
 // A fold receives one character at a time, on both sides, so the same
-// character always folds the same way wherever it appears. A character
-// here is a unit that Unicode normalization composes as a whole: a rune
-// with the combining marks that follow it, or the conjoining jamo of one
-// Hangul syllable. A precomposed "ガ" and a "カ" followed by the voicing
-// mark U+3099 each reach the fold whole. Diacritic folding, on by default,
-// composes them, so either spelling finds the other.
-//
-// The string that fold receives is what the folds before it made of one
-// character. It might hold more than one rune. For example, case folding
-// turns "ß" into "ss". The string is never empty, because the later folds
-// do not run for a character after an earlier fold returns "" for it. A
-// fold whose output depends on surrounding characters does not see any,
-// and it behaves as it does on a one-character string. Title casing is one
-// such fold.
+// character always folds the same way wherever it appears. A character is
+// a rune with the combining marks that follow it, or the jamo of one
+// Hangul syllable. The string that fold receives is never empty. It can
+// hold several runes even for one source rune, because case folding turns
+// "ß" into "ss".
 //
 // A fold also receives each line ending, as "\n". A fold that drops "\n",
 // such as one that removes all whitespace, lets a match run from the end
@@ -263,10 +253,6 @@ func (c *config) folder() func(char string) string {
 // holds that whole line, so a search of the view for "port" finds a match
 // there.
 //
-// A view can skip lines of its content, as the hunks of a diff do. Matches
-// never run from the line before the skipped lines into the line after
-// them.
-//
 // Each call builds a new Index and does not change the Finder. Load once
 // per distinct content and call [Index.Find] for each search. The lines
 // never change, so the Index remains valid however callers decorate the
@@ -281,10 +267,8 @@ func (f *Finder) Load(lines line.Sequence) *Index {
 
 // Index is the loaded text of one [line.Sequence] together with the map
 // from its characters back to [position.Position] values in the lines. It
-// never changes after [Finder.Load] builds it. An Index is therefore safe
-// for concurrent use when every fold that [WithFold] adds to the [Finder]
-// is safe for concurrent use. Every Index from one Finder shares those
-// folds.
+// never changes after [Finder.Load] builds it. [Finder] describes when an
+// Index is safe for concurrent use.
 //
 // Create instances with [Finder.Load].
 type Index struct {
@@ -298,31 +282,17 @@ type Index struct {
 // It returns the [position.Ranges] of each match, in the order the matches
 // appear in the text.
 //
-// Find folds the search string one character at a time, with the same
-// folds that [Finder.Load] applies to the text. It therefore finds any run
-// of whole characters that appears in the source, as [WithFold] defines a
-// character. Bytes that are not valid UTF-8 read as U+FFFD on both sides.
-// A CRLF or bare CR line ending reads as "\n" on both sides.
-//
-// Every loaded line but the last reads as ending in "\n", even when it
-// lacks a line ending of its own. A placeholder row lacks one, and the
-// last line of a diff revision can lack one. A match joins two lines only
-// when a fold drops that "\n". A fold that removes all whitespace drops
-// it, so "1b" then matches across the lines "a: 1" and "b: 2". Where the
-// loaded lines skip lines of their content, as a [line.View] of hunks
-// does, matches never join the lines on either side, whatever the folds
-// drop.
+// Find folds the search string with the same folds that [Finder.Load]
+// applies to the text. On both sides, a byte that is not valid UTF-8 reads
+// as U+FFFD, and a CRLF or bare CR line ending reads as "\n".
 //
 // Every match starts at a source character, and every range covers whole
-// characters. An exact search for "cafe" in a "café" that spells its
-// accent as a combining mark therefore covers the accent too.
+// characters, as [WithFold] defines a character.
 //
-// A fold can expand one character into several. For example, case folding
-// turns "ß" into "ss". A search string that matches only the tail of the
-// expansion is not a match. A match that ends inside an expansion covers
-// the whole character. A fold can also drop a character, such as a space.
-// A match that ends immediately before the dropped character covers it
-// too. The range then ends where the next character begins.
+// A match runs from one line into the next only when the search string
+// holds "\n" or a fold drops or replaces "\n". A [line.View] can skip lines
+// of its content, as the hunks of a diff do. Matches never run from the
+// line before the skipped lines into the line after them.
 //
 // Find returns nil when the search string is empty or folds to empty, and
 // when the Index is nil or its loaded text is empty.
