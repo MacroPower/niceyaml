@@ -9,8 +9,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/position"
 )
 
-// label returns a label that marks the columns from start up to end with
-// text.
+// label returns a label that marks the columns from start up to, but not
+// including, end with text.
 func label(start, end int, text string) caret.Label {
 	return caret.Label{Text: text, Cols: position.NewSpan(start, end)}
 }

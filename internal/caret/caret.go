@@ -1,21 +1,27 @@
-// Package caret lays out the rows that mark the labels of a line below it,
-// as a renderer draws the annotations below a line.
+// Package caret lays out the rows of carets that a renderer draws below a
+// line to annotate its columns. A label is a run of columns to mark, with
+// or without a text. A row holds carets under the columns and can show the
+// text of the labels beside them.
 //
 // Each run of columns that labels mark gets a row of its own. The row
-// holds carets under the columns of the run, then the text of its labels
-// after a space. Labels that mark the same columns share their row, with
-// their texts joined by "; ". A label without text gets its caret run
-// alone. The rows come in the order that their runs start, and runs that
-// start at one column come shorter first.
+// holds carets under the columns of the run, then a space and the text of
+// its labels. Labels that mark the same columns share their row, with
+// their texts joined by "; ". A run whose labels do not have text gets a
+// row of carets alone. The rows come in the order that their runs start,
+// and runs that start at the same column come shorter first.
 //
-// A column gets one caret for each cell that its rune renders in. The
-// carets thus stay under the runes that they mark on a line that holds
-// wide or control characters. A tab takes one cell, or the cells up to the
-// next tab stop when the renderer sets a tab width.
+// Carets mark whole grapheme clusters, the characters that a user sees. A
+// run that holds any column of a cluster gets one caret for each cell that
+// the cluster takes. So the carets line up with the content on a line that
+// holds wide, combining, or control characters. A tab takes one cell, or
+// the cells up to the next tab stop when the renderer sets a tab width. A
+// cluster that does not take a cell, such as a zero-width space, passes
+// its mark to the next column that takes one.
 //
 // On a line that wraps, a run gets a row beside each wrapped row that
-// shows some of its columns. The text follows the carets beside the
-// wrapped row that holds the start of the run.
+// shows some of its columns, and those rows come together. The text
+// follows the carets beside the wrapped row that holds the start of the
+// run.
 package caret
 
 import (
@@ -35,8 +41,9 @@ type Label struct {
 	// Text is the text beside the carets, or the empty string for a label
 	// without text.
 	Text string
-	// Cols are the columns of the line that the label marks. An empty span
-	// marks the one column at its start.
+	// Cols are the columns of the line that the label marks. A span that
+	// does not hold any column of the line, such as an empty one, marks the
+	// one column at its start.
 	Cols position.Span
 }
 
@@ -45,29 +52,32 @@ type Row struct {
 	// Marker holds the carets of the row, from the first caret to the
 	// last, with a space after them when the row holds text.
 	Marker string
-	// Text holds the texts of the labels of the run joined with "; ", with
-	// every control character as [escape.Control] draws it.
+	// Text holds the texts of the labels of the run, joined with "; " and
+	// escaped by [escape.Control].
 	Text string
-	// Col is the column of the line that the first caret sits under.
+	// Col is the column of the line that a renderer pads the row to. The
+	// first caret sits under the cell where that column starts.
 	Col int
 }
 
-// Rows returns the rows that mark labels below content, the text of a line
-// without its line ending, in the order that a renderer draws them. A
-// tabWidth of 0 or less measures each tab as its one-cell picture. A
-// positive one measures each tab as the cells up to the next multiple of
-// tabWidth, counted from the start of content.
+// Rows returns the rows that mark labels below content, in the order that
+// a renderer draws them. Content is the text of a line without its line
+// ending. A tabWidth of 0 or less measures each tab as its one-cell
+// picture. A positive tabWidth measures each tab as the cells up to the
+// next multiple of tabWidth, counted from the start of content.
 //
-// Wrapped holds the columns of content that each row of the line shows
-// when the line wraps, in order, each without the spaces that the wrap
-// drops. A nil wrapped stands for one row that shows the whole line. The
-// row that holds the end of content also marks the columns past its end.
+// Wrapped holds the columns of content that each wrapped row of the line
+// shows, in order. The columns leave out the spaces and tabs that the wrap
+// drops. An empty wrapped stands for one row that shows the whole line.
+// The wrapped row that holds the end of content also holds the columns
+// past that end.
 //
-// A label marks the columns of its span that content holds. It marks the
-// column at its start when its span does not hold any of those columns, as
-// with an empty span or one past the end of content. That column can lie
-// past the end. A start before column zero counts as zero. Callers must
-// bound the start, because a row pads out to it.
+// A label marks the columns of its span that content holds. When the span
+// does not hold any column of content, as with an empty span or one past
+// the end, the label marks the column at the start of the span. That
+// column can lie past the end of content. A start before column zero
+// counts as zero. Callers must bound the start, because Rows allocates
+// memory for every column before it and a renderer pads the row out to it.
 func Rows(content string, tabWidth int, labels []Label, wrapped []position.Span) []Row {
 	if len(labels) == 0 {
 		return nil
@@ -91,8 +101,8 @@ type run struct {
 	cols  position.Span
 }
 
-// layout is the line that [Rows] marks, with the columns that each of its
-// wrapped rows shows.
+// layout holds the cells of the line that [Rows] marks, and the columns
+// that each wrapped row of the line shows.
 type layout struct {
 	row     cells.Row
 	wrapped []position.Span
@@ -112,10 +122,10 @@ func newLayout(content string, tabWidth int, wrapped []position.Span) layout {
 	return layout{row: cells.NewRow(content, cells.Tabs{Width: tabWidth}), wrapped: wrapped, width: width}
 }
 
-// runs groups labels by the columns that they mark, as [layout.marked]
-// finds them, in the order that the runs start. Runs that start at the
-// same column come shorter first, and labels of one run keep the order
-// that they come in.
+// runs groups labels by the columns that they mark, which [layout.marked]
+// finds. The runs come in the order that they start, and runs that start
+// at the same column come shorter first. The texts of a run keep the order
+// of their labels.
 func (l layout) runs(labels []Label) []run {
 	var out []run
 
@@ -145,7 +155,7 @@ func (l layout) runs(labels []Label) []run {
 }
 
 // marked returns the columns that a label with the span cols marks, as
-// [Rows] describes them. The result is never empty, and it starts at
+// [Rows] describes. The result holds at least one column and starts at
 // column zero or later.
 func (l layout) marked(cols position.Span) position.Span {
 	start := max(0, cols.Start)
@@ -158,20 +168,20 @@ func (l layout) marked(cols position.Span) position.Span {
 	return position.NewSpan(start, end)
 }
 
-// piece is a row of carets that [layout.cut] finds, with the index of the
-// wrapped row that it sits beside.
+// piece is one row of a run, with the index of the wrapped row that it
+// sits beside.
 type piece struct {
 	row Row
 	at  int
 }
 
-// rows returns the rows that mark r. Each wrapped row that shows some of
-// the columns of r gets a caret row. The text of r follows the carets
-// beside the wrapped row that holds its start. That wrapped row might not
-// show any of the columns of r, as when the start falls on a space or a
-// tab that the wrap drops. The text then follows a single caret at the
-// start, on a row of its own. A run that has neither text nor a caret row
-// gets that single caret alone.
+// rows returns the rows that mark r. Each wrapped row that has carets of r
+// under it gets a caret row. The text of r follows the carets beside the
+// wrapped row that holds the start of r. That wrapped row might not have
+// any carets, as when the start falls on a space or a tab that the wrap
+// drops. The text then gets a row of its own, where it follows the carets
+// that [layout.single] draws at the start. A run that has neither text nor
+// a caret row gets the row of layout.single alone.
 func (l layout) rows(r run) []Row {
 	start := r.cols.Start
 
@@ -216,19 +226,19 @@ func (l layout) rows(r run) []Row {
 }
 
 // rowOf returns the index of the wrapped row that holds col. That row is
-// the last one that starts at or before col, or the first when every row
-// starts after col.
+// the last one that starts at or before col, or the first one when every
+// row starts after col.
 func (l layout) rowOf(col int) int {
-	// Search finds the first row that starts past col. It compares with >
-	// rather than searching for col+1, which overflows at [math.MaxInt].
+	// The search finds the first row that starts after col. It compares
+	// with > because a search for col+1 overflows at [math.MaxInt].
 	return max(0, sort.Search(len(l.wrapped), func(i int) bool { return l.wrapped[i].Start > col })-1)
 }
 
-// single returns the row that marks col alone, with one caret for each
-// cell that the rune there renders in. A column past the end of the
-// content gets one caret. A column that no wrapped row shows also gets one
-// caret, because it does not take a cell of the output. The wrap drops
-// such a column when it holds a space or a tab at a break.
+// single returns the row that marks col alone, with the carets that
+// [layout.render] draws for it. A column past the end of the content gets
+// one caret. A column that no wrapped row shows also gets one caret,
+// because it does not take a cell of the output. Such a column holds a
+// space or a tab that the wrap drops at a break.
 func (l layout) single(col int) Row {
 	if col < l.width && !l.shown(col) {
 		return Row{Col: col, Marker: "^"}
@@ -247,11 +257,10 @@ func (l layout) shown(col int) bool {
 	})
 }
 
-// cut returns a caret row for each wrapped row of the line that holds a
-// caret of carets, in order. Carets is the caret row of the whole line,
-// and each result holds the carets of its own wrapped row. A wrapped row
-// that holds the end of the content runs to the end of carets, so it shows
-// the marks past the end.
+// cut splits carets, the caret row of the whole line, at the wrapped rows.
+// It returns, in order, one piece for each wrapped row that holds a caret.
+// The wrapped row that holds the end of the content runs to the end of
+// carets, so its piece holds the carets past the end of the content.
 func (l layout) cut(carets string) []piece {
 	var pieces []piece
 
@@ -259,11 +268,11 @@ func (l layout) cut(carets string) []piece {
 		lo := min(max(0, w.Start), l.width)
 		hi := min(max(lo, w.End), l.width)
 
-		// A row can start inside a grapheme cluster when the wrap drops
-		// the space that begins the cluster and keeps the rest, such as a
-		// combining accent. The caret row draws the whole cluster at the
-		// space, so the row takes its cells from the first cluster that
-		// starts on it.
+		// A wrapped row can start inside a grapheme cluster when the wrap
+		// drops the space that begins the cluster and keeps the rest, such
+		// as a combining accent. The carets of the whole cluster sit at the
+		// space. So the cells of the wrapped row start at the first cluster
+		// that starts on it.
 		lo = l.row.Next(lo)
 		from, to := l.row.Width(lo), l.row.Width(l.row.Next(hi))
 
@@ -278,8 +287,8 @@ func (l layout) cut(carets string) []piece {
 			continue
 		}
 
-		// A renderer pads the row to Col, so the carets go without the
-		// padding before them.
+		// A renderer pads the row to Col, so Marker leaves out the padding
+		// before the carets.
 		pieces = append(pieces, piece{
 			row: Row{
 				Col:    l.row.Col(lo, from+i),
@@ -292,17 +301,16 @@ func (l layout) cut(carets string) []piece {
 	return pieces
 }
 
-// render renders marks as a row under the content: a caret under every
-// marked column and a space under every other, one byte per cell. The
-// content row renders each grapheme cluster at its display width. The
-// first column of a cluster is therefore as many cells wide as the cluster
-// renders. Every other column of it does not take a cell, and a column
+// render renders marks as a row under the content, with one byte per cell.
+// Each cell of a marked column gets a caret, and every other cell gets a
+// space. The first column of a grapheme cluster takes all the cells of the
+// cluster. The other columns of the cluster do not take a cell. A column
 // past the end of the content takes one cell.
 //
-// A mark on any column of a cluster lands under the whole cluster. A
-// cluster that does not render a cell, such as a zero-width space, does
-// not have a cell to put a caret under. Its mark moves to the next column
-// that takes a cell, which shows what follows the cluster.
+// A mark on any column of a cluster puts carets under the whole cluster. A
+// cluster that does not take a cell, such as a zero-width space, does not
+// have a cell to put a caret under. Its mark moves to the next column that
+// takes a cell, which can lie past the end of the content.
 func (l layout) render(marks []bool) string {
 	marks = slices.Clone(marks)
 	for col, marked := range marks {
@@ -311,8 +319,6 @@ func (l layout) render(marks []bool) string {
 		}
 	}
 
-	// The loop reads the length of marks on every pass, so it still
-	// renders a mark it moves past the end.
 	for col := 0; col < len(marks); col++ {
 		if !marks[col] || l.row.Start(col) != col || l.row.Cells(col) > 0 {
 			continue
@@ -323,6 +329,8 @@ func (l layout) render(marks []bool) string {
 			next++
 		}
 
+		// A mark can move past the last column of marks, so marks grows to
+		// hold it.
 		if next >= len(marks) {
 			marks = append(marks, make([]bool, next+1-len(marks))...)
 		}
