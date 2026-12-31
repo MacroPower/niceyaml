@@ -14,15 +14,18 @@ type existsMatcher struct {
 }
 
 // Exists creates a new [Matcher] that matches documents that hold a node
-// at path, whatever its value. The path resolves as [niceyaml.Node.At]
-// resolves it. Keys with a null or empty value count as present, so
-// `kind:` and `kind: ""` both match. Documents without the path do not
-// match. Match returns the error of a path that cannot resolve. Such a
-// path holds a wildcard selector, or an alias that does not name an
-// earlier anchor. An alias at the end of the path that reads a reference
-// document of [niceyaml.WithReferences] resolves, so the document matches.
-// A path through such an alias returns an error that wraps
-// [paths.ErrReferenceAlias]. To match a particular value, use [Content].
+// at path, whatever its value. Keys with a null or empty value count as
+// present, so `kind:` and `kind: ""` both match. Documents without the
+// path do not match. To match a particular value, use [Content].
+//
+// The path resolves as [niceyaml.Node.At] resolves it. Match returns the
+// error of a path that cannot resolve. Such a path can hold a wildcard
+// selector, reach an alias that does not resolve, or read too many nodes
+// under merge keys, as [Content] describes.
+//
+// An alias at the end of the path can read a reference document of
+// [niceyaml.WithReferences], and the document then matches. A path through
+// such an alias returns an error that wraps [paths.ErrReferenceAlias].
 //
 // The Matcher describes itself as `$.kind exists`, through [Describer].
 // That description is the reason that

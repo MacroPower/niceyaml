@@ -31,7 +31,7 @@ var (
 	enabledPath    = paths.Current().Child("enabled")
 	timeoutPath    = paths.Current().Child("timeout")
 
-	// The error undecided reports.
+	// The error that undecided reports.
 	errUndecided = errors.New("undecided")
 
 	// A matcher that cannot decide, and reports errUndecided.
@@ -150,11 +150,11 @@ func testCombinator(t *testing.T, funcName string, combine func(...matcher.Match
 	})
 }
 
-// testCannotDecide checks that the matcher newMatcher creates for a path
-// returns an error where it cannot decide. The error, rather than a match
-// or a plain no, makes a registry stop at the document. Such a matcher
-// cannot decide with a context that ended, or for a path that cannot
-// resolve. A tag on an alias changes nothing.
+// testCannotDecide checks that the matcher that newMatcher creates for a
+// path returns an error where it cannot decide. The error makes a registry
+// stop at the document, which a match or a plain no does not. Such a
+// matcher cannot decide with a context that ended, or for a path that
+// cannot resolve. A tag on an alias does not change the result.
 func testCannotDecide(t *testing.T, newMatcher func(path paths.Path) matcher.Matcher) {
 	t.Helper()
 
@@ -222,10 +222,10 @@ func testCannotDecide(t *testing.T, newMatcher func(path paths.Path) matcher.Mat
 }
 
 // testAliasBomb checks that m, a matcher of kind: Deployment, refuses a
-// document whose aliases put a read of kind past the alias limit. The
-// check expects a read instead when [niceyaml.WithAliasLimit] turned the
-// limit off for the source of the document. Match refuses such a document
-// before it decodes anything, as the schema validator does.
+// document whose aliases put a read of kind past the alias limit. Match
+// refuses such a document before it decodes anything, as the schema
+// validator does. When [niceyaml.WithAliasLimit] turned the limit off for
+// the source of the document, the check expects a read instead.
 func testAliasBomb(t *testing.T, m matcher.Matcher) {
 	t.Helper()
 
@@ -336,7 +336,8 @@ func TestFunc(t *testing.T) {
 func TestFunc_Null(t *testing.T) {
 	t.Parallel()
 
-	// The function the doc of matcher.Func shows, which matches a null.
+	// The function that the doc comment of matcher.Func shows, which
+	// matches a null.
 	m := matcher.Func(func(ctx context.Context, doc *niceyaml.Node) (bool, error) {
 		var value any
 

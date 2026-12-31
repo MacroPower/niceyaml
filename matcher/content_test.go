@@ -133,8 +133,8 @@ func TestContent(t *testing.T) {
 			want:    true,
 		},
 		"self-decoding integer does not match the number it holds": {
-			// A slog.Level decodes from the name of a level, and 0 names
-			// none.
+			// A slog.Level decodes from the name of a level, and 0 is not
+			// one.
 			matcher: versionIs(slog.LevelInfo),
 			input:   `version: 0`,
 		},
@@ -520,7 +520,7 @@ func TestContent(t *testing.T) {
 		},
 		"duration does not match plain words": {
 			// A string that time.ParseDuration rejects does not read as a
-			// time.Duration, and the decode reports it with
+			// time.Duration. The decode reports it with
 			// niceyaml.ErrDecode, so the matcher answers false rather than
 			// returning the error. A quoted float is such a string.
 			matcher: matcher.Content(timeoutPath, time.Minute),
@@ -693,8 +693,8 @@ func TestContent(t *testing.T) {
 	t.Run("node a decode hands its validator", func(t *testing.T) {
 		t.Parallel()
 
-		// The Node a validator gets decodes with the settings of its
-		// source, so a decode of it reads an alias to an anchor of a
+		// The Node that a validator gets decodes with the settings of its
+		// source. So a decode of it reads an alias to an anchor of a
 		// reference document. The path of a matcher selects such an alias,
 		// and the matcher reads its value through the decode. Each case
 		// matches a version of 2.
@@ -914,8 +914,8 @@ func TestContent_UnmarshalerError(t *testing.T) {
 	t.Run("context error a value wraps comes back", func(t *testing.T) {
 		t.Parallel()
 
-		// The error of a context that ended is no answer about the value,
-		// so the matcher cannot decide.
+		// The error of a context that ended does not answer whether the
+		// value matches, so the matcher cannot decide.
 		ok, err := matcher.Content(kindPath, stopping("")).Match(t.Context(), doc)
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 		require.NotErrorIs(t, err, niceyaml.ErrDecode)
@@ -925,8 +925,8 @@ func TestContent_UnmarshalerError(t *testing.T) {
 	t.Run("checks that could not run come back", func(t *testing.T) {
 		t.Parallel()
 
-		// Lookups that could not run are no answer about the value, so the
-		// matcher cannot decide.
+		// Lookups that could not run do not answer whether the value
+		// matches, so the matcher cannot decide.
 		ok, err := matcher.Content(kindPath, unchecking("")).Match(t.Context(), doc)
 		require.ErrorIs(t, err, errFirstLookup)
 		require.ErrorIs(t, err, errSecondLookup)
@@ -937,8 +937,8 @@ func TestContent_UnmarshalerError(t *testing.T) {
 	t.Run("panic in a value comes back", func(t *testing.T) {
 		t.Parallel()
 
-		// A panic is a bug in the method and no answer about the value, so
-		// the matcher cannot decide.
+		// A panic is a bug in the method and does not answer whether the
+		// value matches, so the matcher cannot decide.
 		ok, err := matcher.Content(kindPath, panicking("")).Match(t.Context(), doc)
 		require.EqualError(t, err, "1:7: decoder panicked: kind registry is empty")
 		require.NotErrorIs(t, err, niceyaml.ErrDecode)
@@ -952,8 +952,8 @@ func TestContent_UnmarshalerError(t *testing.T) {
 	t.Run("panic after a rejection comes back", func(t *testing.T) {
 		t.Parallel()
 
-		// The panic ends the decode, so the error holds the panic alone
-		// and does not match niceyaml.ErrDecode.
+		// The panic ends the decode, so the error holds only the panic and
+		// does not match niceyaml.ErrDecode.
 		ok, err := matcher.Content(kindPath, nesting("")).Match(t.Context(), doc)
 		require.NotErrorIs(t, err, niceyaml.ErrDecode)
 		assert.False(t, ok)
@@ -967,11 +967,12 @@ func TestContent_UnmarshalerError(t *testing.T) {
 func TestContent_SelfValidator(t *testing.T) {
 	t.Parallel()
 
-	// A want with a Validate method validates the value the matcher reads,
-	// as a decode of its type does. A value that fails is the fault of the
-	// document, so the matcher returns the error rather than a no,
+	// A want with a Validate method validates the value that the matcher
+	// reads, as a decode of its type does. A value that fails is the fault
+	// of the document. So the matcher returns the error rather than a no,
 	// whatever the want holds. A panic in the method is a bug in code, so
-	// the matcher returns it as an error that is no fault.
+	// the matcher returns it as an error that does not mark the document
+	// at fault.
 	tcs := map[string]struct {
 		matcher matcher.Matcher
 		err     error
@@ -1088,7 +1089,7 @@ func TestContent_SelfValidator(t *testing.T) {
 }
 
 // versionIs returns a [matcher.Content] for the version of a document, for
-// a want of any type [matcher.Scalar] admits.
+// a want of any type that [matcher.Scalar] admits.
 func versionIs[T matcher.Scalar](want T) matcher.Matcher {
 	return matcher.Content(versionPath, want)
 }
@@ -1115,7 +1116,7 @@ func matchInDecode(t *testing.T, m matcher.Matcher, doc *niceyaml.Node) (bool, e
 	return got, matchErr //nolint:wrapcheck // The test inspects the error of the match.
 }
 
-// methodString is a string type with a method that does not play a part in
+// methodString is a string type with a method that does not take part in
 // decoding, so it decodes as a plain string does.
 type methodString string
 
@@ -1126,7 +1127,7 @@ func (m methodString) Major() string {
 }
 
 // spelledString and spelledInt each have a String method that does not
-// play a part in decoding, so each decodes and matches as its basic type
+// take part in decoding. So each decodes and matches as its basic type
 // does.
 type (
 	spelledString string
@@ -1137,8 +1138,8 @@ func (spelledString) String() string { return "spelled" }
 
 func (spelledInt) String() string { return "spelled" }
 
-// prefixedString decodes itself from the text the decoder hands it, and
-// puts a "v" in front of that text.
+// prefixedString decodes itself from the text that the decoder hands it,
+// and puts a "v" in front of that text.
 type prefixedString string
 
 func (p *prefixedString) UnmarshalText(text []byte) error {
@@ -1147,8 +1148,8 @@ func (p *prefixedString) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// lowerString decodes itself from the text the decoder hands it, in lower
-// case.
+// lowerString decodes itself from the text that the decoder hands it, in
+// lower case.
 type lowerString string
 
 func (l *lowerString) UnmarshalText(text []byte) error {
@@ -1158,9 +1159,9 @@ func (l *lowerString) UnmarshalText(text []byte) error {
 }
 
 // forwardedText decodes its node into a list of [prefixedString] through
-// the function go-yaml hands its UnmarshalYAML, and joins the list. Its
-// type does not reach a text type, so only its method leads the decoder to
-// one.
+// the function that go-yaml hands its UnmarshalYAML, and joins the list.
+// Its type does not reach a text type, so only its method leads the
+// decoder to one.
 type forwardedText string
 
 func (f *forwardedText) UnmarshalYAML(unmarshal func(any) error) error {
@@ -1178,8 +1179,8 @@ func (f *forwardedText) UnmarshalYAML(unmarshal func(any) error) error {
 	return nil
 }
 
-// The named types below have no methods, so each decodes as the basic type
-// of its kind does.
+// The named types do not have any methods, so each decodes as the basic
+// type of its kind does.
 type (
 	namedBool    bool
 	namedInt     int
@@ -1202,24 +1203,25 @@ func (m *millis) UnmarshalYAML(data []byte) error {
 	return nil
 }
 
-// The errors the types below report.
+// The errors that the types of the tests report.
 var (
-	// The error rejecting reports from its own decode.
+	// The error that rejecting reports from its own decode.
 	errRejecting = errors.New("value rejected itself")
 
-	// The errors evenInt, share, and checkedString report from Validate.
+	// The errors that evenInt, share, and checkedString report from
+	// Validate.
 	errOdd      = errors.New("odd")
 	errNegative = errors.New("negative")
 	errChecked  = errors.New("bad")
 
-	// The error smallInt reports from ValidateContext.
+	// The error that smallInt reports from ValidateContext.
 	errLarge = errors.New("large")
 
 	// The errors of the two lookups of an unchecking value.
 	errFirstLookup  = errors.New("first lookup stopped")
 	errSecondLookup = errors.New("second lookup stopped")
 
-	// The value panicValidate and panicValidateContext panic with.
+	// The value that panicValidate and panicValidateContext panic with.
 	errValidatePanic = errors.New("validate bug")
 )
 
@@ -1318,8 +1320,8 @@ func (s share) Validate() error {
 	return nil
 }
 
-// checkedString decodes itself from the text the decoder hands it with a
-// "v:" in front, and validates the value that gives.
+// checkedString decodes itself from the text that the decoder hands it,
+// with a "v:" in front. It then validates that value.
 type checkedString string
 
 func (c *checkedString) UnmarshalText(text []byte) error {

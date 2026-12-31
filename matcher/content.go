@@ -58,38 +58,48 @@ type contentMatcher[T Scalar] struct {
 //
 // A type defined on a string, a bool, or a number reads as that underlying
 // type does. A type that decodes itself through an UnmarshalYAML or
-// UnmarshalText method matches the value that its own decode gives. So
-// does a [time.Duration], which reads from text such as 5s but not from a
-// number. When the type of want has a Validate or ValidateContext method,
-// Match validates the value it reads, as a decode into that type does. It
+// UnmarshalText method matches the value that its own decode gives. A
+// [time.Duration] reads text such as 5s and does not read a number.
+//
+// When the type of want has a Validate or ValidateContext method, Match
+// validates the value that it reads, as a decode into that type does. It
 // returns the error of a value that fails.
 //
-// Nulls, mappings, and sequences do not match any want. Neither does a
-// document without the path, or a scalar that does not read as the type of
-// want. To match a null, use a [Func], as its example does. To test the
-// text of a scalar rather than compare it, use [Text].
+// A null does not match any want. A mapping or a sequence matches only a
+// want whose type reads it through an UnmarshalYAML method of its own.
+// Documents without the path do not match, and neither do scalars that do
+// not read as the type of want. To match a null, use a [Func], as its
+// example does. To test the text of a scalar rather than compare it, use
+// [Text].
 //
 // The path resolves as [niceyaml.Node.At] resolves it. A `$` path starts
 // from the root of the document, and an `@` path starts from the
-// [niceyaml.Node] that the matcher gets. Match returns the error of a path
-// that cannot resolve, so a registry stops at the document rather than
-// routing it elsewhere. Such a path holds a wildcard selector, or an alias
-// that does not name an earlier anchor in the document. Match also returns
-// the error of a context that ended. It returns the error of a panic in an
-// UnmarshalYAML, UnmarshalText, Validate, or ValidateContext method of the
-// type of want too, and that error holds a [*niceyaml.PanicError].
+// [niceyaml.Node] that the matcher gets.
 //
-// An alias at the end of the path that reads a reference document of
-// [niceyaml.WithReferences] resolves. The path selects that alias, and
-// Match reads the scalar of its anchor through the decode, with the
-// spelling and the quotes that the reference document gives it. A path
-// through such an alias returns an error that wraps
+// Match returns the error of a path that cannot resolve, so a registry
+// stops at the document rather than routing it elsewhere. Such a path can
+// hold a wildcard selector or reach an alias that does not resolve. An
+// alias does not resolve when neither the document before it nor a
+// reference document defines its anchor. A path also cannot enter an alias
+// that lies inside the value of its own anchor. A path whose key lookups
+// read far more nodes under `<<` merge keys than the document holds
+// returns an error that wraps [paths.ErrExcessiveMerging].
+//
+// Match returns the error of a context that ended too. It also returns the
+// error of a panic in an UnmarshalYAML, UnmarshalText, Validate, or
+// ValidateContext method of the type of want. That error holds a
+// [*niceyaml.PanicError].
+//
+// An alias at the end of the path can read a reference document of
+// [niceyaml.WithReferences]. Match then reads the scalar of its anchor,
+// with the spelling and the quotes that the reference document gives it. A
+// path through such an alias returns an error that wraps
 // [paths.ErrReferenceAlias].
 //
-// Match also refuses a document whose aliases make the read cost far more
-// than the document holds, unless [niceyaml.WithAliasLimit] disabled the
-// limit for its source. It refuses such a document before it decodes
-// anything, as a decode does. The error marks the document at fault, as
+// Match refuses a document whose aliases make the read cost far more than
+// the document holds, unless [niceyaml.WithAliasLimit] disabled the limit
+// for its source. It refuses such a document before it decodes anything,
+// as a decode does. The error marks the document at fault, as
 // [niceyaml.IsInvalid] describes, and it matches
 // [niceyaml.ErrExcessiveAliasing].
 //
@@ -103,13 +113,13 @@ type contentMatcher[T Scalar] struct {
 //
 // The Matcher describes itself as `$.kind is "Deployment"`, through
 // [Describer]. That description is the reason that
-// [go.jacobcolvin.com/niceyaml/schema.When] gives when it declines. The
-// description gives want as a value of its basic type, so a String method
-// on the type of want does not change it. A string reads in quotes, and a
-// number or a bool reads as Go formats it, such as 3 or true. When the
-// type of want decodes itself, as a [time.Duration] does, want reads as Go
-// formats it instead, such as 5s. Such a want of a string kind reads in
-// quotes.
+// [go.jacobcolvin.com/niceyaml/schema.When] gives when it declines.
+//
+// The description gives want as a value of its basic type, so a String
+// method on the type of want does not change it. A string reads in quotes.
+// A number or a bool reads as Go formats it, such as 3 or true. When the
+// type of want decodes itself, want reads as Go formats it, such as 5s for
+// a [time.Duration]. Such a want of a string kind also reads in quotes.
 func Content[T Scalar](path paths.Path, want T) Matcher {
 	return &contentMatcher[T]{path: path, want: want}
 }
@@ -156,8 +166,8 @@ func (m *contentMatcher[T]) Match(ctx context.Context, doc *niceyaml.Node) (bool
 	}
 
 	// A decode that fails means that the value does not read as T, which
-	// is a no rather than a failure. That holds for an error the value's
-	// own UnmarshalYAML returns too.
+	// is a no rather than a failure. The same is true of an error that the
+	// UnmarshalYAML method of the value returns.
 	got, err := decodeScalar[T](ctx, node)
 	if declines(err) {
 		return false, nil
@@ -170,10 +180,12 @@ func (m *contentMatcher[T]) Match(ctx context.Context, doc *niceyaml.Node) (bool
 	return matchScalar(node, raw, reflect.ValueOf(got), reflect.ValueOf(m.want)), nil
 }
 
-// readScalar returns the node at path below doc and the value of that node
-// as the YAML types name it. It returns a nil value and a nil error when
-// doc does not hold a node at path, when the node holds a null, or when
-// the decoder rejects the node. The matcher reports false in those cases.
+// readScalar returns the node at path, resolved from doc, and the value of
+// that node as the YAML types name it. It returns a nil value and a nil
+// error when doc does not hold a node at path, when the node holds a null,
+// or when the decoder rejects the node. The matcher reports false in those
+// cases.
+//
 // Each decode applies the alias limit of the document before the decoder
 // reads the node. An alias error does not match [niceyaml.ErrDecode], so
 // readScalar returns it.
@@ -196,9 +208,10 @@ func readScalar(ctx context.Context, doc *niceyaml.Node, path paths.Path) (*nice
 
 	// Read the value as the YAML types name it first. A decode into the
 	// type of the matcher loses what tells a null from an empty string or
-	// a false, and a fraction from the integer it truncates to. A decode
-	// into any yields only the YAML built-in types, none of which
-	// validates itself, so the self-validation walk finds nothing.
+	// a false. It also loses the fraction of a value that it truncates to
+	// an integer. A decode into any yields only the built-in types of
+	// YAML, which do not validate themselves. So it does not need the
+	// self-validation walk.
 	raw, err := node.Decode[any](ctx, niceyaml.WithSelfValidation(false))
 	if declines(err) {
 		return nil, nil, nil
@@ -241,8 +254,8 @@ func decodeScalar[T Scalar](ctx context.Context, node *niceyaml.Node) (T, error)
 
 	decoded := reflect.New(target)
 
-	// The basic type has no Validate or ValidateContext method, so T
-	// validates below.
+	// The basic type does not have the Validate or ValidateContext method
+	// of T, so SelfValidate validates the value after the conversion to T.
 	err := node.DecodeInto(ctx, decoded.Interface(), niceyaml.WithSelfValidation(false))
 	if err != nil {
 		//nolint:wrapcheck // The Node binds the error already.
@@ -278,9 +291,9 @@ func matchScalar(node *niceyaml.Node, raw any, got, want reflect.Value) bool {
 	case kind == reflect.Bool:
 		return got.Bool() == want.Bool()
 
-	// The decoder converts a string that Go parses as a number into a
-	// number type, so "2", inf, and 0x1p-2 would match numbers. A scalar
-	// that YAML reads as a string does not match a number want.
+	// The decoder converts a string that Go parses as a number, such as
+	// "2", inf, or 0x1p-2, into a number type. YAML reads such a scalar as
+	// a string, so it does not match a number want.
 	case plain && isNonNumberString(node, raw):
 		return false
 
@@ -346,12 +359,17 @@ func isFloatScalar(node *niceyaml.Node, raw any) bool {
 // isPlain reports whether the decoder reads t as it reads the basic type
 // of its kind. It reports true when t is not [time.Duration] and its
 // pointer does not implement any of the unmarshalers that the decoder
-// honors. The decoder reads an UnmarshalJSON method only when a
-// [niceyaml.JSONUnmarshalers](true) reaches the decode, and a match never
-// passes one in its own options. Methods that do not take part in
-// decoding, such as a String method, leave a type plain. A [time.Duration]
-// decodes by a rule of its own, as a type with an unmarshaler does. A type
-// defined on [time.Duration] does not get that rule.
+// honors in every decode. Methods that do not take part in decoding, such
+// as a String method, leave a type plain.
+//
+// A [time.Duration] decodes by a rule of its own, as a type with an
+// unmarshaler does. A type defined on [time.Duration] does not get that
+// rule.
+//
+// The rules that [niceyaml.WithTypeRules] gives the source of a document
+// do not change the result. So isPlain reports true for a type that
+// decodes itself only by such a rule, through [niceyaml.CustomUnmarshaler]
+// or [niceyaml.JSONUnmarshalers].
 func isPlain(t reflect.Type) bool {
 	return t != unmarshaler.DurationType &&
 		!slices.ContainsFunc(unmarshaler.Interfaces, reflect.PointerTo(t).Implements)
@@ -360,10 +378,12 @@ func isPlain(t reflect.Type) bool {
 // writtenText returns the text of the scalar that node holds. The decoded
 // argument is the string that node decodes to. The decoder respells a
 // number or a bool that it reads into a string, so 1.10 becomes "1.1",
-// 0x10 becomes "16", and True becomes "true". For an integer, a float, an
-// infinity, a NaN, or a bool, writtenText returns the text as the document
-// spells it. For any other scalar, and for any scalar under a !!binary tag,
-// it returns decoded. It finds the scalar with [valueNode].
+// 0x10 becomes "16", and True becomes "true".
+//
+// For an integer, a float, an infinity, a NaN, or a bool, writtenText
+// returns the text as the document spells it. For any other scalar, and
+// for any scalar under a !!binary tag, it returns decoded. It finds the
+// scalar with [valueNode].
 func writtenText(node *niceyaml.Node, decoded string) string {
 	n, tags := valueNode(node)
 	if tags.binary {
@@ -412,20 +432,21 @@ func isExplicitString(node *niceyaml.Node, raw any) bool {
 type passedTags struct {
 	// Whether one of the tags is !!str.
 	str bool
-	// Whether one of the tags is !!binary. A !!binary tag does not count
-	// when a "%TAG !!" directive with a custom prefix makes it a tag of
-	// that prefix, because the decoder does not read base64 under it.
+	// Whether one of the tags is !!binary. A "%TAG !!" directive with a
+	// custom prefix makes a !!binary tag a tag of that prefix. Such a tag
+	// does not count, because the decoder does not read base64 under it.
 	binary bool
 }
 
 // valueNode looks through the anchors, tags, and aliases of node and
 // returns the node that they wrap. It also returns the [passedTags] on the
-// way. It follows each alias to the content of its anchor, as the decoder
-// does, and an alias that reads a reference document to the anchor there.
+// way. It follows each alias to the content of its anchor, in the document
+// or in a reference document, as the decoder does. The first result is nil
+// for an alias that does not resolve or that leads back to itself.
+//
 // [niceyaml.Node.At] scopes an alias at the end of a path as the document
-// writes it, so the node of `version: *v` or `version: !t *v` holds the
-// alias. The first result is nil for an alias that does not resolve or
-// that leads back to itself.
+// writes it. So the node of `version: *v` or `version: !t *v` holds the
+// alias.
 func valueNode(node *niceyaml.Node) (ast.Node, passedTags) {
 	var (
 		n        = node.AST()
@@ -537,11 +558,13 @@ func floatHoldsInteger(raw any, v reflect.Value) bool {
 
 // floatHoldsFloat32 reports whether raw, the value as the YAML types name
 // it, can match v, the float32 that a decode of raw gave. It reports true
-// for a raw value that does not hold a float. The decoder converts a float
-// to a float32 without a range check. The conversion turns a finite value
-// too large for a float32, such as 1e39, into an infinity, so an infinite
-// v matches only an infinite float. A type that decodes itself reads the
-// float its own way, so floatHoldsFloat32 reports true for it.
+// for a raw value that does not hold a float.
+//
+// The decoder converts a float to a float32 without a range check. The
+// conversion turns a finite value too large for a float32, such as 1e39,
+// into an infinity. So an infinite v matches only an infinite float. A
+// type that decodes itself reads the float its own way, so
+// floatHoldsFloat32 reports true for it.
 func floatHoldsFloat32(raw any, v reflect.Value) bool {
 	if !isPlain(v.Type()) || !math.IsInf(v.Float(), 0) {
 		return true

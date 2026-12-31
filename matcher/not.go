@@ -16,11 +16,13 @@ type notMatcher struct {
 // When m cannot decide, Match returns false and the error of m unchanged,
 // so a registry stops at the document rather than routing it.
 //
-// Not accepts every document that m declines. [Content] and [Text] decline
-// a document without the path, a node that is not a scalar, and a
-// different value alike. So Not(Content(kind, "Service")) accepts a
-// document that has no kind. Pair Not with [Exists] in an [All] to accept
-// a document that has the field with another value:
+// [Content] and [Text] decline a document without the path, a null, and a
+// different value alike. They also decline a mapping or a sequence, except
+// when the type of the want of Content reads one through its own
+// UnmarshalYAML method. Not accepts each document that they decline, so
+// Not(Content(kind, "Service")) accepts a document that does not have a
+// kind. Pair Not with [Exists] in an [All] to accept only a document that
+// has the field with another value:
 //
 //	kind := paths.Doc().Child("kind")
 //	matcher.All(

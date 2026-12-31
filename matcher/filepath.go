@@ -45,10 +45,10 @@ type filePathConfig struct {
 
 // WithBaseDir is a [FilePathOption] that sets the base directory of a
 // [FilePath] matcher. A relative pattern matches an absolute file path as
-// the path that leads to the file from the base directory. A pattern that
-// starts with "**" stays under the base, and a pattern leaves the base
-// only through the ".." elements that it writes. Without this option, the
-// base is the working directory.
+// the path that leads to the file from the base directory. It matches a
+// file outside the base only through the ".." elements that it writes,
+// even when it starts with "**". Without this option, the base is the
+// working directory.
 //
 // Pass the root of a project, or the directory of the configuration file
 // that lists the patterns, so the patterns apply wherever the program
@@ -81,8 +81,8 @@ type filePathMatcher struct {
 	baseErr error
 	// The baseDir field holds the base directory as an absolute path.
 	baseDir string
-	// The raw field holds the pattern as the caller wrote it, braces and
-	// all, for the description.
+	// The raw field holds the pattern as the caller wrote it, with its
+	// braces, for the description.
 	raw     string
 	pattern filepaths.Pattern
 }
@@ -92,9 +92,10 @@ type filePathMatcher struct {
 //
 // Match tests the file path of the document, which is
 // [niceyaml.Node.FilePath], against the pattern using doublestar glob
-// syntax. FilePath returns [ErrInvalidPattern] for a pattern whose syntax
-// does not parse. Use [MustFilePath] for patterns that you know are valid
-// at compile time.
+// syntax. A document without a file path does not match any pattern.
+// FilePath returns [ErrInvalidPattern] for a pattern whose syntax does not
+// parse. Use [MustFilePath] for patterns that you know are valid at
+// compile time.
 //
 //	// Matches any YAML file at any depth under the base directory.
 //	m, err := matcher.FilePath("**/*.yaml")
@@ -145,8 +146,8 @@ type filePathMatcher struct {
 //
 // The base directory is the working directory at the time FilePath runs. A
 // later change of directory does not move it.
-// [go.jacobcolvin.com/niceyaml/schema.File] fixes a relative path at the
-// same moment, so a pattern and the schema that
+// [go.jacobcolvin.com/niceyaml/schema.File] also resolves a relative path
+// when it runs. So a pattern and the schema that
 // [go.jacobcolvin.com/niceyaml/schema.When] pairs with it resolve against
 // one directory. [WithBaseDir] names another base. Use it in a program
 // that changes directory before it reads its files, or in one whose
@@ -159,12 +160,13 @@ type filePathMatcher struct {
 //
 // FilePath also returns [ErrInvalidPattern] for an empty pattern, because
 // such a pattern does not match any path and silently disables the
-// [Matcher]. The same goes for a pattern such as "{,}" whose braces expand
-// only to empty patterns.
+// [Matcher]. It does the same for a pattern such as "{,}" whose braces
+// expand only to empty patterns. A pattern whose braces expand past the
+// limits of brace expansion gives that error too.
 //
 // A cleaned path holds a ".." only at its start. So FilePath returns
 // [ErrInvalidPattern] for a pattern that keeps a ".." after a glob
-// element, as in "configs/*/../x.yaml". A ".." after "**" stays valid when
+// element, as in "configs/*/../x.yaml". It accepts a ".." after "**" when
 // only ".." and "**" elements come before it in a relative pattern. A "**"
 // can match zero directories, so "**/../x.yaml" matches "../x.yaml". But
 // FilePath returns [ErrInvalidPattern] for a rooted pattern such as
@@ -175,8 +177,9 @@ type filePathMatcher struct {
 // through [Describer]. That description is the reason that
 // [go.jacobcolvin.com/niceyaml/schema.When] gives when it declines. It
 // holds the pattern as written, with its braces. The base directory does
-// not appear, but an absolute pattern names its own directory. [Described]
-// words a pattern that the reader must not see.
+// not appear, but an absolute pattern names its own directory. When the
+// reader of the error must not see the pattern, give the Matcher another
+// description with [Described].
 func FilePath(pattern string, opts ...FilePathOption) (Matcher, error) {
 	p, err := filepaths.NewPattern(pattern)
 	if err != nil {

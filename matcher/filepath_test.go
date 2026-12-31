@@ -375,10 +375,10 @@ func TestWithBaseDir(t *testing.T) {
 
 // The base directory is the working directory when FilePath runs, and a
 // relative directory from WithBaseDir resolves against it then too. A
-// later change of directory moves neither. The test changes the process's
-// working directory, so it does not run in parallel.
+// later change of directory does not move either of them. The test changes
+// the working directory of the process, so it does not run in parallel.
 //
-//nolint:paralleltest // See above.
+//nolint:paralleltest // The test changes the working directory.
 func TestFilePath_WorkingDirectory(t *testing.T) {
 	at, after := t.TempDir(), t.TempDir()
 
@@ -392,7 +392,7 @@ func TestFilePath_WorkingDirectory(t *testing.T) {
 	t.Chdir(after)
 
 	for name, m := range matchers {
-		//nolint:paralleltest // See above.
+		//nolint:paralleltest // The test changes the working directory.
 		t.Run(name, func(t *testing.T) {
 			assert.True(t, matchPath(t, m, filepath.Join(at, "configs", "app.yaml")))
 			assert.False(t, matchPath(t, m, filepath.Join(after, "configs", "app.yaml")))
@@ -404,9 +404,9 @@ func TestFilePath_WorkingDirectory(t *testing.T) {
 // whatever directory the read ran in. NewSourceFromFile gives the document
 // the absolute path of the file. A pattern with another base does not
 // match the file, even when it starts with "**". The test changes the
-// process's working directory, so it does not run in parallel.
+// working directory of the process, so it does not run in parallel.
 //
-//nolint:paralleltest // See above.
+//nolint:paralleltest // The test changes the working directory.
 func TestFilePath_FileOnDisk(t *testing.T) {
 	root := t.TempDir()
 	proj := filepath.Join(root, "proj")
@@ -426,7 +426,7 @@ func TestFilePath_FileOnDisk(t *testing.T) {
 	}
 
 	for name, tc := range tcs {
-		//nolint:paralleltest // See above.
+		//nolint:paralleltest // The test changes the working directory.
 		t.Run(name, func(t *testing.T) {
 			t.Chdir(proj)
 
@@ -454,10 +454,10 @@ func TestFilePath_FileOnDisk(t *testing.T) {
 // prefix resolved. A base that a link names then does not hold the path,
 // and a base with its links resolved does. A base that climbs out of a
 // symlinked working directory climbs as the OS does. So it holds the files
-// that a path climbing the same way reads. The test changes the process's
-// working directory, so it does not run in parallel.
+// that a path climbing the same way reads. The test changes the working
+// directory of the process, so it does not run in parallel.
 //
-//nolint:paralleltest // See above.
+//nolint:paralleltest // The test changes the working directory.
 func TestFilePath_DotDotAfterSymlink(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows drops a .. element as text before it follows a symlink")
@@ -512,7 +512,7 @@ func TestFilePath_DotDotAfterSymlink(t *testing.T) {
 	}
 
 	for name, tc := range tcs {
-		//nolint:paralleltest // See above.
+		//nolint:paralleltest // The test changes the working directory.
 		t.Run(name, func(t *testing.T) {
 			t.Chdir(tc.dir)
 
@@ -528,13 +528,13 @@ func TestFilePath_DotDotAfterSymlink(t *testing.T) {
 	}
 }
 
-// In a process whose working directory is gone, a relative base has no
-// absolute path. A matcher then cannot decide when a relative pattern
-// meets an absolute path, and it decides every other case as it does with
-// a base. The test removes the process's working directory, so it does not
-// run in parallel.
+// When the working directory of a process no longer exists, a relative
+// base does not resolve to an absolute path. A matcher then cannot decide
+// whether a relative pattern matches an absolute path. It decides every
+// other case as it does with a base. The test removes the working
+// directory of the process, so it does not run in parallel.
 //
-//nolint:paralleltest // See above.
+//nolint:paralleltest // The test changes the working directory.
 func TestFilePath_NoWorkingDirectory(t *testing.T) {
 	base := t.TempDir()
 	file := filepath.Join(base, "configs", "app.yaml")
@@ -613,7 +613,7 @@ func TestFilePath_NoWorkingDirectory(t *testing.T) {
 	}
 
 	for name, tc := range tcs {
-		//nolint:paralleltest // See above.
+		//nolint:paralleltest // The test changes the working directory.
 		t.Run(name, func(t *testing.T) {
 			m, err := matcher.FilePath(tc.pattern, tc.opts...)
 			require.NoError(t, err)

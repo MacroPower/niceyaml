@@ -32,12 +32,14 @@ type allMatcher struct {
 //	)
 //
 // The Matcher describes itself through [Describer] by joining the
-// descriptions of its matchers with "and", so the example reads `file path
-// matches "**/k8s/*.yaml" and $.kind is "Deployment"`. A matcher that
-// joins two or more descriptions of its own, such as an [Any] of two
-// matchers, goes in parentheses. The description is "" when matchers is
-// empty, or when one of them does not have a description, such as a
-// [Func]. [Described] gives such a matcher a description.
+// descriptions of its matchers with "and". The example reads `file path
+// matches "**/k8s/*.yaml" and $.kind is "Deployment"`. When All gets two
+// or more matchers, it puts a description that itself joins two or more
+// others in parentheses, such as that of an [Any] of two matchers.
+//
+// The description is "" when matchers is empty, or when one of them does
+// not have a description, such as a [Func]. [Described] gives such a
+// matcher a description.
 func All(matchers ...Matcher) Matcher {
 	for i, m := range matchers {
 		if nilness.IsNil(m) {

@@ -23,11 +23,11 @@ import (
 // See [Content], [Text], [Exists], [FilePath], [Any], [All], [Not],
 // [Described], and [Func] for implementations.
 type Matcher interface {
-	// Match reports whether the document satisfies the matcher. Match
-	// returns an error only when it cannot decide, such as when its
+	// Match reports whether the document satisfies the matcher. For a
+	// document that does not match, Match returns false and a nil error.
+	// It returns an error only when it cannot decide, such as when its
 	// context ended or when an alias in the document leaves its path
-	// unresolved. For a document that does not match, Match returns false
-	// and a nil error.
+	// unresolved.
 	Match(ctx context.Context, doc *niceyaml.Node) (bool, error)
 }
 
@@ -67,12 +67,13 @@ func (f Func) Match(ctx context.Context, doc *niceyaml.Node) (bool, error) {
 //
 // [All], [Any], and [Not] read the descriptions of their matchers to build
 // their own. Of the APIs outside this package that take a Matcher, only
-// [go.jacobcolvin.com/niceyaml/schema.When] reads its description. It
-// gives the description as the reason of each decline, so the error of a
-// [go.jacobcolvin.com/niceyaml/schema.Registry] that no resolver applies
-// to says what each guard expected.
+// [go.jacobcolvin.com/niceyaml/schema.When] reads its description.
 // [go.jacobcolvin.com/niceyaml/manifest.Claim] and
 // [go.jacobcolvin.com/niceyaml/manifest.WithIgnore] do not read it.
+//
+// When gives the description as the reason of each decline. So the error
+// of a [go.jacobcolvin.com/niceyaml/schema.Registry] that no resolver
+// applies to says what each guard expected.
 //
 // See [Content] for an implementation.
 type Describer interface {

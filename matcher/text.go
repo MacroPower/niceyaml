@@ -22,30 +22,36 @@ type textMatcher struct {
 // and "3.1" instead. A quoted scalar gives the characters that its escapes
 // name, so "a\tb" gives a tab between its letters. A block scalar gives
 // its lines with the line breaks that its header keeps, so a `|` scalar
-// that holds 1.10 gives "1.10\n". A tag that makes a quoted scalar a
-// number or a bool respells it, so !!float "1.10" gives "1.1".
+// that holds 1.10 gives "1.10\n".
 //
 // Nulls, mappings, and sequences do not hold text, so they do not match,
-// and Match does not call match for them. The same goes for a document
-// without the path. The path resolves as it does for [Content]. Match
-// returns an error where [Content] does, and it refuses the documents that
-// [Content] refuses for their aliases.
+// and Match does not call match for them. It does not call match for a
+// document without the path either. The path resolves as it does for
+// [Content]. Match returns the errors of a path and of a context that
+// [Content] returns, and it refuses the documents that [Content] refuses
+// for their aliases.
 //
-// [niceyaml.Node.Scalar] returns the text of a scalar as the document
-// writes it, and the text that Match passes differs from it in two ways.
-// First, Match reads a scalar after a tag converts it, plain or quoted.
-// Such a tag can respell the text, so !!float "1.10" gives "1.1" here and
-// "1.10" from Scalar, and !!binary aGk= gives "hi" here and "aGk=" from
-// Scalar. Such a tag can also keep the scalar from matching, as
-// !!timestamp 2001-12-14 does, but Scalar returns "2001-12-14". Second, a
-// written null such as ~ does not match, but Scalar returns its text.
 // Match reads the text that [Content] compares a string with, so the two
-// matchers read one text.
+// matchers read one text. [niceyaml.Node.Scalar] returns the text of a
+// scalar as the document writes it, and that text can differ from the text
+// that Match passes:
+//
+//   - Match reads a scalar after a tag converts it. A tag that makes a
+//     quoted scalar a number or a bool respells it, so !!float "1.10"
+//     gives "1.1" here and "1.10" from Scalar. The scalar !!binary aGk=
+//     gives "hi" here and "aGk=" from Scalar.
+//   - A tag can keep a scalar from matching, as in !!timestamp 2001-12-14,
+//     but Scalar returns "2001-12-14".
+//   - A written null such as ~ does not match, but Scalar returns its
+//     text.
+//   - A !!str or !!binary tag without a value under it, as in
+//     `key: !!str`, gives "" here, but Scalar does not return a text for
+//     it.
 //
 // The Matcher describes itself as `$.apiVersion passes a text test`,
 // through [Describer]. That description is the reason that
-// [go.jacobcolvin.com/niceyaml/schema.When] gives when it declines.
-// [Described] words the test itself.
+// [go.jacobcolvin.com/niceyaml/schema.When] gives when it declines. It
+// does not say what match tests, so use [Described] to name the test.
 //
 // Text panics if match is nil.
 //

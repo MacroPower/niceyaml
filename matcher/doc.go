@@ -14,10 +14,11 @@
 //     document that the matcher accepts.
 //
 // A matcher that cannot decide returns an error. The causes include a
-// context that ended, an alias in the document that the path cannot
-// follow, and a file path pattern without a base directory. Each of these
-// APIs fails the document with that error rather than treating it as a
-// decline.
+// context that ended and an alias in the document that the path cannot
+// follow. A file path pattern without a base directory is another cause. A
+// [Content] matcher also returns the error of a value that fails the
+// validation of its Go type. Each of these APIs fails the document with
+// the error rather than treating it as a decline.
 //
 // # Matching Strategies
 //
@@ -52,9 +53,9 @@
 //
 // The base is the working directory at the time [FilePath] runs.
 // [WithBaseDir] names another base, such as the root of a project or the
-// directory of a configuration file. A pattern that starts with "**" stays
-// under the base too. So "**/values.yaml" matches that file at any depth
-// of the project and in no other project. A rooted pattern such as
+// directory of a configuration file. A pattern that starts with "**"
+// applies under the base too. So "**/values.yaml" matches that file at any
+// depth of the project and in no other project. A rooted pattern such as
 // "/**/k8s/*.yaml" does not use the base, so it matches a file in any
 // location.
 //
@@ -122,8 +123,8 @@
 //   - [FilePath] reads `file path matches "menus/*.{yaml,yml}"`, with the
 //     pattern as written.
 //   - [All] and [Any] join the descriptions of their matchers with "and"
-//     and "or". A child that joins two or more descriptions of its own
-//     goes in parentheses.
+//     and "or". Beside another matcher, a description that itself joins
+//     two or more others reads in parentheses.
 //   - [Not] reads `not ($.metadata exists)`, with the description of its
 //     matcher in parentheses.
 //
@@ -136,10 +137,12 @@
 //
 // A description holds only the text that the program wrote: the path, the
 // want, and the pattern. The base directory of [FilePath] does not appear,
-// but an absolute pattern names its own directory. The error of a registry
-// that no resolver applies to declares the document at fault, so a server
-// can show it to the author of the document. Such a server keeps absolute
-// patterns out of its guards, or words them with Described.
+// but an absolute pattern names its own directory.
+//
+// When no resolver applies, the error of a registry declares the document
+// at fault. So a server can show it to the author of the document. Such a
+// server keeps absolute patterns out of its guards, or words them with
+// Described.
 //
 // # Custom Matching Logic
 //
