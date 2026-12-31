@@ -16,7 +16,7 @@ func TestLines(t *testing.T) {
 	tcs := map[string]struct {
 		input string
 		want  []string
-		// The line breaks that CountBreaks counts in input.
+		// The number of line breaks that CountBreaks returns for input.
 		breaks int
 	}{
 		"empty":                      {input: "", want: nil, breaks: 0},
@@ -61,7 +61,7 @@ func TestAdvance(t *testing.T) {
 
 	tcs := map[string]struct {
 		input string
-		// The line and column reached from line 3, column 4.
+		// The line and column where input ends when it starts at 3:4.
 		line, col int
 	}{
 		"empty":                {input: "", line: 3, col: 4},

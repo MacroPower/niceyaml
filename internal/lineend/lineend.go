@@ -1,9 +1,10 @@
-// Package lineend holds the rule for where the go-yaml lexer ends a line.
+// Package lineend holds the rule for where the scanner of internal/yamlscan
+// ends a line.
 //
-// The lexer advances Position.Line on "\n", "\r\n", and a bare "\r", and
-// counts a CRLF as one line break. Code that cuts text into lines, counts
-// its line breaks, or moves a position across it to match the lexer's
-// positions calls this package rather than repeating the rule.
+// The scanner advances Position.Line by one on each "\n", "\r\n", and bare
+// "\r". Code that cuts text into lines, counts its line breaks, or moves a
+// position across it calls this package instead of repeating the rule. Its
+// result then matches the positions of the scanner.
 //
 //	for ln := range lineend.Lines("a\r\nb\rc") {
 //		fmt.Printf("%q ", ln) // "a\r\n" "b\r" "c"
@@ -55,9 +56,9 @@ func CountBreaks(s string) int {
 	return strings.Count(s, "\n") + strings.Count(s, "\r") - strings.Count(s, "\r\n")
 }
 
-// Advance returns the line and column reached by moving from line and col
-// across s. A line break moves to column 1 of the next line, and any other
-// rune moves one column to the right.
+// Advance returns the line and column where s ends when it starts at line
+// and col. A line break moves the position to column 1 of the next line,
+// and any other rune moves it one column to the right.
 func Advance(line, col int, s string) (int, int) {
 	for ln := range Lines(s) {
 		text := strings.TrimRight(ln, "\r\n")
