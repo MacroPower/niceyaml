@@ -16,10 +16,10 @@ import (
 	"go.jacobcolvin.com/niceyaml/schema"
 )
 
-// The Go types of the kinds are exported because they stand in for the
-// config package of an app.
+// The Go types of the kinds stand in for types that the config package of
+// an app exports.
 
-// Metadata names a manifest.
+// Metadata holds the name of a manifest.
 type Metadata struct {
 	Name string `yaml:"name"`
 }
@@ -58,7 +58,8 @@ var (
 
 	// Each manifest of a kind that takes this option gets its name from
 	// metadata.name. Two manifests of one such kind must not share a name.
-	// The kinds share one option, because they keep the name at one path.
+	// The kinds share one option, because each keeps its names at that
+	// path.
 	named = manifest.NameField(paths.Doc().Child("metadata", "name"))
 
 	// The registry holds the kinds of the app. A load routes each document
@@ -70,7 +71,7 @@ var (
 		// unknown kind.
 		manifest.WithAppName("cafe"),
 		manifest.WithKinds(
-			// A load fails without a Cafe, and fails with two.
+			// A load fails when the set does not hold exactly one Cafe.
 			manifest.NewKind[Cafe]("Cafe",
 				named,
 				manifest.Required(),
@@ -83,9 +84,10 @@ var (
 					manifest.Schema(schema.FileFS(files, "menu-item.v1.json")),
 				),
 			),
-			// A kind lists its versions oldest first, and its Go type
-			// reads the last. A rewrite moves each document off the
-			// deprecated version to the last version.
+			// A kind lists its versions oldest first, so the last one is
+			// the current version. The Go type of the kind follows the
+			// layout of that version. A rewrite moves each document off
+			// the deprecated version to the current one.
 			manifest.NewKind[Hours]("Hours",
 				named,
 				manifest.Version("cafe.jacobcolvin.com/v1alpha1",
@@ -116,10 +118,10 @@ func main() {
 		return
 	}
 
-	// One returns the manifest of a Singleton kind, and the set that Load
-	// returns holds the Cafe that the registry requires. Get finds a
-	// manifest by its name, and featuredOnMenu checks that the featured
-	// item exists.
+	// One returns the manifest of a Singleton kind, and Get finds a
+	// manifest by its name. Each also reports whether the set holds the
+	// manifest. The example ignores both reports, because the load fails
+	// without a Cafe and featuredOnMenu fails it without the featured item.
 	cafe, _ := set.One[Cafe]()
 	featured, _ := set.Get[MenuItem](cafe.Value.Spec.Featured)
 	fmt.Printf("%s seats %d and features %s at %d kr.\n",
@@ -133,28 +135,28 @@ func main() {
 	fmt.Println("\nPrint the warnings of a load that passes:")
 
 	// The hours declare a deprecated version, so the load passes with a
-	// warning. Warnings returns every warning as one error, and PrintError
-	// renders it like any other.
+	// warning. Warnings returns every warning of the load as one error, so
+	// PrintError can print them.
 	lipgloss.Println(p.PrintError(set.Warnings()))
 
 	fmt.Println("\nFail on a warning in strict mode:")
 
 	// WithWarningsAsErrors turns each warning into an error, so a strict
 	// load in CI fails on the deprecated file before a release removes the
-	// version. A report of one problem shows that problem alone, without a
-	// heading that counts it.
+	// version. A report of one problem does not have a heading that counts
+	// the problems.
 	strict := manifest.WithWarningsAsErrors(true)
 	_, err = registry.Load(ctx, config, strict)
 	lipgloss.Println(p.PrintError(err, niceyaml.WithContextLines(0)))
 
 	fmt.Println("\nAccept a deprecation with a filter:")
 
-	// A team that accepts the deprecated version of the hours for a while
-	// drops the warning about it with a filter. The filter matches the
-	// warning about a deprecated version by its sentinel, its kind, and
-	// its version. Every other warning about the hours stays, such as one
-	// about a deprecated field. The filter runs before strict mode, so the
-	// strict load passes and reads the hours from v1alpha1.
+	// A team might accept the deprecated version of the hours until it
+	// rewrites the file. The filter returns false to drop the warning about
+	// that version, which it matches by the sentinel, the kind, and the
+	// version. The load keeps every other warning about the hours, such as
+	// one about a deprecated field. The filter runs before strict mode
+	// applies, so the strict load passes and reads the hours from v1alpha1.
 	acceptV1alpha1 := manifest.WithWarningFilter(func(problem *manifest.Problem) bool {
 		accepted := errors.Is(problem, manifest.ErrDeprecatedVersion) && problem.Kind == "Hours" &&
 			problem.Version == "cafe.jacobcolvin.com/v1alpha1"
@@ -183,10 +185,10 @@ func main() {
 	lipgloss.Println(p.PrintError(err, niceyaml.WithContextLines(0)))
 
 	// The unknown kind, the duplicate name, and the missing Cafe each
-	// match a manifest sentinel, and the schema violation matches
-	// schema.ErrViolation, so a program branches on the cause without
-	// reading the message. The *schema.Violation that errors.As finds
-	// names the keyword that the value breaks.
+	// match a sentinel of the manifest package. The schema violation
+	// matches schema.ErrViolation. A program can thus branch on the cause
+	// without reading the message. The *schema.Violation that
+	// errors.AsType finds names the keyword that the value breaks.
 	fmt.Println("Matches ErrUnknownKind:", errors.Is(err, manifest.ErrUnknownKind))
 	fmt.Println("Matches ErrDuplicateName:", errors.Is(err, manifest.ErrDuplicateName))
 	fmt.Println("Matches ErrMissingManifest:", errors.Is(err, manifest.ErrMissingManifest))
@@ -198,12 +200,12 @@ func main() {
 
 	fmt.Println("\nKeep the manifests that pass:")
 
-	// Check runs the same checks and returns the manifests that pass
-	// beside the problems, so an editor shows both. Checked.Set leaves out
-	// each manifest whose document holds an error. The duplicate name
-	// binds in the second kanelbulle, so the first stays. Check returns
-	// the problems as its error beside the result, so a nil result alone
-	// stops the example.
+	// Check runs the checks of Load and returns the manifests that pass
+	// beside the problems, so an editor can show both. Checked.Set leaves
+	// out each manifest whose document holds an error. The error about the
+	// duplicate name binds in the second kanelbulle, so the set keeps the
+	// first. Check returns an error for the problems even when it returns a
+	// result. The example thus stops here only when the result is nil.
 	checked, err := registry.Check(ctx, broken)
 	if checked == nil {
 		lipgloss.Println(p.PrintError(err))
@@ -217,26 +219,27 @@ func main() {
 
 	fmt.Println("\nCheck a reference across manifests:")
 
-	// A load calls featuredOnMenu only on a set whose documents and other
-	// checks pass, so the broken directory never reaches it. Excluding the
-	// menu leaves a set that passes those checks, but the featured item
-	// names a MenuItem that the set does not hold. The filter keeps the
-	// warning about the deprecated hours out of the report.
+	// A load calls featuredOnMenu only when the documents and the checks of
+	// names and counts pass. The broken directory thus never reaches it.
+	// This load excludes the file of the menu. The other documents pass
+	// those checks, but the cafe features a MenuItem that the set does not
+	// hold. The filter keeps the warning about the deprecated hours out of
+	// the report.
 	withoutMenu := input.FS(files, "config", input.WithExclude("menu.yaml"))
 	_, err = registry.Load(ctx, withoutMenu, acceptV1alpha1)
 	lipgloss.Println(p.PrintError(err))
 }
 
-// featuredOnMenu fails a set whose cafe features an item that the menu
-// does not hold. The Required and Singleton checks pass before it runs, so
-// the set holds one Cafe.
+// featuredOnMenu returns an error when the cafe features an item that the
+// menu does not hold. The Required and Singleton checks pass before it
+// runs, so the set holds one Cafe.
 func featuredOnMenu(_ context.Context, set *manifest.Set) error {
 	cafe, _ := set.One[Cafe]()
 	if _, ok := set.Get[MenuItem](cafe.Value.Spec.Featured); ok {
 		return nil
 	}
 
-	// Bind places the error on the line of the cafe file.
+	// Bind points the error at the featured value in the file of the cafe.
 	return cafe.Bind(niceyaml.NewError(
 		fmt.Sprintf("no MenuItem %q", cafe.Value.Spec.Featured),
 		niceyaml.AtPath(paths.Doc().Child("spec", "featured")),
