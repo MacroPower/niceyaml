@@ -57,17 +57,22 @@ type contentMatcher[T Scalar] struct {
 // with a fraction, and a NaN matches .nan.
 //
 // A type defined on a string, a bool, or a number reads as that underlying
-// type does. A type that decodes itself through an UnmarshalYAML or
-// UnmarshalText method matches the value that its own decode gives. A
-// [time.Duration] reads text such as 5s and does not read a number.
+// type does. A [time.Duration] reads text such as 5s and does not read a
+// number.
+//
+// A type that decodes itself through an UnmarshalYAML or UnmarshalText
+// method matches the value that its own decode gives.
 //
 // A type that a rule of [niceyaml.WithTypeRules] decodes matches the value
 // that the rule gives, which is the value of a decode into that type. Such
 // a rule is a [niceyaml.CustomUnmarshaler] for the type of want. For a type
 // with an UnmarshalJSON method and no UnmarshalYAML or UnmarshalText
-// method, it is also [niceyaml.JSONUnmarshalers]. Match then compares want
-// with that value alone. So the spelling of the scalar, its quotes, and its
-// fraction do not decide the result.
+// method, it is also [niceyaml.JSONUnmarshalers].
+//
+// For a type that such a method or rule decodes, Match compares want with
+// the decoded value alone. So the spelling of the scalar, its quotes, and
+// its fraction do not decide the result. An integer type whose method reads
+// seconds into milliseconds matches 2500 for version: 2.5.
 //
 // The decode of a type through such a rule or through a method starts from
 // the value that a [niceyaml.TypeDefaults] rule of the source gives the
@@ -196,9 +201,10 @@ func (m *contentMatcher[T]) Match(ctx context.Context, doc *niceyaml.Node) (bool
 
 	gotValue, wantValue := reflect.ValueOf(got), reflect.ValueOf(m.want)
 
-	// A rule decides what the value of the scalar is, so the scalar as the
-	// document writes it does not take part.
-	if ruled {
+	// A rule or a method that decodes a T decides what the value of the
+	// scalar is, so the scalar as the document writes it does not take
+	// part.
+	if ruled || !isPlain(t) {
 		return scalarEqual(gotValue, wantValue), nil
 	}
 
@@ -335,21 +341,12 @@ func scalarEqual(got, want reflect.Value) bool {
 // matchScalar reports whether got, the value that node decoded to, matches
 // want. The raw argument holds the value of node as the YAML types name
 // it. Both got and want hold the type of the want that [Content] took. That
-// type is one for which [decodesByRule] reports false.
+// type is one for which [decodesByRule] reports false and [isPlain] reports
+// true.
 func matchScalar(node *niceyaml.Node, raw any, got, want reflect.Value) bool {
-	plain := isPlain(got.Type())
-
 	switch kind := got.Kind(); {
 	case kind == reflect.String:
-		text := got.String()
-
-		// A string type that decodes itself keeps the value its own decode
-		// gave.
-		if plain {
-			text = writtenText(node, text)
-		}
-
-		return text == want.String()
+		return writtenText(node, got.String()) == want.String()
 
 	case kind == reflect.Bool:
 		return got.Bool() == want.Bool()
@@ -357,7 +354,7 @@ func matchScalar(node *niceyaml.Node, raw any, got, want reflect.Value) bool {
 	// The decoder converts a string that Go parses as a number, such as
 	// "2", inf, or 0x1p-2, into a number type. YAML reads such a scalar as
 	// a string, so it does not match a number want.
-	case plain && isNonNumberString(node, raw):
+	case isNonNumberString(node, raw):
 		return false
 
 	case isFloat(kind):
@@ -619,23 +616,16 @@ func floatEqualsInteger(f float64, v reflect.Value) bool {
 
 // floatHoldsInteger reports whether raw, the value as the YAML types name
 // it, can match v, the integer that a decode of raw gave. It reports true
-// for a raw value that does not hold a float. An integer never matches a
-// float with a fraction. The decoder converts a float to an integer type
-// without a range check. On some platforms, the conversion turns -.inf or
-// 1e19 into the lowest or highest int64, so the float must also hold the
-// value of v. A type that decodes itself reads the float its own way, so
-// only the fraction counts for it.
+// for a raw value that does not hold a float.
+//
+// The decoder converts a float to an integer type without a check of its
+// fraction or its range. The conversion truncates 2.5 to 2, and on some
+// platforms it turns -.inf or 1e19 into the lowest or highest int64. So the
+// float must hold exactly the value of v.
 func floatHoldsInteger(raw any, v reflect.Value) bool {
 	f, ok := rawFloat(raw)
-	if !ok {
-		return true
-	}
 
-	if f != math.Trunc(f) {
-		return false
-	}
-
-	return !isPlain(v.Type()) || floatEqualsInteger(f, v)
+	return !ok || floatEqualsInteger(f, v)
 }
 
 // floatHoldsFloat32 reports whether raw, the value as the YAML types name
@@ -644,11 +634,9 @@ func floatHoldsInteger(raw any, v reflect.Value) bool {
 //
 // The decoder converts a float to a float32 without a range check. The
 // conversion turns a finite value too large for a float32, such as 1e39,
-// into an infinity. So an infinite v matches only an infinite float. A
-// type that decodes itself reads the float its own way, so
-// floatHoldsFloat32 reports true for it.
+// into an infinity. So an infinite v matches only an infinite float.
 func floatHoldsFloat32(raw any, v reflect.Value) bool {
-	if !isPlain(v.Type()) || !math.IsInf(v.Float(), 0) {
+	if !math.IsInf(v.Float(), 0) {
 		return true
 	}
 

@@ -581,8 +581,18 @@ func TestContent(t *testing.T) {
 			input:   `version: 2.0`,
 			want:    true,
 		},
-		"self-decoding integer never matches a fraction": {
+		"self-decoding integer reads a fraction its own way": {
 			matcher: versionIs(millis(2500)),
+			input:   `version: 2.5`,
+			want:    true,
+		},
+		"self-decoding integer reads a plain exponent fraction its own way": {
+			matcher: versionIs(millis(2500)),
+			input:   `version: 25e-1`,
+			want:    true,
+		},
+		"self-decoding integer does not match a fraction it decodes to another value": {
+			matcher: versionIs(millis(2000)),
 			input:   `version: 2.5`,
 		},
 		"value that does not decode": {
