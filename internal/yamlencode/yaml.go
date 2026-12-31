@@ -1,5 +1,5 @@
-// The functions below are copies of go-yaml's yaml.go, with the encoder of
-// this package in place of go-yaml's.
+// The functions of this file are copies of functions in go-yaml's yaml.go.
+// They run the encoder of this package in place of go-yaml's.
 
 package yamlencode
 

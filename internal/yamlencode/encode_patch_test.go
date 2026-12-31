@@ -135,7 +135,7 @@ func (badText) MarshalText() ([]byte, error) {
 	return nil, errKey
 }
 
-// emptyKey returns YAML with no node from its MarshalYAML method.
+// emptyKey returns YAML without a node from its MarshalYAML method.
 type emptyKey struct{ S string }
 
 func (emptyKey) MarshalYAML() ([]byte, error) {
@@ -228,8 +228,9 @@ func (taggedSeqKey) MarshalYAML() ([]byte, error) {
 // TestEncoderCollectionKey checks that the copy writes a map key whose
 // node is a sequence or a mapping as an explicit key, in flow style.
 // Go-yaml's encoder writes a bare collection key as fmt.Sprint formats it,
-// and a decode reads neither text back as the key. It writes a collection
-// key under a tag as an implicit key, which go-yaml's parser refuses.
+// and a decode does not read that text back as the key. It writes a
+// collection key under a tag as an implicit key, which go-yaml's parser
+// refuses.
 //
 // Go-yaml's parser refuses a block collection in an explicit key, as in
 // "? - a", so the copy sets flow style on the key. The copy puts the "?"
@@ -286,9 +287,9 @@ func TestEncoderCollectionKey(t *testing.T) {
 	}
 }
 
-// TestEncoderMapItemMapping checks that the copy makes a bare MapItem as a
-// block mapping of one value, as the parser reads the text of the item.
-// Go-yaml's encoder makes a lone mapping value.
+// TestEncoderMapItemMapping checks that the copy encodes a bare MapItem as a
+// block mapping with one entry, as the parser reads the text of the item.
+// Go-yaml's encoder makes a mapping value node without a mapping.
 func TestEncoderMapItemMapping(t *testing.T) {
 	t.Parallel()
 
@@ -312,8 +313,8 @@ func TestEncoderMapItemMapping(t *testing.T) {
 
 // TestEncoderMapItemUnderAnchor checks that a MapItem under an anchor
 // writes as a block mapping below the anchor. Go-yaml's encoder makes a
-// lone mapping value, which its printer writes on the line of the anchor.
-// The parser refuses that text.
+// mapping value node without a mapping, and its printer writes that node on
+// the line of the anchor. The parser refuses that text.
 func TestEncoderMapItemUnderAnchor(t *testing.T) {
 	t.Parallel()
 
@@ -1551,7 +1552,8 @@ func TestEncoderAnchoredPointer(t *testing.T) {
 			want:   "a: &anchor\n  w: 1\n  s: 2\nb: &x\n  w: 1\nc:\n  w: 1\n",
 			wantUp: "a: &anchor\n  w: 1\n  s: 2\nb:\n  v: &x\n    <<: *anchor\n  w: 1\nc: *x\n",
 		},
-		// The merge key of a pointer in full reads the anchor of e.
+		// The anchor of e takes the name y, so the text of d in full loses the
+		// value of its inline alias field.
 		"unnamed inline anchor beside a field with an inline alias inside": {
 			value: struct {
 				A autoAlias   `yaml:"a"`
@@ -3850,8 +3852,8 @@ func TestEncoderInlineMergeKeys(t *testing.T) {
 			},
 			want: "a: &x\n  w: 1\nv: &v\n  w: 9\nb: &x\n  w: 1\nc:\n  w: 1\n  r: 3\n",
 		},
-		// The text of v in full holds the merge key too, and that key reads
-		// the second anchor x.
+		// The second anchor x takes the name, so the text of v in full loses
+		// the pointer of its alias field.
 		"pointer with an alias field beside a marshaler": {
 			value: mergeReuse[*mergeHolder, holderBesideMarshaler]{
 				A: first,
@@ -3870,8 +3872,9 @@ func TestEncoderInlineMergeKeys(t *testing.T) {
 			},
 			want: holderHead + "  <<: *v\n  r: 3\n",
 		},
-		// A decode gives the alias to the nil field too. The merge key of the
-		// text in full does the same.
+		// A decode gives the alias to the nil field too. The text of v in full
+		// does not set that field, but it loses the pointer of the alias field
+		// in v.
 		"pointer with an alias field beside a nil alias field": {
 			value: mergeReuse[*mergeHolder, holderBesideAlias]{
 				A: first,
@@ -3890,7 +3893,8 @@ func TestEncoderInlineMergeKeys(t *testing.T) {
 			},
 			want: head + "  <<: *x\n  z: 3\n",
 		},
-		// The text of v in full reads the second anchor x below its key k.
+		// The second anchor x takes the name, so the text of v in full loses
+		// the pointer of the alias field below its key k.
 		"pointer with a reused name below a key beside a marshaler": {
 			value: mergeReuse[*mergeNested, nestedBesideMarshaler]{
 				A: first,
@@ -4078,7 +4082,8 @@ func TestEncoderInlineMergeKeys(t *testing.T) {
 			want:     nilHead + "  <<: *v\n",
 			textOnly: true,
 		},
-		// The text of v in full reads the second anchor x below its key k.
+		// The second anchor x takes the name, so the text of v in full loses
+		// the pointer of the alias field below its key k.
 		"pointer with a nil alias field and a reused name": {
 			value: mergeReuse[*mergeNestedHolder, mergeInline[mergeNestedHolder]]{
 				A: first,
@@ -4393,7 +4398,8 @@ func TestEncoderInlineMergeKeys(t *testing.T) {
 			},
 			want: "f: &f\n  w: 1\nv: &v\n  z: 5\n  <<: *f\nd:\n  z: 5\n  <<: *f\n",
 		},
-		// The text of v in full reads the second anchor x.
+		// The second anchor x takes the name, so the text of v in full loses
+		// the pointer of its alias field.
 		"pointer with the key of its alias field and a reused name": {
 			value: mergeReuse[*mergeKeyed[mergeFields], mergeInline[mergeKeyed[mergeFields]]]{
 				A: first,
@@ -5234,8 +5240,8 @@ func TestEncoderInlineRepeatedKeys(t *testing.T) {
 			}(),
 			err: differs("<<"),
 		},
-		// The field of the struct replaces the entry of its inline field.
-		// A decode reads the string and the mapping as two keys.
+		// A decode reads the string and the mapping as two keys, so the field
+		// of the struct does not replace the entry of its inline field.
 		"name of a struct field with the text of a mapping key": {
 			value:    repeatFlowName{Own: 1, M: map[repeatInt]int{{W: 1}: 2}},
 			want:     "\"{w: 1}\": 1\n? {w: 1}: 2\n",
@@ -5343,8 +5349,8 @@ func TestEncoderInlineRepeatedKeys(t *testing.T) {
 			want:     "p: &x\n  w: 2\nc:\n  w: 1\n  z: 1\n",
 			textOnly: true,
 		},
-		// The pointer of v encodes in full beside the marshaler, and its key
-		// gives way to that of u.
+		// The pointer of v encodes in full beside the marshaler, and its entry
+		// stands in for a merge, so the entry of u replaces it.
 		"number key beside a string key of a pointer in full": {
 			value: func() any {
 				m := &map[string]int{"1": 1}

@@ -169,8 +169,9 @@ func TestMarshal_anchoredValueUnderScalarTag(t *testing.T) {
 
 // TestMarshal_documents checks that the copy writes the node of a
 // marshaler text with one document that holds a node. It refuses a text
-// with more than one such document and a text with a directive, where
-// go-yaml's encoder writes the first document, or the directive alone.
+// with more than one such document, but go-yaml's encoder writes the first
+// document. It also refuses a text with a directive. Go-yaml's encoder
+// writes the directive alone for a text with one before its value.
 func TestMarshal_documents(t *testing.T) {
 	t.Parallel()
 
@@ -263,8 +264,8 @@ func TestMarshal_documents(t *testing.T) {
 
 // TestMarshal_noNode checks that the copy refuses a marshaler text without
 // a node in each place of a value. Go-yaml's encoder returns a nil node
-// for such a text, which its printer writes as "<nil>" or as a panic
-// message, and on which the encode of a struct field panics.
+// for such a text. Its printer writes that node as "<nil>" or as a panic
+// message, and its encode of a struct field panics on the node.
 func TestMarshal_noNode(t *testing.T) {
 	t.Parallel()
 
@@ -307,9 +308,9 @@ func TestMarshal_noNode(t *testing.T) {
 // TestMarshal_emptyProperties checks a marshaler text with a tag or an
 // anchor on an empty value, before a line at or left of the column of its
 // key or its "-". The copy writes such a text as a decode of niceyaml
-// reads it. The properties hold a null, and the line stays outside them.
-// Go-yaml's parser reads the line as the content of the properties, so
-// go-yaml's encoder writes another value.
+// reads it. The properties hold a null, and the line is not part of their
+// content. Go-yaml's parser reads the line as the content of the
+// properties, so go-yaml's encoder writes another value.
 func TestMarshal_emptyProperties(t *testing.T) {
 	t.Parallel()
 
@@ -390,7 +391,7 @@ func TestMarshal_stringTagNull(t *testing.T) {
 			wantUp: "!!str &a null\n",
 		},
 		// The parser puts a null where the text does not write a value,
-		// and that null stays a null.
+		// and the copy keeps that null.
 		"tag without a value": {
 			input:  "a: !!str",
 			want:   "a: !!str \n",

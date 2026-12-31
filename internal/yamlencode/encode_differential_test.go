@@ -120,8 +120,8 @@ type optionSet struct {
 	copied   []yaml.EncodeOption
 }
 
-// optionSets holds each encode option that niceyaml passes the copy, and
-// the other options of go-yaml's encoder, alone and in a few groups.
+// optionSets holds encode options that go-yaml's encoder and the copy share,
+// alone and in a few groups.
 var optionSets = map[string]optionSet{
 	"no options": {},
 	"flow": {
@@ -364,10 +364,10 @@ func rereads(t *testing.T, src, out string) bool {
 	return in == back
 }
 
-// checkReread checks what the copy writes for src, a YAML text that the
-// copy reads and whose encode by the copy differs from go-yaml's encode.
-// The copy writes got or returns the text of gotErr. The copy reads src as
-// a decode of niceyaml reads it:
+// checkReread checks what the copy writes for src, a YAML text whose encode by
+// the copy differs from go-yaml's encode. The caller leaves out each text that
+// the copy refuses with [yaml.ErrDirective]. The copy writes got or returns the
+// text of gotErr. The copy reads src as a decode of niceyaml reads it:
 //
 //   - When the copy refuses src with the message of [yaml.ErrNoNode], a
 //     decode reads src as no value. Go-yaml's encoder returns a nil node
@@ -378,19 +378,24 @@ func rereads(t *testing.T, src, out string) bool {
 //     decode reads from src, or both decodes fail.
 //
 // The go-yaml printer writes some nodes of a marshaler's text in a form
-// that does not read back. The encoder package rewrites or refuses each of
-// those nodes. The printer writes an explicit key of a block mapping that
-// holds a flow collection, a block sequence, or no node, as in "? [a]\n:
-// c", `?   - a\n  - b: c`, and "? \nb: c". It writes the empty value of an
-// explicit key under an anchor as nothing, as in "? [a]\n: &x\nb: c". It
-// writes a tag on an empty explicit key in a flow collection, as in "[? !t
-// ]", and an alias key without a space before its ":". It writes a plain
-// key with a ":" in a flow mapping unquoted, as in "[b::]". From the
-// tokens of the scanner copy, it writes a block scalar with the "+"
-// indicator without its last line break. When the copy writes got that
-// does not read back, checkReread checks that encode, the encode of the
-// encoder package, writes text that reads back or refuses the value with
-// [encoder.ErrEncode].
+// that does not read back:
+//
+//   - An explicit key of a block mapping that holds a flow collection, a
+//     block sequence, or no node, as in "? [a]\n: c", `?   - a\n  - b: c`,
+//     and "? \nb: c".
+//   - The empty value of an explicit key under an anchor, which it writes as
+//     nothing, as in "? [a]\n: &x\nb: c".
+//   - A tag on an empty explicit key in a flow collection, as in "[? !t ]".
+//   - An alias key, which it writes without a space before the ":".
+//   - A plain key with a ":" in a flow collection, which it does not quote,
+//     as in "[b::]".
+//   - A block scalar with the "+" indicator from the tokens of the scanner
+//     copy, which it writes without the last line break.
+//
+// The encoder package rewrites or refuses each of those nodes. When the copy
+// writes got that does not read back, checkReread runs encode, the encode of
+// the encoder package. That encode must write text that reads back, or
+// refuse the value with [encoder.ErrEncode].
 func checkReread(t *testing.T, src, got, gotErr string, encode func() ([]byte, error)) {
 	t.Helper()
 
@@ -687,7 +692,7 @@ func patchTestInputs(t *testing.T) []string {
 // the encoders also differ where the tokens differ, because each error
 // shows the text of its tokens.
 //
-// The copy refuses a text of more than one document with a node, where
+// The copy refuses a text with more than one document that holds a node, but
 // go-yaml's encoder writes the first of them. A decode of niceyaml refuses
 // such a text too. The copy also refuses a text with a directive.
 // Go-yaml's encoder writes the directive alone for a text with one before

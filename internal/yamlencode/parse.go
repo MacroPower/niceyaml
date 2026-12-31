@@ -56,18 +56,22 @@ func (e *DirectiveError) Is(target error) bool {
 // [parseDocument] describes, and it takes the node of the parse as
 // [documentBody] describes.
 //
-// The error of a text that the parser panics on matches [ErrParserPanic].
-// The error of a text with a directive is a [*DirectiveError], and the
-// error of a text with more than one document that holds a node matches
-// [ErrDocuments]. The error of a text in which no document holds a node,
-// such as a comment alone, matches [ErrNoNode]. The error of a second key
-// of a single pair of a flow sequence matches [docparse.ErrFlowPair]. The
-// error of some invalid tokens of the tokenizer matches a sentinel of
-// docparse, as [docparse.Failure] describes. Each such error unwraps to
-// the [*yaml.SyntaxError] of the refusal or holds the directive. The
-// panic, the error of more than one document, and the error of a text
-// without a node are the exceptions. Each other error is the syntax error
-// of the parse.
+// These errors do not unwrap to a [*yaml.SyntaxError]:
+//
+//   - The error of a text that the parser panics on matches
+//     [ErrParserPanic].
+//   - The error of a text with a directive is a [*DirectiveError], which
+//     holds the directive.
+//   - The error of a text with more than one document that holds a node
+//     matches [ErrDocuments].
+//   - The error of a text in which no document holds a node, such as a
+//     comment alone, matches [ErrNoNode].
+//
+// Every other error is the [*yaml.SyntaxError] of the parse or unwraps to
+// it. The error of a second key of a single pair of a flow sequence
+// matches [docparse.ErrFlowPair]. The error of some invalid tokens of the
+// tokenizer matches a sentinel of docparse, as [docparse.Failure]
+// describes.
 func ParseDocument(doc []byte) (ast.Node, error) {
 	f, err := parseDocument(doc)
 	if err != nil {
@@ -83,8 +87,8 @@ func ParseDocument(doc []byte) (ast.Node, error) {
 // holds a node. Go-yaml's encoder writes the first of them and drops the
 // others. It returns an error that matches [ErrNoNode] when no document of
 // f holds a node, as for a comment alone, the empty text, or "---".
-// Go-yaml's encoder returns a nil node for such a text, which its printer
-// and its encode of a struct field do not handle.
+// Go-yaml's encoder returns a nil node for such a text. Its printer and
+// its encode of a struct field do not handle that node.
 //
 // Each directive of a text fails the encode with a [*DirectiveError] of
 // the first directive. The parser reads a directive as the body of a
@@ -168,9 +172,10 @@ func separateStarts(node ast.Node) {
 // over a written null in node with the value that
 // [astnode.WrittenNullValue] returns. The null then becomes a string node
 // of its text. A decode reads such a null by its text, so "!!str ~" reads
-// "~". Go-yaml's printer writes every null node as "null", which would
-// read back as "null". The null that the parser puts where the text does
-// not write a value, as in "!!str" alone, stays a null.
+// "~". But go-yaml's printer writes every null node as "null", which reads
+// back as the string "null". The parser puts a null where the text does
+// not write a value, as in "!!str" alone. The function does not replace
+// such a null.
 func keepWrittenNulls(node ast.Node) {
 	astnode.Inspect(node, func(n ast.Node) bool {
 		if tag, ok := n.(*ast.TagNode); ok {
@@ -188,15 +193,16 @@ func keepWrittenNulls(node ast.Node) {
 // The scanner copy in internal/yamlscan tokenizes doc, as
 // [tokens.Tokenize] does, and [docparse.ParseWithoutComments] parses the
 // tokens with the parser copy in internal/yamlparse. A text of whitespace
-// alone does not hold a node, as in a decode. The parse fails with the
-// error of the first run of documents that [docparse] refuses. A panic of
-// the parser comes back as an error that matches [ErrParserPanic]. When
-// the parse fails, parseDocument parses doc again with its comments, as a
-// decode does. When that parse fails too, parseDocument returns its error,
-// which is the error of a decode. The parse of "[a: b\n   c\n   # x\n   d:
-// e]" without comments fails with "value is not allowed in this context".
-// ParseDocument refuses that text with "',' or ']' must be specified", as
-// a decode refuses it.
+// alone does not hold a node, as in a decode.
+//
+// The parse fails with the error of the first run of documents that
+// docparse refuses. A panic of the parser comes back as an error that
+// matches [ErrParserPanic]. When the parse fails, parseDocument parses doc
+// again with its comments, as a decode does. When that parse fails too,
+// parseDocument returns its error, which is the error of a decode. For
+// example, the parse of "[a: b\n   c\n   # x\n   d: e]" without comments
+// fails with "value is not allowed in this context". ParseDocument refuses
+// that text with "',' or ']' must be specified", as a decode refuses it.
 //
 // Both parses take a tag with a named handle such as "!e!" that no %TAG
 // directive of doc declares, with [yamlparse.AnyTagHandle]. The document

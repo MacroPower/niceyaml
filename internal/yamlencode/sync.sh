@@ -8,14 +8,16 @@
 # rewrites the package clause and the import path of go-yaml's internal
 # errors package. From option.go, it takes the encode options alone, from
 # the EncodeOption type to OmitZero and the WithComment option. It then
-# applies each diff under patches, in the order of the names, and it changes
-# nothing else. A diff that does not apply stops the script. It also ports
-# go-yaml's encoder tests. Two of them decode YAML with go-yaml's own
-# Unmarshal, because the copy does not hold a decoder. The port points the
-# parser import of the tests at the parser copy in internal/yamlparse.
-# MapItem is an alias of go-yaml's type, so go vet flags each MapItem
-# literal without field names. The port names the Key and Value fields in
-# those literals of the tests.
+# applies each diff under patches, in the order of the names. A diff that
+# does not apply stops the script. The script also copies the license of
+# go-yaml, and it writes the commit of the checkout to UPSTREAM_COMMIT.
+#
+# The script ports go-yaml's encoder tests too. The tests that decode YAML
+# call go-yaml's own Unmarshal, because the copy does not hold a decoder. The
+# port points the parser import of the tests at the parser copy in
+# internal/yamlparse. MapItem is an alias of go-yaml's type, so go vet flags
+# each MapItem literal without field names. The port names the Key and Value
+# fields in those literals of the tests.
 set -euo pipefail
 shopt -s nullglob
 

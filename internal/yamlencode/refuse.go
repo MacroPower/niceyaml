@@ -14,8 +14,9 @@ import (
 // A later option of [CustomMarshalerContext] for T replaces the refusal.
 //
 // The encoder omits a T by an omitempty or an omitzero option only when the T
-// is the zero value. By the rule for a struct of any other type, it omits
-// each T without exported fields, whatever the T holds.
+// is the zero value. A struct of any other type that has neither an exported
+// field nor an IsZero method does not get this check, so these options omit it
+// whatever it holds.
 func RefuseValue[T any]() EncodeOption {
 	t := reflect.TypeFor[T]()
 

@@ -53,18 +53,22 @@ type Encoder struct {
 	indentLevel    int
 	indentSequence bool
 
-	// The pointer that encodes as an alias of each anchor name. The map does
-	// not hold a name whose alias reads another value than the last pointer
-	// that anchorRefToName gives the name, except in three cases.
-	// [inlineAnchor.keepsAlias] keeps some names. When the mapping of an
-	// unnamed inline anchor holds every entry of a pointer to a struct and
-	// entries of other fields, the map holds the pointer with the mixed mark.
-	// Only an inline alias field, or an inline field inside one, encodes such a
-	// pointer as an alias. An anchor can also lie in the value of another anchor
-	// of the same name. The map can then hold the pointer of the inner anchor,
-	// although anchorRefToName gives the name to the pointer of the outer anchor
-	// last. The map holds the zero anchorRef for a name that the mapping of a
-	// struct might take.
+	// The pointer that encodes as an alias of each anchor name. When an alias
+	// of a name reads another value than the last pointer that anchorRefToName
+	// gives the name, the map does not hold the name. These entries are the
+	// exceptions:
+	//
+	//   - [inlineAnchor.keepsAlias] keeps some names.
+	//   - When the mapping of an unnamed inline anchor holds every entry of a
+	//     pointer to a struct and entries of other fields, the map holds the
+	//     pointer with the mixed mark. Only an inline alias field, or an inline
+	//     field inside one, encodes such a pointer as an alias.
+	//   - An anchor can lie in the value of another anchor of the same name.
+	//     The map can then hold the pointer of the inner anchor, although
+	//     anchorRefToName gives the name to the pointer of the outer anchor
+	//     last.
+	//   - The map holds the zero anchorRef for a name that the mapping of a
+	//     struct might take.
 	anchorNameToRef map[string]anchorRef
 	// The innermost struct around the value whose mapping might take the name
 	// of an unnamed inline anchor from another pointer, or nil.
@@ -124,6 +128,7 @@ type mergeKey struct {
 }
 
 // mergeNeed tells how much an inline field needs the merge key of its mapping.
+// An inline struct needs the key as much as its inline fields do.
 type mergeNeed int
 
 const (
@@ -871,8 +876,9 @@ func (e *Encoder) encodeValue(ctx context.Context, v reflect.Value, column int) 
 // v. The result is nil for the pointer of an inline field that leaves the merge
 // key to another field.
 //
-// The result is always nil when forgetAnchorName removed the anchor of v,
-// because encodeStruct then does not find v in the field.
+// The result is nil for a pointer whose anchor forgetAnchorName removed. The
+// encodeStruct method relies on that result, because it does not find an
+// anchored pointer in the field then.
 func (e *Encoder) encodePtrAnchor(v reflect.Value, column int) ast.Node {
 	ref := newAnchorRef(v)
 	if _, exists := e.getAnchor(ref); !exists {
@@ -1794,11 +1800,12 @@ func (e *Encoder) forgetAnchorName(name string, keep anchorRef) {
 
 // encodeInlineAnchor puts anchor on node, the mapping of the struct. An alias
 // after the mapping reads an anchor of the same name inside the mapping, or
-// the whole mapping when the mapping does not hold one. The encoder writes a
-// later use of the pointer of the field as an alias only when the mapping
-// holds every entry of the field, no other entry, and no anchor of that name.
-// It forgets the pointers of the other anchors of the name, because an alias
-// does not read them. A later field can then anchor such a pointer again.
+// the whole mapping when the mapping does not hold one. A later use of the
+// field's pointer can encode as an alias of this anchor only when the mapping
+// holds exactly the entries of the field and no anchor of that name.
+//
+// The method forgets the pointers of the other anchors of the name, because an
+// alias does not read them. A later field can then anchor such a pointer again.
 func (e *Encoder) encodeInlineAnchor(anchor *inlineAnchor, node *ast.MappingNode, column int) (*ast.AnchorNode, error) {
 	anchorNode, anchorName, err := e.newAnchor(anchor.name, node, anchor.value, column)
 	if err != nil {
@@ -2196,10 +2203,14 @@ func (e *Encoder) addInlineEntries(entries *inlineEntries, v reflect.Value, open
 // from that key. It gives an alias in the key to such a field also when the
 // encoder omits the field. An inline struct needs the key as much as its
 // inline fields do. An omitted inline struct counts when it has a zero inline
-// alias field, because a merge sets that field. An inline pointer needs the key
-// when an alias reads it back and its text in full does not leave the key to
-// another field or loses the value of an inline alias field. The open values are
-// the pointers around v. The fields of a pointer among them do not count again.
+// alias field, because a merge sets that field.
+//
+// An inline pointer needs the key when an alias reads it back and its text in
+// full has one of two faults. The text does not leave the key to another field,
+// or it loses the value of an inline alias field.
+//
+// The open values are the pointers around v. The fields of a pointer among them
+// do not count again.
 func (e *Encoder) needsMergeKey(sf *StructField, v reflect.Value, open *openValues) mergeNeed {
 	isOmitted := e.isOmittedField(sf, v)
 	switch {
@@ -2456,7 +2467,8 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 		}
 		if sf.IsInline && sf.IsAutoAlias && fieldValue.IsZero() && replaced.isInCopy() {
 			// a decode reads the field only from a merge, so its zero
-			// entries can only hide the entries of another field.
+			// entries do not read back. They can hide the entries of
+			// another field.
 			continue
 		}
 		var key ast.MapKeyNode = e.encodeString(sf.RenderName, column)

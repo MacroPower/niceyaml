@@ -29,7 +29,7 @@ var errJSONText = errors.New("text after the JSON value")
 //
 // JSONValue refuses an object that repeats a key. It refuses data that is
 // not exactly one JSON value, such as empty data or text after the value.
-// Data that ends inside the value returns an error that matches
+// The error of empty data, and of data that ends inside the value, matches
 // [io.ErrUnexpectedEOF].
 func JSONValue(data []byte) (any, error) {
 	r := &jsonReader{dec: json.NewDecoder(bytes.NewReader(data)), data: data}
