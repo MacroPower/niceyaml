@@ -1214,7 +1214,10 @@ func TestIsTaggedNull(t *testing.T) {
 		want  bool
 	}{
 		"null tag over a value":     {input: "a: !!null x\n", want: true},
+		"null tag over a mapping":   {input: "a: !!null {b: 1}\n"},
+		"null tag over a sequence":  {input: "a: !!null [1]\n"},
 		"map tag over no value":     {input: "a: !!map\n", want: true},
+		"map tag over a mapping":    {input: "a: !!map {}\n"},
 		"local tag over no value":   {input: "a: !local\n", want: true},
 		"anchor on a tagged null":   {input: "a: &x !!seq\n", want: true},
 		"string tag over no value":  {input: "a: !!str\n"},
@@ -1224,14 +1227,26 @@ func TestIsTaggedNull(t *testing.T) {
 		"local tag over a value":    {input: "a: !local x\n"},
 		"null tag over an alias":    {input: "a: !!null *k\n", want: true},
 		"local tag over an alias":   {input: "a: !local *k\n"},
-		"no tag":                    {input: "a: x\n"},
+		"redefined handle over no value": {
+			input: "%TAG !! tag:example.com,2000:\n---\na: !!map\n",
+		},
+		"no tag": {input: "a: x\n"},
 	}
 
 	for name, tc := range tcs {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tc.want, astnode.IsTaggedNull(firstEntry(t, tc.input).Value))
+			file, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+			require.NotEmpty(t, file.Docs)
+
+			// The parser puts a %TAG directive in a document of its own.
+			entries, ok := astnode.Entries(file.Docs[len(file.Docs)-1].Body)
+			require.True(t, ok)
+			require.Len(t, entries, 1)
+
+			assert.Equal(t, tc.want, astnode.IsTaggedNull(entries[0].Value))
 		})
 	}
 }

@@ -901,31 +901,13 @@ func IsNullTag(tag *ast.TagNode) bool {
 }
 
 // IsTaggedNull reports whether node is a tag that the go-yaml decoder
-// reads as null. When node is an anchor, IsTaggedNull checks the value
-// under the anchor. It asks the decoder, through a decode of the tag on
-// its own. The go-yaml Unmarshal reads a document whose body is a tagged
-// null as empty.
+// reads as null when it decodes the tag on its own. When node is an anchor,
+// IsTaggedNull checks the value under the anchor.
 //
-// Tags that the decoder reads as null:
-//
-//   - A "!!null" tag over a scalar or over an alias.
-//   - A tag without a value, such as "!!seq", "!!map", or a local tag.
-//
-// Tags that the decoder does not read as null:
-//
-//   - A "!!null" tag over a mapping or a sequence, which the decoder
-//     refuses.
-//   - A tag that converts its value, such as "!!str" or "!!int", even when
-//     it does not wrap a value.
-//   - A "!!" tag after a %TAG directive that redefines the "!!" handle,
-//     even when it does not wrap a value.
-//   - Any other tag over a value, such as "!!map {}" or "!local ~". The
-//     decoder reads the "~" under a local tag as a string.
-//
-// A decode of the tag on its own does not know the anchor of an alias. So
-// IsTaggedNull reports true for a "!!null" tag over an alias without that
-// decode, whatever the anchor holds and whether or not the alias has one.
-// It reports false for any other tag over an alias.
+// IsTaggedNull does not look up an alias. It reports true for a "!!null"
+// tag over an alias, even when the alias has no anchor or the anchor holds
+// a collection. The decoder can refuse such a tag in a decode of the whole
+// document.
 func IsTaggedNull(node ast.Node) bool {
 	if anchor, ok := node.(*ast.AnchorNode); ok {
 		node = anchor.Value
@@ -936,6 +918,7 @@ func IsTaggedNull(node ast.Node) bool {
 		return false
 	}
 
+	// A decode of the tag on its own does not find the anchor of an alias.
 	if _, aliased := Content(tag).(*ast.AliasNode); aliased && IsNullTag(tag) {
 		return true
 	}
