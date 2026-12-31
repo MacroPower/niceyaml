@@ -344,6 +344,24 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("? ? b", "  : [1]", ": [2]"),
 			want:  []string{stringtest.JoinLF("?   ? b:", "    [1]: [2]")},
 		},
+		"the empty lines at the end of a block scalar with the keep indicator print": {
+			input: stringtest.LinesLF("a: |+", "  x", "", ""),
+			want:  []string{stringtest.JoinLF("a: |+", "  x", "  ", "  ")},
+		},
+		"the last empty line of a block scalar with the keep indicator prints as the blank line before a key": {
+			input: stringtest.LinesLF("a: |+", "  x", "", "", "b: 1"),
+			want:  []string{stringtest.JoinLF("a: |+", "  x", "  ", "", "b: 1")},
+		},
+		// A space at the start of an empty line of this scalar makes a line
+		// of content, so the printer drops the empty lines.
+		"the empty lines at the end of a block scalar without indentation do not print": {
+			input: stringtest.LinesLF("--- |+", "x", "", ""),
+			want:  []string{stringtest.JoinLF("---", "|+", "x")},
+		},
+		"a block scalar with the keep indicator that ends in a line of spaces prints without a blank line before a key": {
+			input: stringtest.LinesLF("a: |+", "  x", "   ", "b: 1"),
+			want:  []string{stringtest.JoinLF("a: |+", "  x", "   ", "b: 1")},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -2420,6 +2438,51 @@ func TestParse_RefusalSentinel(t *testing.T) {
 			input: stringtest.LinesLF("key: [a", "]"),
 			msg:   docparse.FlowIndentMessage,
 			at:    position.New(1, 0),
+		},
+		"line of a quoted scalar left of its indent": {
+			input: stringtest.LinesLF("key: 'a", "b'"),
+			msg:   docparse.QuoteIndentMessage,
+			at:    position.New(0, 5),
+		},
+		"block scalar header left of its indent": {
+			input: stringtest.LinesLF("key:", "|", " x"),
+			msg:   docparse.HeaderIndentMessage,
+			at:    position.New(1, 0),
+		},
+		"comment right after a comma": {
+			input: stringtest.LinesLF("[a,#c", "]"),
+			msg:   docparse.CommentSpaceMessage,
+			at:    position.New(0, 3),
+		},
+		"verbatim tag of a lone exclamation mark": {
+			input: "- !<!> a\n",
+			msg:   docparse.InvalidVerbatimTagMessage + ` "!<!>"`,
+			at:    position.New(0, 2),
+		},
+		"verbatim tag without a scheme": {
+			input: "a: !<$:?> b\n",
+			msg:   docparse.InvalidVerbatimTagMessage + ` "!<$:?>"`,
+			at:    position.New(0, 3),
+		},
+		"tag with a rune that is not a URI character": {
+			input: "a: !café 1\n",
+			msg:   docparse.InvalidTagMessage + ` "!café"`,
+			at:    position.New(0, 3),
+		},
+		"tag with an exclamation mark in its suffix": {
+			input: "a: !e!a!b 1\n",
+			msg:   docparse.InvalidTagMessage + ` "!e!a!b"`,
+			at:    position.New(0, 3),
+		},
+		"tag handle without a suffix": {
+			input: "a: !! 1\n",
+			msg:   docparse.InvalidTagMessage + ` "!!"`,
+			at:    position.New(0, 3),
+		},
+		"tag with a brace outside a flow collection": {
+			input: "a: !a{b 1\n",
+			msg:   docparse.InvalidTagMessage + " character '{'",
+			at:    position.New(0, 3),
 		},
 		"error of the parser": {
 			input: stringtest.LinesLF("a: - 1"),

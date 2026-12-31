@@ -25,35 +25,10 @@
 //
 // # Invalid Tokens
 //
-// The parser also reads some text that YAML refuses:
-//
-//   - A "-" on the line of a tag, as in "a: !t - 1".
-//   - A "-" that starts an entry inside a flow collection, as in "[- 1]".
-//   - A "-" right before a flow indicator, as in "[-]". The parser reads
-//     it as a plain scalar.
-//   - A plain scalar in a flow collection that holds a flow indicator, as
-//     in "[a}]".
-//   - A flow indicator in the name of an anchor or an alias, as in "[&x}
-//     1]" and "a: &x, 1".
-//   - A "&" or a "*" without a name, as in "a: & 1". The parser takes the
-//     token after it as the name.
-//   - A block scalar in a flow collection, as in "[x, |\n  a\n]".
-//   - A "-" that starts a line of a flow collection after an explicit key,
-//     as in "key: {? A\n- b}". The "-" stands at or left of the indent of
-//     the block node that holds the collection.
-//
-// [tokens.Tokenize] reports each such token as an invalid token. The
-// parser refuses a run with an invalid token before it reads the run. So
-// the first invalid token of a run fails the run, even when the parser
-// refuses an earlier token of the run.
-//
-// The error of a run that fails at such a token matches a sentinel, such
-// as [ErrTagSequence], with two exceptions. The "-" after an explicit key
-// fails with [FlowIndentMessage], and the "&" or the "*" without a name
-// fails with [NamelessMessage]. Neither message has a sentinel.
-//
-// A "%" that opens a plain scalar is an invalid token too. It fails with
-// [FlowDirectiveMessage] in a flow collection, as in "[%x]", and with
-// [PercentMessage] elsewhere, as in "a: %x". Neither message has a
-// sentinel.
+// The parser also reads some text that YAML refuses, such as "[- 1]". For
+// such text, [tokens.Tokenize] reports an invalid token. A run fails at its
+// first invalid token before the parser reads the run, even when the parser
+// refuses an earlier token of the run. The error has a message such as
+// [FlowSequenceMessage]. [Failure.Err] describes the sentinels that some of
+// these errors match.
 package docparse

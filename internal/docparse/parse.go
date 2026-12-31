@@ -41,16 +41,8 @@ type Result struct {
 // Failure is a run of tokens that did not parse. The parser refused the
 // run or panicked on it, or the run failed before the parser read it. A
 // run past a limit of [ParseLimits] fails before the parser reads it, and
-// so does the stream of [Fail].
-//
-// The parser refuses each run that holds an invalid token before it reads
-// the run. So the first invalid token of a run fails the run, even when
-// the parser refuses an earlier token. For each token that the parser
-// misreads, [tokens.Tokenize] reports an invalid token. The docs of the
-// message constants, such as [TagSequenceMessage], describe those tokens.
-//
-// The parser also refuses a run with a second key in a single pair of a
-// flow sequence, as in "[a: b\n c: d]".
+// so does the stream of [Fail]. A run with an invalid token does too, as
+// the Invalid Tokens section of the package documentation describes.
 type Failure struct {
 	// Err is the error of the run, or nil after a panic. It is the error
 	// that the parser returned, or the error that the caller passed to
@@ -97,47 +89,14 @@ type standIn struct {
 // Parse passes the parser the copies of the tokens that [tokens.ForParser]
 // makes, because the parser relinks comment tokens and the caller shares
 // tks. After the parser returns, each copy takes back the Origin and
-// position of its own token. [Result.Tokens] keeps the order of tks. Parse
-// then changes some copies, because go-yaml's printer writes some block
+// position of its own token. [Result.Tokens] keeps the order of tks.
+//
+// Parse then changes the Origin, the Prev link, or the indent level of
+// some copies. Without the change, go-yaml's printer writes some block
 // scalars and some values of explicit keys as text that reads as another
-// value.
-//
-// # Empty Lines
-//
-// Go-yaml's printer drops the empty lines at the end of a block scalar. A
-// scalar with the keep indicator "+" reads each of them as a line break of
-// its value. So in the copy of the content of such a scalar, each of those
-// lines takes the indentation of the scalar. Before a key or a comment
-// line, the printer can write a blank line that stands for the last of
-// those lines. That last line then does not take the indentation. A scalar
-// whose content is not indented keeps its Origin, because a space there
-// makes a line of content. The printer thus drops the empty lines of that
-// scalar.
-//
-// A scalar with the keep indicator can end at a line of content that holds
-// only spaces, without an empty line after it. The printer measures the
-// gap after such a line from the first line of the content, so it writes a
-// blank line there too. That blank line reads as one more line break of
-// the value. So the copy of the key or the comment after such a scalar
-// links back to the content through a stub token that [blankline.Drop]
-// adds. The printer then does not write the blank line.
-//
-// # Explicit Keys
-//
-// Go-yaml's printer writes a flow collection value of a deeper indent
-// level than its key on a line of its own. For an explicit key of a block
-// mapping, that line can put the collection at or left of the node of the
-// key. YAML reads a collection there as a key without a ":". So the copy
-// of the first token of such a value takes the indent level of the "?".
-// The printer then writes the value after the ":", as it writes a scalar.
-//
-// The value keeps its level in these cases:
-//
-//   - The printed key ends in a comment.
-//   - The pair is inside the node of another explicit key.
-//   - The pair has a comment after its ":", and the value starts right of
-//     the node on the last printed line of the key. The printer keeps that
-//     comment only when the value is on a line of its own.
+// value. The functions keepEmptyLines and levelExplicitKeyValues describe
+// the changes. The printer still drops the empty lines at the end of a
+// block scalar with the keep indicator "+" whose content is not indented.
 func Parse(tks token.Tokens, opts ...yamlparse.Option) *Result {
 	return ParseLimits(tks, Limits{Bytes: math.MaxInt, Depth: math.MaxInt}, opts...)
 }
@@ -397,176 +356,120 @@ func parseRun(run token.Tokens, mode yamlparse.Mode, opts []yamlparse.Option) (*
 }
 
 // TagSequenceMessage is the message of the [*yaml.SyntaxError] of a "-"
-// right after a tag on its line, as in "a: !t - 1". [tokens.Tokenize]
-// reports the "-" as an invalid token with this message, and the error of
-// the run matches [ErrTagSequence].
+// right after a tag on its line, as in "a: !t - 1". The error matches
+// [ErrTagSequence].
 const TagSequenceMessage = "sequence entries are not allowed after tag on the same line"
 
-// AnchorSequenceMessage is the message of the [*yaml.SyntaxError] of a "-"
-// right after an anchor on its line, as in "a: &x - 1". [tokens.Tokenize]
-// reports the "-" as an invalid token with this message, and the error of
-// the run matches [ErrAnchorSequence]. The message is the same as the
-// message of the go-yaml parser for that "-".
+// AnchorSequenceMessage is the message of the [*yaml.SyntaxError] of a
+// "-" right after an anchor on its line, as in "a: &x - 1". The error
+// matches [ErrAnchorSequence].
 const AnchorSequenceMessage = "sequence entries are not allowed after anchor on the same line"
 
-// FlowSequenceMessage is the message of the [*yaml.SyntaxError] of a "-"
-// that starts a sequence entry inside a flow collection, as in "[- 1]".
-// [tokens.Tokenize] reports the "-" as an invalid token with this message,
-// and the error of the run matches [ErrFlowSequence].
+// FlowSequenceMessage is the message of the [*yaml.SyntaxError] of a
+// "-" that starts a sequence entry inside a flow collection, as in
+// "[- 1]". The error matches [ErrFlowSequence].
 const FlowSequenceMessage = "sequence entries are not allowed in a flow collection"
 
 // FlowIndicatorMessage is the message of the [*yaml.SyntaxError] of a
-// plain scalar that starts with a "-" right before a flow indicator, as in
-// "[-]". [tokens.Tokenize] reports the "-" as an invalid token with this
-// message, and the error of the run matches [ErrFlowIndicator].
+// plain scalar that starts with a "-" right before a flow indicator, as
+// in "[-]". The error matches [ErrFlowIndicator].
 const FlowIndicatorMessage = "a plain scalar cannot start with a \"-\" before a flow indicator"
 
-// FlowScalarMessage is the message of the [*yaml.SyntaxError] of a plain
-// scalar inside a flow collection that holds a flow indicator, as in
-// "[a}]". [tokens.Tokenize] reports the scalar as an invalid token with
-// this message, and the error of the run matches [ErrFlowScalar].
+// FlowScalarMessage is the message of the [*yaml.SyntaxError] of a
+// plain scalar inside a flow collection that holds a flow indicator, as
+// in "[a}]". The error matches [ErrFlowScalar].
 const FlowScalarMessage = "a plain scalar in a flow collection cannot hold a flow indicator"
 
 // NameIndicatorMessage is the message of the [*yaml.SyntaxError] of the
-// name of an anchor or an alias that holds a flow indicator, as in "[&x}
-// 1]". [tokens.Tokenize] reports the "&" or the "*" of the name as an
-// invalid token with this message, and the error of the run matches
-// [ErrNameIndicator].
+// name of an anchor or an alias that holds a flow indicator, as in
+// "[&x} 1]". The error matches [ErrNameIndicator].
 const NameIndicatorMessage = "the name of an anchor or an alias cannot hold a flow indicator"
 
 // FlowBlockScalarMessage is the message of the [*yaml.SyntaxError] of a
-// literal or a folded block scalar inside a flow collection, as in "[x,
-// |\n  a\n]". [tokens.Tokenize] reports the header of the scalar as an
-// invalid token with this message, and the error of the run matches
-// [ErrFlowBlockScalar].
+// block scalar inside a flow collection, as in "[x, |\n  a\n]". The
+// error matches [ErrFlowBlockScalar].
 const FlowBlockScalarMessage = "a flow collection cannot hold a block scalar"
 
-// FlowIndentMessage is the message of the [*yaml.SyntaxError] of a line of
-// a flow collection that does not pass the indent of the block node that
-// holds the collection. YAML requires each line of the collection to pass
-// that indent. [tokens.Tokenize] reports an invalid token with this
-// message. That token is the first character of such a line, or the quoted
-// scalar that the line continues.
+// FlowIndentMessage is the message of the [*yaml.SyntaxError] of a line
+// of a flow collection that does not pass the indent of the block node
+// that holds the collection, as in "key: [a\n]".
 const FlowIndentMessage = "a line of a flow collection must be indented past the block node that holds it"
 
-// FlowKeyMessage is the message of the [*yaml.SyntaxError] of a "?" right
-// before a ",", a "]", or a "}" inside a flow collection, as in "[?]" and
-// "{x: ?}". YAML reads such a "?" neither as the indicator of an explicit
-// key nor as the start of a plain scalar. [tokens.Tokenize] reports the
-// "?" as an invalid token with this message.
+// FlowKeyMessage is the message of the [*yaml.SyntaxError] of a "?"
+// right before a ",", a "]", or a "}" inside a flow collection, as in
+// "[?]".
 const FlowKeyMessage = `a "?" in a flow collection cannot stand right before ",", "]", or "}"`
 
 // SplitKeyMessage is the message of the [*yaml.SyntaxError] of a plain
-// implicit key of a flow sequence on a line below its tag or anchor, as in
-// "[&x\na: b]". YAML keeps the tags and anchors of such a key on the line
-// of the key. [tokens.Tokenize] reports the key and its ":" as an invalid
-// token with this message.
+// implicit key of a flow sequence on a line below its tag or anchor, as
+// in "[&x\na: b]".
 const SplitKeyMessage = "an implicit key of a flow sequence cannot stand below its tag or anchor"
 
 // SpaceOnlyIndentMessage is the message of the [*yaml.SyntaxError] of a
-// block scalar with a leading blank line that holds more spaces than its
-// first content line, as in "a: |\n   \n  foo\n". YAML refuses such a
-// line. [tokens.Tokenize] reports the blank lines and the first rune of
-// the content as an invalid token with this message. The message is the
-// same as the message of go-yaml's scanner, which refuses only some of
-// those texts.
+// block scalar with a leading blank line that holds more spaces than
+// its first content line, as in "a: |\n   \n  foo\n".
 const SpaceOnlyIndentMessage = "invalid number of indent is specified after space only"
 
 // FlowValueKeyMessage is the message of the [*yaml.SyntaxError] of an
-// implicit key in the value of a flow mapping entry. YAML does not let
-// such a value hold a key. [tokens.Tokenize] reports a plain value and its
-// ":" as an invalid token with this message, as in "{x: a: b, y: c}". The
-// parser refuses each other such key at the first token of the value, as
-// in "{x: \"a\": b, y: c}" and "{x: 'a'\n: b}".
+// implicit key in the value of a flow mapping entry, as in
+// "{x: a: b, y: c}".
 const FlowValueKeyMessage = "a value of a flow mapping cannot hold an implicit key"
 
-// FlowExplicitKeyMessage is the message of the [*yaml.SyntaxError] of an
-// explicit key in the value of a flow mapping entry, as in "{x: ? \"a\" :
-// b, y: c}". YAML does not let such a value hold a key. The parser refuses
-// the value at its first token.
+// FlowExplicitKeyMessage is the message of the [*yaml.SyntaxError] of
+// an explicit key in the value of a flow mapping entry, as in
+// "{x: ? \"a\" : b, y: c}".
 const FlowExplicitKeyMessage = "a value of a flow mapping cannot hold an explicit key"
 
-// PairValueKeyMessage is the message of the [*yaml.SyntaxError] of a ":"
-// before a "," or a "]" after the plain value of a pair in a flow
-// sequence, as in "[a: b:]". YAML reads such a ":" as an indicator that
-// makes a key of the value, and the value of a pair cannot hold a key.
-// [tokens.Tokenize] reports the value and its ":" as an invalid token with
-// this message.
+// PairValueKeyMessage is the message of the [*yaml.SyntaxError] of a
+// ":" before a "," or a "]" after the plain value of a pair in a flow
+// sequence, as in "[a: b:]".
 const PairValueKeyMessage = "a value of a pair in a flow sequence cannot hold an implicit key"
 
-// KeyBreakMessage is the message of the [*yaml.SyntaxError] of an implicit
-// key of a flow collection on a line above its ":", as in "[1\n: b]". The
-// key of a flow mapping entry can stand there, but YAML keeps each other
-// implicit key and its ":" on one line.
-//
-// The parser refuses such a key of a pair in a flow sequence at the first
-// token of the key, as in "[a\n: b]". That token is the tag or the anchor
-// when the key has one, as in "[&x a\n: b]". The parser refuses such a key
-// in the value of a flow mapping entry with [FlowValueKeyMessage] instead,
-// as in "{x: a\n: b}".
+// KeyBreakMessage is the message of the [*yaml.SyntaxError] of the
+// implicit key of a pair in a flow sequence on a line above its ":", as
+// in "[a\n: b]".
 const KeyBreakMessage = "map key definition includes an implicit line break"
 
-// QuoteIndentMessage is the message of the [*yaml.SyntaxError] of a quoted
-// scalar outside a flow collection, as in "key: 'a\nb'". YAML requires
-// each line of such a scalar after the first to pass the indent of the
-// block node that holds the scalar. [tokens.Tokenize] reports a scalar
-// with a line that does not pass that indent as an invalid token with this
-// message.
+// QuoteIndentMessage is the message of the [*yaml.SyntaxError] of a
+// quoted scalar outside a flow collection, as in "key: 'a\nb'". A line
+// of that scalar does not pass the indent of the block node that holds
+// the scalar.
 const QuoteIndentMessage = "a line of a quoted scalar must be indented past the block node that holds it"
 
-// InvalidVerbatimTagMessage starts the message of the [*yaml.SyntaxError]
-// of an invalid tag that starts with "!<". Some of these tags do not match
-// the production "!<" ns-uri-char+ ">" of YAML, as in "a: !<a b". Others
-// do not name a local tag or a URI, as in "- !<!> a" and "a: !<$:?> b".
-// The quoted tag follows in the message, as in `found invalid verbatim tag
-// "!<a"`. [tokens.Tokenize] reports such a tag as an invalid token with
-// that message.
+// InvalidVerbatimTagMessage starts the message of the
+// [*yaml.SyntaxError] of an invalid tag that starts with "!<", as in
+// "a: !<a b". The quoted tag follows, as in
+// `found invalid verbatim tag "!<a"`.
 const InvalidVerbatimTagMessage = "found invalid verbatim tag"
 
 // InvalidTagMessage starts the message of the [*yaml.SyntaxError] of an
-// invalid tag shorthand, as in "a: !café 1", "a: !e!a!b 1", and
-// "a: !! 1". Such a shorthand does not match the production
-// c-ns-shorthand-tag of YAML. The quoted tag follows in the message, as in
-// `found invalid tag "!café"`.
-//
-// InvalidTagMessage also starts the message of a tag that holds a "{" or a
-// "}" outside a flow collection, as in "a: !a{b 1". The word "character"
-// and the quoted rune follow in that message, as in `found invalid tag
-// character '{'`. [tokens.Tokenize] reports each of these tags as an
-// invalid token with its message.
+// invalid tag that does not start with "!<", as in "a: !café 1". The
+// quoted tag follows, as in `found invalid tag "!café"`. For a "{" or a
+// "}" in a tag outside a flow collection, the word "character" and the
+// quoted rune follow instead, as in `found invalid tag character '{'`.
 const InvalidTagMessage = "found invalid tag"
 
-// HeaderIndentMessage is the message of the [*yaml.SyntaxError] of a block
-// scalar header at or left of the column of the key, "?", or "-" that
-// holds the scalar, as in "key:\n|\n x". YAML requires a block scalar to
-// pass the indent of the block node that holds it. [tokens.Tokenize]
-// reports such a header line as an invalid token with this message.
+// HeaderIndentMessage is the message of the [*yaml.SyntaxError] of a
+// block scalar header that does not pass the indent of the block node
+// that holds the scalar, as in "key:\n|\n x".
 const HeaderIndentMessage = "a block scalar header must be indented past the block node that holds it"
 
-// CommentSpaceMessage is the message of the [*yaml.SyntaxError] of a "#"
-// that a rune other than a space, a tab, or a line break precedes outside
-// a plain scalar, as in "[a,#c]". YAML opens a comment only after white
-// space. [tokens.Tokenize] reports such a "#" and the rest of its line as
-// an invalid token with this message.
+// CommentSpaceMessage is the message of the [*yaml.SyntaxError] of a
+// "#" outside a plain scalar right after a rune other than a space, a
+// tab, or a line break, as in "[a,#c]".
 const CommentSpaceMessage = "a comment must follow white space"
 
-// NamelessMessage is the message of the [*yaml.SyntaxError] of a "&" or a
-// "*" without the name of an anchor or an alias right after it, as in
-// "a: & 1" and "[*]". [tokens.Tokenize] reports the "&" or the "*" as an
-// invalid token with this message.
+// NamelessMessage is the message of the [*yaml.SyntaxError] of a "&" or
+// a "*" without the name of an anchor or an alias right after it, as in
+// "a: & 1".
 const NamelessMessage = "an anchor or an alias needs a name"
 
-// FlowDirectiveMessage is the message of the [*yaml.SyntaxError] of a "%"
-// that opens a directive inside a flow collection, as in "[%x]". YAML does
-// not allow a directive there. [tokens.Tokenize] reports the "%" as an
-// invalid token with this message.
+// FlowDirectiveMessage is the message of the [*yaml.SyntaxError] of a
+// "%" that opens a directive inside a flow collection, as in "[%x]".
 const FlowDirectiveMessage = "a flow collection cannot hold a directive"
 
-// PercentMessage is the message of the [*yaml.SyntaxError] of a "%" that
-// opens a plain scalar outside a flow collection, as in "a: %x". YAML does
-// not let a plain scalar start with a "%", and a directive starts in the
-// first column of its line. [tokens.Tokenize] reports the "%" as an
-// invalid token with this message.
+// PercentMessage is the message of the [*yaml.SyntaxError] of a "%"
+// that opens a plain scalar outside a flow collection, as in "a: %x".
 const PercentMessage = "a plain scalar cannot start with a \"%\""
 
 var (
