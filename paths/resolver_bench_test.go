@@ -81,8 +81,8 @@ func BenchmarkResolver_Nodes_RecursiveChained(b *testing.B) {
 }
 
 // BenchmarkResolver_Node_WideMapping resolves every key of one wide
-// mapping through one Resolver. The time per key should stay flat as the
-// mapping grows.
+// mapping through one Resolver. The time per key should not grow with the
+// mapping.
 func BenchmarkResolver_Node_WideMapping(b *testing.B) {
 	for _, keys := range []int{1000, 4000, 16000} {
 		doc := documentOf(b, yamltest.GenerateYAML(keys), yamltest.NoSizeLimits()...)
@@ -113,7 +113,7 @@ func BenchmarkResolver_Node_WideMapping(b *testing.B) {
 
 // BenchmarkResolver_Node_DeepPath resolves the innermost value of a chain
 // of nested mappings through one Resolver. The time per selector should
-// stay flat as the chain grows.
+// not grow with the chain.
 func BenchmarkResolver_Node_DeepPath(b *testing.B) {
 	for _, depth := range []int{1000, 2000, 4000} {
 		doc := documentOf(b, nestedChain(depth), yamltest.NoSizeLimits()...)
@@ -138,8 +138,7 @@ func BenchmarkResolver_Node_DeepPath(b *testing.B) {
 
 // BenchmarkNewResolver_NestedOpenMerges binds the aliases of a chain of
 // merges inside an open anchored mapping, where each bN merges the two
-// mappings before it. The time per link should stay flat as the chain
-// grows.
+// mappings before it. The time per link should not grow with the chain.
 func BenchmarkNewResolver_NestedOpenMerges(b *testing.B) {
 	for _, links := range []int{1000, 2000, 4000, 8000} {
 		doc := documentOf(b, openMerges(links), yamltest.NoSizeLimits()...)
@@ -159,8 +158,8 @@ func BenchmarkNewResolver_NestedOpenMerges(b *testing.B) {
 // BenchmarkResolver_Matches_MissingMergeFirst walks a mapping whose keys
 // come before a merge list that starts with an alias that does not resolve
 // and then lists as many aliases as the mapping has keys. The lookup of
-// each key stops at that alias, so the time per key should stay flat as
-// the mapping grows.
+// each key stops at that alias, so the time per key should not grow with
+// the mapping.
 func BenchmarkResolver_Matches_MissingMergeFirst(b *testing.B) {
 	path := paths.Doc().Recursive("nope")
 
@@ -188,7 +187,7 @@ func BenchmarkResolver_Matches_MissingMergeFirst(b *testing.B) {
 // each hold 20 keys and then merge a list of ten aliases. The lookup of
 // each key reads that list. So the walk reads the same multiple of the
 // nodes of the document however many records it holds. The time per record
-// should stay flat as the sequence grows.
+// should not grow with the sequence.
 func BenchmarkResolver_Matches_MergedRecords(b *testing.B) {
 	path := paths.Doc().Recursive("name")
 

@@ -92,10 +92,10 @@ type Selector struct {
 
 // String returns the selector in path expression syntax, as [Path.String]
 // writes it, such as `.name`, `[0]`, or `~`. A name that Path.String
-// quotes comes back in single quotes here too. A control character or a
-// bidirectional embedding, override, or isolate in it comes back as an
-// escape. A selector of an unknown kind, such as the zero Selector, gives
-// the empty string.
+// quotes comes back in single quotes here too. A control character, a
+// Unicode line or paragraph separator, or a bidirectional embedding,
+// override, or isolate in it comes back as an escape. A selector of an
+// unknown kind, such as the zero Selector, gives the empty string.
 func (s Selector) String() string {
 	seg, ok := s.segment()
 	if !ok {

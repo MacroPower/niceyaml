@@ -274,8 +274,8 @@ func TestPath_Build(t *testing.T) {
 
 			assertPathText(t, tc.path, tc.want)
 
-			// The goccy form only differs where goccy quotes a name
-			// differently or has no form for a selector.
+			// The goccy form differs only where goccy quotes a name
+			// differently or does not have a form for a selector.
 			assert.Equal(t, cmp.Or(tc.wantYAML, tc.want), yamlPath(t, tc.path).String())
 		})
 	}
@@ -312,11 +312,11 @@ func TestPath_Index_Negative(t *testing.T) {
 func TestPath_YAMLPath_NoEquivalent(t *testing.T) {
 	t.Parallel()
 
-	// The goccy syntax has no selector for the key of an entry or for
-	// every entry of a mapping. A path without either would name another
-	// node:
-	// the value or the mapping. The goccy syntax takes a name alone after
-	// `..`, so it has no form for every node below one either.
+	// The goccy syntax does not have a selector for the key of an entry or
+	// for every entry of a mapping. Without its `~` or `.*` selector, a
+	// path names another node, which is the value or the mapping. The
+	// goccy syntax takes only a name after `..`, so it does not have a
+	// form for every node below one either.
 	tcs := map[string]struct {
 		path paths.Path
 		want string

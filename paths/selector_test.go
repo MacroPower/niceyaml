@@ -402,8 +402,8 @@ func TestPath_Last(t *testing.T) {
 			ok:   true,
 		},
 		"empty name": {
-			// The selector differs from the zero selector, which has no
-			// kind.
+			// The selector differs from the zero selector, which does
+			// not have a kind.
 			p:    paths.Doc().Child(""),
 			want: paths.Selector{Kind: paths.SelectorChild},
 			ok:   true,

@@ -52,9 +52,9 @@
 //	}
 //
 // A Resolver resolves within a single document, so a caller with a
-// multi-document file must pick the document first. [NewResolver] walks
-// the document once to bind its aliases. Every path resolves through those
-// bindings, so a caller should create one Resolver for a document and
+// multi-document file must pick the document first. A Resolver walks the
+// document at most once to bind its aliases, however many paths it
+// resolves. A caller should thus create one Resolver for a document and
 // resolve each of its paths through it:
 //
 //	r := paths.NewResolver(doc)
@@ -64,18 +64,19 @@
 //	}
 //
 // A caller that walks down a document can resolve each step from the node
-// above it with [Resolver.NodeFrom]. Each path then stays short, however
-// deep the walk goes.
+// above it with [Resolver.NodeFrom]. Each path then holds only the
+// selectors of one step, however deep the node lies.
 //
 // A caller that visits every value of a document does not need a walk of
 // its own. [go.jacobcolvin.com/niceyaml.Node.Nodes] with
 // `paths.Doc().RecursiveAll()` lists each value with its path. A caller
 // that holds one node, such as one that [Resolver.MergeSources] returns,
-// gets its path from [go.jacobcolvin.com/niceyaml.Node.PathOf]. The
-// position of the token of a node does not name every node. The parser
-// gives a block mapping the token of its first entry, such as its ":", and
-// a block sequence the "-" of its first element. The path at that position
-// thus names the first entry or element.
+// gets its path from [go.jacobcolvin.com/niceyaml.Node.PathOf].
+//
+// The position of the token of a node can give the path of another node.
+// The parser gives a block mapping the token of its first entry, such as
+// its ":", and a block sequence the "-" of its first element. The path at
+// that position thus names the first entry or element.
 //
 // A [go.jacobcolvin.com/niceyaml.Node] holds a Resolver for its document,
 // and its Resolver method returns it. A caller with a Node can use that
@@ -102,9 +103,10 @@
 //
 // An `@` path needs a current node to read from. [Resolver.NodeFrom] and
 // [Resolver.MatchesFrom] take that node. The other [Resolver] methods that
-// resolve a path start at the document root. They return an error wrapping
-// [ErrNoCurrentNode] for an `@` path. To resolve an `@` path below a node
-// with them, join the `$` path of the node with it:
+// resolve a path start at the document root. For an `@` path,
+// [Resolver.Nearest] reports false, and the others return an error
+// wrapping [ErrNoCurrentNode]. To resolve an `@` path below a node with
+// them, join the `$` path of the node with it:
 //
 //	spec := paths.Doc().Child("spec")
 //	tk, err := r.Token(spec.Join(paths.Current().Child("replicas")))
@@ -141,16 +143,20 @@
 // lookup does not find such a key, the selector selects the entry of the
 // last `<<` merge key in the mapping.
 //
-// An alias refers to the last anchor of its name before it, as the
-// decoder of niceyaml reads it. After an anchor whose value holds an anchor
-// of the same name, an alias thus refers to the inner anchor. The decodes
-// of go.jacobcolvin.com/niceyaml and the edits of
-// go.jacobcolvin.com/niceyaml/edit read each alias at that anchor too. The
-// decoder of goccy/go-yaml binds some aliases of reused anchor names
-// otherwise. When the decoder fills a struct, it resolves aliases in the
-// order of the struct's fields, and a path does not follow that order. A
-// token found through an alias or a merge key sits where the anchor
-// defines it, which holds the offending text.
+// An alias refers to the last anchor of its name before it, as the decoder
+// of niceyaml reads it. After an anchor whose value holds an anchor of the
+// same name, an alias thus refers to the inner anchor. The decodes of
+// go.jacobcolvin.com/niceyaml and the edits of
+// go.jacobcolvin.com/niceyaml/edit read each alias at that anchor too.
+//
+// The decoder of goccy/go-yaml binds some aliases of reused anchor names
+// differently. When that decoder fills a struct, it also resolves aliases
+// in the order of the struct's fields, and a path does not follow that
+// order.
+//
+// A token that a path reaches through an alias or a merge key sits where
+// the document writes it, such as in the content of the anchor. An error
+// there thus points at the offending text.
 //
 // An alias does not resolve when it leads back to itself or when the
 // document does not define an anchor of its name before it. A resolve
@@ -200,9 +206,11 @@
 // and Resolver.Node return an error for a `$` path that wraps both
 // [ErrNoDocument] and ErrNotFound. Resolver.Nodes returns that error only
 // for a nil document. In any other document without content, it returns an
-// empty result, as it does for a path that does not select any node. For
-// an `@` path, each of these methods returns an error wrapping
-// [ErrNoCurrentNode] instead, whatever the document holds.
+// empty result, as it does for a path that does not select any node. A
+// document under a "---" header is an exception. The root path `$` selects
+// the null at the header there, and Resolver.Token also gives the token of
+// the header for `$~`. For an `@` path, each of these methods returns an
+// error wrapping [ErrNoCurrentNode] instead, whatever the document holds.
 //
 // Nested aliases and chains of merge keys can make a path read many times
 // the number of nodes in the document. A resolve stops with
@@ -261,12 +269,13 @@
 // A path expression and a goccy/go-yaml YAMLPath read most text the same
 // way. Only a path expression has the `@`, `~`, `.*`, and `..*` selectors
 // and a quoted empty name. It requires quotes around a name that holds
-// whitespace, a control character, `:`, a quote, or `\`, and it reads the
-// escapes of [Parse] inside quotes. The string of one syntax is thus not
-// always an expression of the other. Convert a Path with [Path.YAMLPath],
-// not with [yaml.PathString] on the text of Path.String. [Parse] does not
-// read every string that go-yaml prints for a path, such as the path of a
-// key with a space that a go-yaml comment map writes.
+// whitespace, a control character, a bidirectional embedding, override, or
+// isolate, `:`, a quote, or `\`. Inside quotes, it reads the escapes that
+// [Parse] describes. The string of one syntax is thus not always an
+// expression of the other. Convert a Path with [Path.YAMLPath], not with
+// [yaml.PathString] on the text of Path.String. [Parse] does not read
+// every string that go-yaml prints for a path, such as the path of a key
+// with a space that a go-yaml comment map writes.
 //
 // # Building Paths
 //

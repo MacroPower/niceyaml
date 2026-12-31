@@ -490,8 +490,8 @@ func TestParse_RoundTrip(t *testing.T) {
 			assert.Equal(t, want, got)
 
 			// The goccy parser accepts the same expression, with `$` in
-			// place of `@`, unless the path holds a key selector, which
-			// goccy has no form for.
+			// place of `@`, unless the path holds a key selector, for
+			// which goccy does not have a form.
 			for sel := range want.Selectors() {
 				if sel.Kind == paths.SelectorKey {
 					return
@@ -510,7 +510,7 @@ func TestParse_RoundTrip(t *testing.T) {
 }
 
 // TestParse_GoYAMLSyntax checks expressions that Parse and the YAMLPath
-// syntax of goccy/go-yaml read apart. A want of "" means that Parse
+// syntax of goccy/go-yaml read differently. A want of "" means that Parse
 // rejects the expression, and a wantUp of "" means that [yaml.PathString]
 // rejects it. Where both read the text, selectsUp holds what go-yaml's
 // path selects in a document with the keys "a~", "'n'", and "anb".

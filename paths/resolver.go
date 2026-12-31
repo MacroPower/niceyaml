@@ -169,8 +169,9 @@ func WithAliasLimit(enabled bool) ResolverOption {
 }
 
 // NewResolver creates a new [*Resolver] for doc with opts. A nil doc gives
-// a Resolver without a document to resolve in. Each of its resolve methods
-// thus returns an error wrapping [ErrNoDocument] for a `$` path.
+// a Resolver without a document to resolve in. For a `$` path without a
+// wildcard, [Resolver.Nearest] thus reports false, and every other method
+// that resolves a path returns an error wrapping [ErrNoDocument].
 func NewResolver(doc *ast.DocumentNode, opts ...ResolverOption) *Resolver {
 	var cfg resolverConfig
 
@@ -210,10 +211,11 @@ func NewResolver(doc *ast.DocumentNode, opts ...ResolverOption) *Resolver {
 // applies below the alias returns an error that wraps [ErrReferenceAlias].
 // So does a `.name` selector whose entry a `<<` merge key brings in from
 // such a document. A `.name` selector of a key that the merge key does not
-// bring in selects the entry of the document, or nothing. Node stops in
-// the same way at an alias inside the content of the anchor it refers to.
-// The decoder reads such an alias as null. A selector below it returns an
-// error that wraps [ErrAlias].
+// bring in selects the entry of the document, or nothing.
+//
+// Node also stops at an alias inside the content of the anchor it refers
+// to. The decoder reads such an alias as null. A selector below it returns
+// an error that wraps [ErrAlias].
 //
 // The `~` selector from [Path.Key] selects the key of an entry. A sequence
 // element and the root do not have a key, so Node wraps [ErrNotFound] for
@@ -380,7 +382,7 @@ func (r *Resolver) Token(p Path) (*token.Token, error) {
 // sequence takes an index.
 //
 // A prefix that ends in a `~` selector after a sequence element or the
-// root does not resolve, because neither has a key. Nearest goes on to the
+// root does not resolve, because neither has a key. Nearest then tries the
 // shorter prefix before that `~`. That `~` does not read the element or
 // the root, so the prefix before it can be an alias that does not resolve.
 // Nearest returns such a prefix, and [Resolver.Token] gives the token of
@@ -499,7 +501,7 @@ func (r *Resolver) matchesOf(p Path, found []match, absolute bool) ([]Match, err
 		}
 
 		// A tree built by hand might hold a nil where the parser always
-		// puts a node, and a nil is nothing to list.
+		// puts a node, and Matches does not list a nil.
 		if astnode.IsNil(node) {
 			continue
 		}
@@ -552,12 +554,15 @@ func (r *Resolver) matchesOf(p Path, found []match, absolute bool) ([]Match, err
 // merge key brings in at the place of that merge key. It lists the entries
 // of one merge key in the order its sources first name them. Among entries
 // that share a key, it lists the one that a path through that key selects.
-// So the winner is an entry of the mapping, a later entry of the mapping,
-// an earlier merge key, or an earlier source. It leaves out a merge key,
-// whose value is a source of entries. It also leaves out an entry whose
-// key does not have a name, as [Resolver.KeyName] reports it. Like `[*]`
-// on a node that is not a sequence, it does not select anything on a node
-// that is not a mapping.
+// An entry of the mapping wins over every merged entry, and a later entry
+// of the mapping wins over an earlier one. Of the merged entries, the one
+// of the earliest merge key wins. Within one merge key, the one of the
+// earliest source wins.
+//
+// The `.*` selector leaves out a merge key, whose value is a source of
+// entries. It also leaves out an entry whose key does not have a name, as
+// [Resolver.KeyName] reports it. Like `[*]` on a node that is not a
+// sequence, it does not select anything on a node that is not a mapping.
 //
 // # Recursive Selectors
 //
@@ -712,7 +717,7 @@ func (r *Resolver) Content(node ast.Node) (ast.Node, error) {
 // value of that entry. When a later entry in the mapping repeats the key,
 // the text selects the value of that later entry. A `<<` merge key does
 // not override an entry of the mapping. A string key gives its unquoted
-// text, a block scalar key gives its content, and any other scalar key
+// text, and a block scalar key gives its content. Any other scalar key
 // gives its source text, such as 0x10 for an int. An alias key, tagged or
 // not, gives the text of the content of its anchor. That anchor can lie in
 // a reference document of [WithReferenceAnchors], as it does for the
@@ -730,10 +735,14 @@ func (r *Resolver) KeyName(key ast.Node) (string, bool) {
 // Entry returns the entry that [Path.Child] with name selects in the
 // mapping at node. Where a `<<` merge key brings that entry in, it belongs
 // to the merge source. Entry looks through the anchors, tags, and aliases
-// on node. A caller that walks a mapping itself can compare the result
-// with an entry it reached to learn whether a path through name selects
-// that entry. A later entry with the same key text can win the selector.
-// That entry can be a later key of the mapping or of a later merge source.
+// on node.
+//
+// A caller that walks a mapping itself can compare the result with an
+// entry it reached to learn whether a path through name selects that
+// entry. Another entry with the same key text can win over it. A later
+// entry of the same mapping does, and so does an entry of an earlier merge
+// source. An entry that the mapping writes itself wins over every entry
+// that a merge key brings in.
 //
 // Returns an error wrapping [ErrNotFound] when node is not a mapping or
 // name does not select an entry in it. Returns an [*AliasError] wrapping
@@ -853,12 +862,12 @@ func (r *Resolver) AliasValue(alias *ast.AliasNode) (ast.Node, error) {
 }
 
 // MergeSources returns the mappings the `<<` merge keys of the mapping at
-// node bring in, in the order of their precedence in a decode. The merge
-// keys go in document order, and the sources of one merge key go in
-// sequence order. An earlier source thus wins over a later one for a key
-// both define. MergeSources looks through the anchors, tags, and aliases
-// on node, on each merge value, and on each element of a sequence of
-// sources.
+// node bring in, in the order of their precedence in a decode. The result
+// lists the sources of an earlier merge key first, and the sources of one
+// merge key in sequence order. An earlier source thus wins over a later
+// one for a key both define. MergeSources looks through the anchors, tags,
+// and aliases on node, on each merge value, and on each element of a
+// sequence of sources.
 //
 // Returns nil when node is not a mapping, and an [*AliasError] wrapping
 // [ErrAlias] when an alias on the way does not resolve. MergeSources

@@ -23,12 +23,14 @@ var (
 	// comments, or holds only whitespace. Nothing exists at any path in
 	// such a document, so the errors that wrap ErrNoDocument also wrap
 	// [ErrNotFound]. The root path of such a document under a "---" header
-	// still resolves, to the null at the header. [Resolver.Node] and
-	// [Resolver.Token] return ErrNoDocument for a `$` path in each of
-	// these documents. [Resolver.Nodes] and [Resolver.Matches] return it
-	// for a `$` path only in a nil document, and do not select anything in
-	// the others. For an `@` path, each of these methods returns
-	// [ErrNoCurrentNode] instead, whatever the document holds.
+	// still resolves, to the null at the header. [Resolver.Token] also
+	// resolves `$~` there, to the token of the header. In every other
+	// case, [Resolver.Node] and Resolver.Token return ErrNoDocument for a
+	// `$` path without a wildcard in each of these documents.
+	// [Resolver.Nodes] and [Resolver.Matches] return it for a `$` path
+	// only in a nil document, and do not select anything in the others.
+	// For an `@` path, each of these methods returns [ErrNoCurrentNode]
+	// instead, whatever the document holds.
 	ErrNoDocument = errors.New("document has no content")
 
 	// ErrNotFound indicates that nothing exists at the path in the
@@ -86,11 +88,15 @@ var (
 	// of a sequence once for each alias that leads to it, and a `.*`
 	// selector lists the entries of a mapping the same way. A few hundred
 	// bytes of nested aliases can thus make a path select millions of
-	// nodes. The limit lets a selector reach as many nodes as the document
-	// holds. Past that count, the extra nodes can make up only the share
-	// of all the nodes the selector reaches that gopkg.in/yaml.v3 allows
-	// the aliases in a document it decodes. [WithAliasLimit] turns the
-	// limit off. It is the same error value as
+	// nodes.
+	//
+	// The limit lets a selector reach as many nodes as the document holds.
+	// The nodes past that count can make up only a limited share of all
+	// the nodes that the selector reaches. That share is the one that
+	// gopkg.in/yaml.v3 allows for the aliases in a document that it
+	// decodes. [WithAliasLimit] turns the limit off.
+	//
+	// ErrExcessiveAliasing is the same error value as
 	// [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing].
 	ErrExcessiveAliasing = aliaslimit.ErrExcessiveAliasing
 
@@ -209,7 +215,7 @@ func escapesInName(r rune) bool {
 // line and paragraph separators, U+2028 and U+2029, are not control
 // characters, but they also come back as `\u` escapes. So do the
 // bidirectional embeddings, overrides, and isolates that [reordersText]
-// reports. A path thus stays on one line and does not send a control
+// reports. A path thus prints on one line and does not send a control
 // character to a terminal, whatever key it names. Its text also keeps its
 // order on a display that applies the Unicode bidirectional algorithm.
 func quoteName(name string) string {
@@ -245,8 +251,8 @@ func singleQuote(name string) string {
 		case escapesInName(r):
 			fmt.Fprintf(&sb, `\u%04x`, r)
 		default:
-			// The bytes go out as they are, so a name that is no valid
-			// UTF-8 keeps its bytes.
+			// A name that is not valid UTF-8 keeps its bytes, because the
+			// loop copies them unchanged.
 			sb.WriteString(name[i : i+size])
 		}
 
@@ -498,8 +504,8 @@ func (p Path) Recursive(selector string) Path {
 // sequence. The selector follows the rules [Resolver.Nodes] gives for a
 // `..name` selector. It thus lists each node once, where the source writes
 // it, and does not follow aliases. It leaves out the entry of a `<<` merge
-// key, as `.*` does, and the sources that key lists, but walks a mapping
-// written inline there:
+// key, as `.*` does, and the sources that key lists. It still walks a
+// mapping written inline there:
 //
 //	paths.Doc().RecursiveAll()               // $..*
 //	paths.Doc().Child("spec").RecursiveAll() // $.spec..*
@@ -703,7 +709,7 @@ func (p Path) Equal(q Path) bool {
 // as in `$.'a\nb'` for a line feed and `$.'a\u001bb'` for an escape. A
 // Unicode line or paragraph separator also comes back as an escape. So
 // does each bidirectional embedding, override, or isolate, U+202A through
-// U+202E and U+2066 through U+2069. The expression thus stays on one line
+// U+202E and U+2066 through U+2069. The expression thus prints on one line
 // and does not send a control character to a terminal that prints it. It
 // also keeps its order on a display that applies the Unicode bidirectional
 // algorithm.

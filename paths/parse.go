@@ -49,19 +49,18 @@ var (
 //     cannot follow another `~`.
 //
 // Inside quotes, `\` escapes the next character, so `\'` is a quote and
-// `\\` is a backslash. Parse reads the escapes that [Path.String] writes
-// for a control character or a bidirectional embedding, override, or
-// isolate. The escape `\n` is a line feed, `\r` is a carriage return, and
-// `\t` is a tab. The escape `\u` with four hexadecimal digits is the
-// character with that code, such as `\u001b` for the escape character. Any
-// other character after `\` stands for itself.
+// `\\` is a backslash. Parse reads each escape that [Path.String] writes,
+// such as the one for a control character. The escape `\n` is a line feed,
+// `\r` is a carriage return, and `\t` is a tab. The escape `\u` with four
+// hexadecimal digits is the character with that code, such as `\u001b` for
+// the escape character. Any other character after `\` stands for itself.
 //
 // An unquoted name ends at the next `.`, `[`, or `~`, and it must be a
 // name that [Path.String] writes without quotes. Parse thus rejects an
 // unquoted name that holds whitespace, a control character, a
 // bidirectional embedding, override, or isolate, or one of `:`, `'`, `"`,
-// `\`, `$`, `*`, and `]`, and the error shows the selector with the
-// quotes. An expression with a space or a line feed at its end is
+// `\`, `$`, `*`, and `]`. The error for such a name shows the selector
+// with the quotes. An expression with a space or a line feed at its end is
 // malformed, and so is a name in double quotes. Quotes around a name that
 // does not need them are valid, so `$.'a'` parses to the path that prints
 // as `$.a`.
@@ -151,12 +150,13 @@ func unexpectedError(rest string, offset int) error {
 	return fmt.Errorf("unexpected %q at %d", r, offset)
 }
 
-// parseNameOrStar reads the selector after `.` or `..`: the `*` of a
-// wildcard selector of kind all, such as `.*`, or the unquoted name of a
-// selector of kind named, such as `.name`. A `*` is the whole selector, so
-// a name that continues after it is malformed, as is any other unquoted
-// name with a `*`. The error for text after a `*` shows the wildcard
-// selector and the quoted name, because the caller meant one of the two.
+// parseNameOrStar reads the selector after `.` or `..`. A `*` gives a
+// wildcard selector of kind all, such as `.*`. Any other text gives a
+// selector of kind named with an unquoted name, such as `.name`. A `*` is
+// the whole selector, so a name that continues after it is malformed, as
+// is any other unquoted name with a `*`. The error for text after a `*`
+// shows the wildcard selector and the quoted name, because the caller
+// meant one of the two.
 func parseNameOrStar(rest string, all, named segmentKind) (segment, string, error) {
 	after, ok := strings.CutPrefix(rest, "*")
 	if ok && (after == "" || strings.IndexByte(".[~", after[0]) >= 0) {
@@ -385,7 +385,7 @@ func hexDigit(c byte) (rune, bool) {
 
 // parseIndex reads `n]` or `*]` after `[`. A quote after `[` starts the
 // bracket-quoted name of another path syntax, such as `['name']` in
-// JSONPath, and the error for it shows the selector that names the key.
+// JSONPath. The error for it shows the selector that names the key.
 func parseIndex(rest string) (segment, string, error) {
 	err := bracketQuotedError(rest, segmentChild)
 	if err != nil {
@@ -401,9 +401,9 @@ func parseIndex(rest string) (segment, string, error) {
 		return segment{kind: segmentIndexAll}, remaining, nil
 	}
 
-	// An index is a canonical decimal: digits only, with no sign and no
-	// leading zero, so every index has one spelling and a parsed path
-	// prints as the caller wrote it.
+	// An index is a canonical decimal, which holds only digits and does
+	// not hold a sign or a leading zero. Every index thus has one spelling
+	// and prints as the caller wrote it.
 	if !isCanonicalIndex(body) {
 		return segment{}, "", fmt.Errorf("index %q: %w", body, errInvalidIndex)
 	}

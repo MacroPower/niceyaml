@@ -1269,11 +1269,11 @@ func writeMergeChain(sb *strings.Builder, indent string, links int, other string
 	}
 }
 
-// openMerges returns a document whose mapping m merges the mapping a, which
-// holds the mapping c and the mappings b0 and up, as many as links. Mapping
-// c merges a, and b0 merges c and holds the anchor x. The chain of merges
-// that [writeMergeChain] writes follows b0. The merge of a in c and the
-// merges of c thus lie inside a.
+// openMerges returns a document whose mapping m merges the mapping a.
+// Mapping a holds the mapping c and the mappings b0 and up, as many as
+// links. Mapping c merges a, and b0 merges c and holds the anchor x. The
+// chain of merges that [writeMergeChain] writes follows b0. The merge of a
+// in c and the merges of c thus lie inside a.
 func openMerges(links int) string {
 	var sb strings.Builder
 
@@ -1522,7 +1522,7 @@ func TestResolver_Deref(t *testing.T) {
 		t.Parallel()
 
 		// The parser never puts an alias right under an anchor, but a tree
-		// built by hand may, and the alias then refers to itself.
+		// built by hand might, and the alias then refers to itself.
 		name := &ast.StringNode{Token: &token.Token{Value: "a"}, Value: "a"}
 		alias := &ast.AliasNode{Value: name}
 		doc := &ast.DocumentNode{Body: &ast.AnchorNode{Name: name, Value: alias}}
@@ -1566,7 +1566,7 @@ func TestResolver_Deref(t *testing.T) {
 				got, err := paths.NewResolver(tc.doc).Deref(tc.node)
 				require.NoError(t, err)
 
-				// Compare against an untyped nil, since assert.Nil also
+				// Compare against an untyped nil, because assert.Nil also
 				// accepts a typed nil.
 				assert.Equal(t, ast.Node(nil), got)
 			})
@@ -1730,8 +1730,8 @@ func TestResolver_Content(t *testing.T) {
 		got, err := paths.NewResolver(nil).Content(nil)
 		require.NoError(t, err)
 
-		// Compare against an untyped nil, since assert.Nil also accepts a
-		// typed nil.
+		// Compare against an untyped nil, because assert.Nil also accepts
+		// a typed nil.
 		assert.Equal(t, ast.Node(nil), got)
 	})
 }
@@ -2250,7 +2250,7 @@ func TestResolver_Anchor(t *testing.T) {
 			line:  3,
 		},
 		"anchor that holds a tagged alias": {
-			// Anchor stops at a, and it does not go on to b.
+			// Anchor stops at a and does not continue to b.
 			input: stringtest.LinesLF(
 				"b: &b one",
 				"a: &a !t *b",
@@ -3219,7 +3219,7 @@ func TestResolver_Alias(t *testing.T) {
 	// With no such anchor, Node reports that the alias names none. The
 	// decoder reads an alias inside the content of the anchor it refers to
 	// as null. So a path to such an alias selects the alias, or the tag on
-	// it. A tag on an alias stays over the alias. An alias under a tag
+	// it. A path to a tagged alias selects the tag. An alias under a tag
 	// that does not resolve fails as one without a tag does. Node, Nodes,
 	// and [niceyaml.Node.At] agree on which.
 	tcs := map[string]struct {
@@ -3410,11 +3410,11 @@ func TestResolver_Node_Converted(t *testing.T) {
 func TestResolver_UnnamedKey(t *testing.T) {
 	t.Parallel()
 
-	// A key with no name has no text a selector can match. So neither a
-	// `.''` nor a `..name` selector reaches its entry, and the entry never
-	// hides a real empty key. The decoder never reads such a key as the
-	// empty key. A lookup that passes the entry on the way to another key
-	// still resolves.
+	// A key without a name does not have text that a selector can match.
+	// So neither a `.''` nor a `..name` selector reaches its entry, and
+	// the entry never hides a real empty key. The decoder never reads such
+	// a key as the empty key. A lookup that passes the entry on the way to
+	// another key still resolves.
 	aliasKey := stringtest.LinesLF("b: 2", "*nope : 1")
 
 	tcs := map[string]struct {
@@ -3579,8 +3579,8 @@ func TestResolver_UnresolvedAlias(t *testing.T) {
 			reason: paths.ErrAliasCycle,
 		},
 		"anchors whose tags alias each other": {
-			// The *y on line 1 comes before &y, so it does not name an
-			// anchor, and resolution stops there.
+			// The alias *y comes before &y, so it does not name an anchor,
+			// and resolution stops there.
 			input:  "a: &x !t *y\nb: &y !t *x\n",
 			path:   paths.Doc().Child("b", "c"),
 			want:   "*y has no anchor before it",
@@ -4389,8 +4389,8 @@ func TestResolver_HandBuiltAST(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, mapping.Values[0].GetToken(), tk)
 
-		// An entry without a key has no name, so not even the empty name
-		// selects it.
+		// An entry without a key does not have a name, so not even the
+		// empty name selects it.
 		_, err = paths.NewResolver(doc).Token(paths.Doc().Child("").Key())
 		require.ErrorIs(t, err, paths.ErrNotFound)
 	})
@@ -4705,7 +4705,7 @@ func TestResolver_RedefinedAnchor(t *testing.T) {
 	t.Parallel()
 
 	// An alias refers to the last anchor of its name before it, so the *x
-	// on line 3 reaches `v: 1` and the *x on line 6 reaches `v: 2`.
+	// under b reaches `v: 1` and the *x under d reaches `v: 2`.
 	doc := documentOf(t, stringtest.LinesLF(
 		"a: &x",
 		"  v: 1",
@@ -7294,7 +7294,7 @@ func TestAliasError(t *testing.T) {
 	t.Run("call without a path", func(t *testing.T) {
 		t.Parallel()
 
-		// Deref has no path, so the error names the alias alone.
+		// Deref does not take a path, so the error names the alias alone.
 		doc := documentOf(t, "a: *nope\n")
 		alias := ast.Filter(ast.AliasType, doc)[0]
 
@@ -7333,7 +7333,7 @@ func TestAliasError(t *testing.T) {
 		t.Parallel()
 
 		// Only a hand-built tree holds an alias without a token. The error
-		// names the alias, but it has no position.
+		// names the alias, but it does not have a position.
 		doc := documentOf(t, "a: 1\n")
 		alias := &ast.AliasNode{}
 		requireAs[*ast.MappingNode](t, doc.Body).Values[0].Value = alias
@@ -7378,8 +7378,8 @@ func TestAliasError(t *testing.T) {
 	t.Run("nil alias", func(t *testing.T) {
 		t.Parallel()
 
-		// A program can build an AliasError without an Alias. It then has
-		// no position to report.
+		// A program can build an AliasError without an Alias. It then
+		// does not have a position to report.
 		_, ok := (&paths.AliasError{}).Position()
 		assert.False(t, ok)
 	})
