@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"github.com/goccy/go-yaml/token"
+
+	"go.jacobcolvin.com/niceyaml/internal/lineend"
 )
 
 // setPositions gives each token of tks the line, column, and offset of the
@@ -50,7 +52,7 @@ func setPositions(tks token.Tokens) {
 	}
 
 	c = cursor{line: 1, col: 1}
-	c.over(strings.TrimSuffix(strings.TrimSuffix(sb.String(), "\n"), "\r"))
+	c.over(lineend.Trim(sb.String()))
 
 	for _, p := range pending {
 		c.set(p)

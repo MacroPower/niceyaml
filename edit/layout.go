@@ -319,7 +319,7 @@ func (d *Doc) indentPast(text run, t tailScalar, line int) run {
 			end = starts[i+1]
 		}
 
-		l := strings.TrimSuffix(strings.TrimSuffix(body[s:end], "\n"), "\r")
+		l := lineend.Trim(body[s:end])
 		trimmed := strings.TrimLeft(l, " ")
 		if strings.TrimSpace(l) != "" && (indent < 0 || len(l)-len(trimmed) < indent) {
 			indent = len(l) - len(trimmed)
