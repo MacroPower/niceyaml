@@ -324,16 +324,15 @@ func (e *mapEntry) merge(upper *mapEntry, appends Appends) {
 
 // removes reports whether v is a null that removes the value that the
 // layers below hold under its key. Such a null is written, and v does not
-// have a tag. [Reader] leaves out a tag that lies directly on the null and
-// keeps it a null, as in "!!null ~", so that null removes too.
+// have a tag. [Reader] leaves out a tag of the null that keeps it a null,
+// as in "!!null ~" and "!!null &x ~", so that null removes too.
 //
 // A null with a tag keeps the value below it, written or not. Such a null
 // comes from one of these sources:
 //
 //   - A tag without a value, as in "!!str".
 //   - A tag that converts a written null, as in "!!int ~".
-//   - A tag on an alias of a null, or on the anchor of a null, as in
-//     "!!null *x" and "!!null &x ~".
+//   - A tag on an alias of a null, as in "!!null *x".
 //
 // A written null under "!!str" or "!!binary", without an alias between
 // them, is not a null here, because Reader reads it by its text.

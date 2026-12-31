@@ -192,6 +192,18 @@ func TestValue_Merge(t *testing.T) {
 			layers: []string{stringtest.LinesLF("a: 1", "b: 2"), "a: !!null null\n"},
 			want:   "b: 2\n",
 		},
+		"a null under the null tag before an anchor removes its key": {
+			layers: []string{stringtest.LinesLF("a: 1", "b: 2"), "a: !!null &x ~\n"},
+			want:   "b: 2\n",
+		},
+		"the null tag before an anchor with no value keeps the value below": {
+			layers: []string{"a: 1\n", stringtest.LinesLF("a: !!null &x", "b: 2")},
+			want:   stringtest.LinesLF("a: 1", "b: 2"),
+		},
+		"the null tag on an alias of a null keeps the value below": {
+			layers: []string{"a: 1\n", stringtest.LinesLF("x: &x ~", "a: !!null *x")},
+			want:   "a: 1\n",
+		},
 		"a sequence replaces": {
 			layers: []string{"a: [1, 2]\n", "a: [3]\n"},
 			want:   stringtest.LinesLF("a:", "  - 3"),

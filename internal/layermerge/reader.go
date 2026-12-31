@@ -459,11 +459,18 @@ func spellsNull(tag *ast.TagNode) bool {
 
 // tagsNoValue reports whether tag stands over a missing or null value and
 // the go-yaml decoder reads it as null, as [astnode.IsTaggedNull]
-// describes. The merged document writes that null as text. Behind a local
-// tag the text reads as a string, and behind a tag such as "!!map" it does
-// not parse.
+// describes. An anchor can stand between the tag and that value, because
+// "!!null &x ~" and "&x !!null ~" write the same YAML node.
+//
+// The merged document writes that null as text. Behind a local tag the text
+// reads as a string, and behind a tag such as "!!map" it does not parse.
 func tagsNoValue(tag *ast.TagNode) bool {
-	return astnode.IsTaggedNull(tag) && (astnode.IsNil(tag.Value) || tag.Value.Type() == ast.NullType)
+	value := tag.Value
+	if anchor, ok := value.(*ast.AnchorNode); ok {
+		value = anchor.Value
+	}
+
+	return astnode.IsTaggedNull(tag) && (astnode.IsNil(value) || value.Type() == ast.NullType)
 }
 
 // anchor returns the anchor that alias reads, and whether that anchor lies

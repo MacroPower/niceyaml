@@ -827,6 +827,22 @@ func TestNewSourceFromLayers_Decode_Nulls(t *testing.T) {
 		"a null before a CRLF removes":         {prod: "proxy: ~\r\n", want: removed},
 		"a null under a null tag removes":      {prod: "proxy: !!null ~\n", want: removed},
 		"an anchored null removes":             {prod: "proxy: &none ~\n", want: removed},
+		"a null under an anchor before a null tag removes": {
+			prod: "proxy: &none !!null ~\n",
+			want: removed,
+		},
+		"a null under a null tag before an anchor removes": {
+			prod: "proxy: !!null &none ~\n",
+			want: removed,
+		},
+		"an alias to a null under a null tag before an anchor removes": {
+			prod: stringtest.LinesLF("none: !!null &none ~", "proxy: *none"),
+			want: removed,
+		},
+		"a string tag before an anchor of a written null replaces": {
+			prod: "proxy: !!str &none ~\n",
+			want: stringtest.LinesLF("proxy: !!str ~", "port: 8080"),
+		},
 		"an alias to a written null removes": {
 			prod: stringtest.LinesLF("none: &none ~", "proxy: *none"),
 			want: removed,
@@ -846,6 +862,7 @@ func TestNewSourceFromLayers_Decode_Nulls(t *testing.T) {
 		"an explicit key with no value keeps":         {prod: "? proxy\n", want: kept},
 		"a key before a CRLF keeps":                   {prod: "proxy:\r\n", want: kept},
 		"a tag with no value keeps":                   {prod: "proxy: !!null\n", want: kept},
+		"a tag before an anchor with no value keeps":  {prod: "proxy: !!null &none\n", want: kept},
 		"an anchor with no value keeps": {
 			prod: stringtest.LinesLF("proxy: &none", "other: *none"),
 			want: kept + "other:\n",
