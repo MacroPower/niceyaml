@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -152,23 +153,81 @@ func TestSources(t *testing.T) {
 func TestJoin(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	tree{
-		files: map[string]string{"config/cafe.yaml": cafeDoc, "config/hours.yaml": cafeDoc},
-		links: map[string]string{"cafe.yaml": "config/cafe.yaml"},
-	}.write(t, dir)
+	shared := mapFS(map[string]string{"cafe.yaml": cafeDoc})
 
-	// The read takes a file that several inputs reach once, at its first
-	// place.
-	files, err := readAll(t, input.Join(
-		input.Path(filepath.Join(dir, "cafe.yaml")),
-		input.Path(filepath.Join(dir, "config")),
-	))
-	require.NoError(t, err)
-	assert.Equal(t, []string{
-		filepath.ToSlash(filepath.Join(dir, "cafe.yaml")),
-		filepath.ToSlash(filepath.Join(dir, "config", "hours.yaml")),
-	}, readNames(files))
+	tcs := map[string]struct {
+		in func(dir string) input.Input
+		// The names of the files, with the directory of the test as "{dir}".
+		want []string
+	}{
+		"two paths to one file on disk": {
+			in: func(dir string) input.Input {
+				return input.Join(
+					input.Path(filepath.Join(dir, "cafe.yaml")),
+					input.Path(filepath.Join(dir, "config")),
+				)
+			},
+			want: []string{"{dir}/cafe.yaml", "{dir}/config/hours.yaml"},
+		},
+		"one map twice": {
+			in: func(string) input.Input {
+				return input.Join(input.FS(shared, "config/cafe.yaml"), input.FS(shared, "config"))
+			},
+			want: []string{"config/cafe.yaml"},
+		},
+		"two maps with the same files": {
+			in: func(string) input.Input {
+				return input.Join(
+					input.FS(shared, "config"),
+					input.FS(mapFS(map[string]string{"cafe.yaml": cafeDoc}), "config"),
+				)
+			},
+			want: []string{"config/cafe.yaml", "config/cafe.yaml"},
+		},
+		"two equal file systems": {
+			in: func(dir string) input.Input {
+				return input.Join(
+					input.FS(os.DirFS(dir), "config/hours.yaml"),
+					input.FS(os.DirFS(dir), "config"),
+				)
+			},
+			want: []string{"config/hours.yaml", "config/cafe.yaml"},
+		},
+		"path and file system that reach one file": {
+			in: func(dir string) input.Input {
+				return input.Join(
+					input.Path(filepath.Join(dir, "config", "cafe.yaml")),
+					input.FS(os.DirFS(dir), "config/cafe.yaml"),
+				)
+			},
+			want: []string{"{dir}/config/cafe.yaml", "config/cafe.yaml"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			tree{
+				files: map[string]string{"config/cafe.yaml": cafeDoc, "config/hours.yaml": cafeDoc},
+				links: map[string]string{"cafe.yaml": "config/cafe.yaml"},
+			}.write(t, dir)
+
+			files, err := readAll(t, tc.in(dir))
+			require.NoError(t, err)
+
+			// The read takes a file that several inputs reach once at its
+			// first place.
+			var want []string
+
+			for _, w := range tc.want {
+				want = append(want, strings.ReplaceAll(w, "{dir}", filepath.ToSlash(dir)))
+			}
+
+			assert.Equal(t, want, readNames(files))
+		})
+	}
 }
 
 // failingReader is an [io.Reader] whose first read fails with err, and

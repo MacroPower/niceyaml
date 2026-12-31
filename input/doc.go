@@ -63,14 +63,9 @@
 // A read takes the inputs in order, and the files of a directory sorted by
 // path. It takes each file on disk once, however many [Path] inputs and
 // paths reach the file. It takes each path of one file system once, however
-// many [FS] inputs reach the path. Two inputs share a file system when ==
-// finds their [io/fs.FS] values equal or when both hold the same map. A
-// read takes a file twice when a Path input and an FS input both reach the
-// file. It takes each Source, and the text of each Stdin or Reader input,
-// once.
-//
-// The Links section describes the links of an FS input that also make a
-// read take a file twice.
+// many [FS] inputs reach the path. It takes a file twice when a Path input
+// and an FS input both reach the file. It takes each Source, and the text
+// of each Stdin or Reader input, once.
 //
 // # Links
 //
@@ -82,31 +77,16 @@
 // selected link to a regular file fails with an error that matches
 // [ErrOutsideLink].
 //
-// The walk of an [FS] input applies that rule to each link that the file
-// system reports through [fs.ReadLinkFS], as [FS] describes. The walk
-// cannot check the target of a link that leaves the file system. So that
-// link fails with an error that matches ErrOutsideLink even when it leads
-// to a directory, with or without WithOutsideLinks.
+// The walk of an [FS] input can check only the links that the file system
+// reports. [FS] describes those links and what the walk does with every
+// other link.
 //
-// A directory listing can name a link that the file system does not
-// report. The walk follows that link only under WithOutsideLinks. It then
-// reads what Open returns for the link. So it reads a file twice when it
-// reaches the file through that link and at its own path.
-//
-// A listing can also describe a link as a regular file or as a directory.
-// The walk then reads the entry as that file, and a recursive walk enters
-// the entry as that directory. With or without WithOutsideLinks, the walk
-// reads a file once for each path that reaches it through one of those
-// entries. So it reads a file twice when it reaches the file through one
-// entry and at its own path.
-//
-// The walk of a [Path] input lists each directory and opens each file
-// inside it through an [os.Root] of the input directory. Without
-// WithOutsideLinks, the walk thus refuses a link that leads outside even
-// when another process changes the directory during the read. The refusal
-// covers symbolic links only, so the walk reads a file that a hard link
-// names. An [FS] input that reads "." of the FS of an [os.Root] opened on
-// the directory keeps the same refusal.
+// Without WithOutsideLinks, the walk of a [Path] input refuses a link that
+// leads outside even when another process changes the directory during the
+// read. The refusal covers symbolic links only, so the walk reads a file
+// that a hard link names. A program that only reads a directory can also
+// open an [os.Root] on the directory and pass its FS and "." to FS. That
+// input keeps the same refusal.
 //
 // # Sources
 //

@@ -73,33 +73,22 @@ func Path(p string, opts ...Option) Input {
 // fsys, such as an [embed.FS] that ships defaults with the program. It
 // selects files as [Path] does.
 //
-// A walk applies the link rule of Path only to a symbolic link that fsys
-// reports through [fs.ReadLinkFS]. A file system reports a link when its
-// Lstat describes the link, not the file that the link leads to. A file
-// system without the interface does not report a link. [fs.Sub] of that
-// file system has the methods of the interface and does not report a link
-// either, because its Lstat follows the link. The same holds for each type
-// that forwards Lstat to that file system with [fs.Lstat].
+// When fsys reports a symbolic link through [fs.ReadLinkFS], a walk
+// follows the link only as the walk of a Path input does. A link that
+// leaves fsys fails with an error that matches [ErrOutsideLink], whatever
+// it leads to and even with [WithOutsideLinks].
 //
-// A walk does not read a link whose Lstat fails or a reported link whose
-// ReadLink fails. The [File] of the link holds the error of that method,
-// with or without [WithOutsideLinks].
+// A file system reports a link when its Lstat describes the link, not the
+// file that the link leads to. Any other link to a regular file fails with
+// an error that matches ErrOutsideLink. WithOutsideLinks makes the walk
+// read what Open returns for that link, wherever the link leads. A type
+// that wraps a file system must forward ReadLink and Lstat to keep the link
+// rule of that file system.
 //
-// A walk learns that an entry is a link from the listing of its directory.
-// A listing can name a link that fsys does not report. Each of those links
-// to a regular file fails with an error that matches [ErrOutsideLink].
-// [WithOutsideLinks] makes the walk read what Open returns for that link,
-// wherever the link leads. A type that wraps a file system must forward
-// ReadLink and Lstat to keep the link rule of that file system.
-//
-// A listing can also describe a link as a regular file or as a directory.
-// The walk does not ask fsys whether that entry is a link. It reads the
-// entry as that file, and under [WithRecursive] it enters the entry as that
-// directory. The files that it reads there can lie outside the input
-// directory, with or without WithOutsideLinks. The walk reads a file once
-// for each path that reaches it through one of those entries. So it reads a
-// file twice when it reaches the file through one entry and at its own
-// path.
+// A directory listing can also describe a link as a regular file or as a
+// directory. The walk does not check that entry. It reads the file or,
+// under [WithRecursive], enters the directory, so the read can leave the
+// input directory with or without WithOutsideLinks.
 func FS(fsys fs.FS, p string, opts ...Option) Input {
 	return Input{in: &inputDef{kind: inputFS, fsys: fsys, path: p, cfg: newConfig(opts)}}
 }
@@ -227,9 +216,8 @@ func newConfig(opts []Option) config {
 
 // WithRecursive is an [Option] that sets whether a directory input also
 // reads its subdirectories. A walk does not enter a directory through an
-// entry that a directory listing names as a symbolic link. The listing of
-// an [FS] input can describe a link as a directory instead, and the walk
-// then enters it, as FS describes.
+// entry that a directory listing names as a symbolic link. [FS] describes
+// the listings that name a link as a directory instead.
 func WithRecursive(recursive bool) Option {
 	return func(c *config) {
 		c.recursive = recursive
@@ -271,22 +259,9 @@ func WithHidden(hidden bool) Option {
 // flag names. [go.jacobcolvin.com/niceyaml/manifest.WriteAtomic] never
 // rewrites a file outside the directory.
 //
-// The walk of a [Path] input opens each file inside the directory through
-// an [os.Root] of the directory. Without the option, the walk thus refuses
-// a link that leads outside even when another process changes the directory
-// during the read. The refusal covers symbolic links only, so the walk
-// reads a file that a hard link names. A program that only reads a
-// directory can also open an [os.Root] on the directory and pass [FS] its
-// FS and ".". That input keeps the same refusal.
-//
-// The walk of an [FS] input learns where a link leads only when the file
-// system reports the link, as FS describes. A reported link that leaves the
-// file system fails with an error that matches [ErrOutsideLink], whatever
-// it leads to and even with the option. A walk follows a link that the file
-// system does not report only with the option, and then reads what Open
-// returns. That file can lie outside the input directory, and outside the
-// file system when Open follows a link there. The walk reads a file twice
-// when it reaches the file through an unreported link and at its own path.
+// The Links section of the package documentation describes which links a
+// walk refuses without the option. [FS] describes how the option affects
+// the links of a file system.
 func WithOutsideLinks(follow bool) Option {
 	return func(c *config) {
 		c.outsideLinks = follow

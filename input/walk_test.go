@@ -30,7 +30,9 @@ type tree struct {
 	// The target of each link. A target can name the directory of the test
 	// as "{dir}".
 	links map[string]string
-	dirs  []string
+	// The file that each hard link names, below the directory of the test.
+	hardLinks map[string]string
+	dirs      []string
 	// The files and the directories that the system refuses to read.
 	locked []string
 }
@@ -56,6 +58,16 @@ func (tr tree) write(tb testing.TB, dir string) {
 		p := filepath.Join(dir, filepath.FromSlash(name))
 		require.NoError(tb, os.MkdirAll(filepath.Dir(p), 0o750))
 		yamltest.SymlinkOrSkip(tb, strings.ReplaceAll(target, "{dir}", dir), p)
+	}
+
+	for name, target := range tr.hardLinks {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		require.NoError(tb, os.MkdirAll(filepath.Dir(p), 0o750))
+
+		err := os.Link(filepath.Join(dir, filepath.FromSlash(target)), p)
+		if err != nil {
+			tb.Skipf("the platform refuses a hard link: %v", err)
+		}
 	}
 
 	for _, name := range tr.locked {
@@ -489,6 +501,13 @@ func TestPath(t *testing.T) {
 				"`-- copy the file into {dir}/config, or make {dir}/config itself the link",
 			),
 			is: []error{input.ErrOutsideLink},
+		},
+		"hard link to a file outside the directory": {
+			tree: tree{
+				files:     map[string]string{"config/cafe.yaml": cafeDoc, "shared/hours.yaml": hoursV1Doc},
+				hardLinks: map[string]string{"config/hours.yaml": "shared/hours.yaml"},
+			},
+			want: []string{"config/cafe.yaml", "config/hours.yaml"},
 		},
 		"link outside the directory allowed": {
 			tree: tree{
@@ -1453,6 +1472,16 @@ func TestFS_UnreadableLinks(t *testing.T) {
 			err:   "hours.yaml: links to ../shared/hours.yaml, which leads outside the file system",
 			is:    []error{input.ErrOutsideLink},
 		},
+		"link out of the FS of an os.Root": {
+			input: func(t *testing.T, dir string) input.Input {
+				t.Helper()
+
+				return input.FS(rootFS(t, filepath.Join(dir, "config")), ".")
+			},
+			links: map[string]string{"config/hours.yaml": "../shared/hours.yaml"},
+			err:   "hours.yaml: links to ../shared/hours.yaml, which leads outside .",
+			is:    []error{input.ErrOutsideLink},
+		},
 		"link that ReadLink cannot read": {
 			input: func(_ *testing.T, dir string) input.Input {
 				return input.FS(deniedFS{FS: os.DirFS(dir), readLink: true}, "config")
@@ -1516,6 +1545,40 @@ func TestFS_UnreadableLinks(t *testing.T) {
 			assert.Contains(t, formatAll(err), strings.ReplaceAll(tc.err, "{dir}", dir))
 		})
 	}
+}
+
+// TestFS_ChangedRootEntry replaces a file with a link outside the
+// directory after the walk lists the directory. The [os.Root] refuses to
+// open the link, so the read does not take in the file outside.
+func TestFS_ChangedRootEntry(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	tree{files: map[string]string{
+		"config/a.yaml": cafeDoc,
+		"config/b.yaml": cafeDoc,
+		"secret.yaml":   hoursV1Doc,
+	}}.write(t, dir)
+
+	entry := filepath.Join(dir, "config", "b.yaml")
+
+	// The walk reads a.yaml first, so the entry changes before its read.
+	var once sync.Once
+
+	change := func() {
+		once.Do(func() {
+			require.NoError(t, os.Remove(entry))
+			yamltest.SymlinkOrSkip(t, filepath.Join("..", "secret.yaml"), entry)
+		})
+	}
+
+	files, err := readAll(t, input.FS(rootFS(t, filepath.Join(dir, "config")), ".",
+		input.WithSourceOptions(onSourceBuild(niceyaml.WithName(""), change))))
+	require.Error(t, err)
+	require.Len(t, files, 2)
+	assert.Equal(t, "b.yaml", files[1].Name)
+	require.Error(t, files[1].Err)
+	assert.Equal(t, []string{"a.yaml"}, readNames(files))
 }
 
 func TestFS_UnreadableFile(t *testing.T) {
@@ -1588,6 +1651,18 @@ func subFS(t *testing.T, fsys fs.FS, dir string) fs.FS {
 	require.NoError(t, err)
 
 	return sub
+}
+
+// rootFS returns the file system of an [os.Root] opened on dir.
+func rootFS(t *testing.T, dir string) fs.FS {
+	t.Helper()
+
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+
+	t.Cleanup(func() { assert.NoError(t, root.Close()) })
+
+	return root.FS()
 }
 
 // followFS is a file system that implements [fs.ReadLinkFS] with an Lstat
