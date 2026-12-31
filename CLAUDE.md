@@ -130,6 +130,9 @@ task docs # Print all package docs
 - Functional option types should have a list linking to all functions of that type.
 - Functional options should always have a link to their type.
 - Package docs should explain concepts and usage patterns. **Do not enumerate exports.**
+- Never explain internals in docs that a caller reads, which are package docs, docs of exported symbols, and READMEs. Before you write a sentence there, ask whether a caller or an implementer needs it to use the API correctly. Keep behavior, options, errors, limits, trust rules, and examples.
+- Encode each edge case as a row of a table test that calls the public API. Examples are YAML scanning and encoding cases, differences from go-yaml, and precedence rules for rare combinations. When the reason needs prose, put it in a comment on the unexported code that handles the case. Explain an algorithm in a comment on the unexported code that implements it.
+- State each rule in one doc, and link to it from the others. The doc of a symbol owns the rule of that symbol. The package doc owns a rule that several symbols share.
 
 **IMPORTANT:** Clear, accurate, natural, and readable language is far more important
 than achieving perfect compliance with the above. As an example, do not say
