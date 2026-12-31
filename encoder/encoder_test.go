@@ -5141,6 +5141,114 @@ func TestMarshal_blockSpaceLineAST(t *testing.T) {
 			input: "a: |\n  x\n   \n",
 			want:  "a: \"x\\n \\n\"\n",
 		},
+		"only spaces": {
+			input: "a: |2-\n    \n",
+			want:  "a: \"  \"\n",
+		},
+		"only spaces in a folded block": {
+			input: "a: >2-\n    \n",
+			want:  "a: \"  \"\n",
+		},
+		"only spaces without a final line break": {
+			input: "a: |-2\n    ",
+			want:  "a: \"  \"\n",
+		},
+		"only spaces of the indentation": {
+			input: "a: |2-\n  \nb: 1\n",
+			want:  "a: \"\"\nb: 1\n",
+		},
+		"only spaces without an indentation indicator": {
+			input: "a: |-\n    \n",
+			want:  "a: \"\"\n",
+		},
+		"only spaces below a line of the indentation": {
+			input: "a: |2-\n  \n   \n",
+			want:  "a: \"\\n \"\n",
+		},
+		"only spaces below two empty lines": {
+			input: "a: |2-\n\n\n    \n  \n",
+			want:  "a: \"\\n\\n  \"\n",
+		},
+		"only spaces on two lines": {
+			input: "a: |2-\n   \n    \n",
+			want:  "a: \" \\n  \"\n",
+		},
+		"only spaces above another entry": {
+			input: "a: |2-\n    \nb: 1\n",
+			want:  "a: \"  \"\nb: 1\n",
+		},
+		"only spaces above another entry with CRLF line breaks": {
+			input: "a: |2-\r\n  \r\n    \r\nb: 1\r\n",
+			want:  "a: \"\\n  \"\nb: 1\n",
+		},
+		"only spaces above another entry with CR line breaks": {
+			input: "a: |2-\r  \r    \rb: 1\r",
+			want:  "a: \"\\n  \"\nb: 1\n",
+		},
+		"only spaces below an entry without a value": {
+			input: "- a:\n  b: |2-\n      \n",
+			want:  "- a:\n  b: \"  \"\n",
+		},
+		"only spaces above another entry of a nested mapping": {
+			input: "a:\n  b: |2- # c\n      \n  c: 1\n",
+			want:  "a:\n  b: \"  \"\n  c: 1\n",
+		},
+		"only spaces above another document": {
+			input: "a: |2-\n    \n---\nb: 1\n",
+			want:  "a: \"  \"\n",
+		},
+		"only spaces at the root": {
+			input: "|2-\n    \n",
+			want:  "\"  \"\n",
+		},
+		"only spaces at the root below a tag": {
+			input: "--- !!str |2-\n   \n    \n",
+			want:  "!!str \" \\n  \"\n",
+		},
+		"only spaces in a sequence entry": {
+			input: "- - |2-\n      \n",
+			want:  "- - \"  \"\n",
+		},
+		"only spaces in a mapping in a sequence entry": {
+			input: "-   a: |2-\n        \n",
+			want:  "- a: \"  \"\n",
+		},
+		"only spaces below a tag and an anchor": {
+			input: "a: !!str &x |2-\n    \n",
+			want:  "a: !!str &x \"  \"\n",
+		},
+		"only spaces below a tag in a mapping in a sequence entry": {
+			input: "- a: !t |2-\n      \n",
+			want:  "- a: !t \"  \"\n",
+		},
+		"only spaces below an anchor in a mapping in a sequence entry": {
+			input: "- a: &x |2-\n      \n",
+			want:  "- a: &x \"  \"\n",
+		},
+		"only spaces below a comment above the header": {
+			input: "- a: # c\n    |2-\n      \n",
+			want:  "- a: \"  \"\n",
+		},
+		"only spaces below a tag above the header": {
+			input: "a: !t\n    |2-\n    \n",
+			want:  "a: !t \"  \"\n",
+		},
+		"only spaces below a key with an anchor": {
+			input: "- &x a: |1-\n    \n     \n  b: 1\n",
+			want:  "- &x a: \" \\n  \"\n  b: 1\n",
+		},
+		"only spaces in an explicit key": {
+			input: "? |2-\n    \n",
+			want:  "\"  \":\n",
+		},
+		"only spaces in the value of an explicit key": {
+			input: "k:\n  ? a\n  : |2-\n      \n",
+			want:  "k:\n  a: \"  \"\n",
+		},
+		"only spaces in a mapping in the value of an explicit key": {
+			input: "? a\n: b: |2-\n      \n",
+			want:  "a:\n  b: \"  \"\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -5227,6 +5335,50 @@ func TestMarshal_blockReplacedValueAST(t *testing.T) {
 			origin: "   x\n\n    ",
 			want:   "a: \" y \\n\"\n",
 		},
+		"text in place of spaces": {
+			input:  "a: |2-\n    \n",
+			value:  "x",
+			origin: "    \n",
+			want:   "a: \"x\"\n",
+		},
+		"line break in place of spaces": {
+			input:  "a: |2-\n    \n",
+			value:  "\n",
+			origin: "    \n",
+			want:   "a: \"\\n\"\n",
+		},
+		"line breaks in place of spaces": {
+			input:  "a: |2-\n   \n    \n",
+			value:  "\n\n",
+			origin: "   \n    \n",
+			want:   "a: \"\\n\\n\"\n",
+		},
+		"more lines than the origin": {
+			input:  "a: |2-\n    \n",
+			value:  " \n\n\n",
+			origin: "    \n",
+			want:   "a: \" \\n\\n\\n\"\n",
+		},
+		"empty text": {
+			input:  "a: |2-\n    \nb: 1\n",
+			value:  "",
+			origin: "",
+			want:   "a: \"\"\nb: 1\n",
+		},
+		"line break in place of spaces below an empty line": {
+			input:  "a: |2-\n\n    \n",
+			value:  "\n",
+			origin: "\n    \n",
+			want:   "a: \"\\n\"\n",
+		},
+		// The go-yaml parser drops the "?", so the output is not the
+		// document of the input.
+		"spaces in a mapping in an explicit key": {
+			input:  "? a: |2-\n      \n",
+			value:  "",
+			origin: "      \n",
+			want:   "a: \"  \"\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -5244,6 +5396,148 @@ func TestMarshal_blockReplacedValueAST(t *testing.T) {
 			lit.Value = ast.String(token.New(tc.value, tc.origin, lit.Value.Token.Position))
 
 			assert.Equal(t, tc.want, mustEncode(t, body))
+		})
+	}
+}
+
+// TestMarshal_blockClearedValueAST checks an encode of a block that holds
+// only spaces after a program sets the value of its node to "" and keeps
+// the token. The parser read another value, so the output does not hold the
+// spaces of the source.
+func TestMarshal_blockClearedValueAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		parse func(t *testing.T, in string) ast.Node
+		input string
+	}{
+		"node of the go-yaml parser": {
+			parse: goYAMLBody,
+			input: "a: |2-\n   \n    \n",
+		},
+		"node that niceyaml decodes": {
+			parse: func(t *testing.T, in string) ast.Node {
+				t.Helper()
+
+				node, err := yamltest.FirstDocument(t, in).Decode[ast.Node](t.Context())
+				require.NoError(t, err)
+
+				return node
+			},
+			input: "a: |2-\n    \n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			body := tc.parse(t, tc.input)
+
+			m, ok := body.(*ast.MappingNode)
+			require.True(t, ok)
+
+			lit, ok := m.Values[0].Value.(*ast.LiteralNode)
+			require.True(t, ok)
+			require.NotEmpty(t, lit.Value.Value)
+
+			lit.Value.Value = ""
+
+			assert.Equal(t, "a: \"\"\n", mustEncode(t, body))
+		})
+	}
+}
+
+// TestMarshal_blockMovedAST checks an encode of a block that holds only
+// spaces after a program moves its node. The indentation of the block then
+// still counts from the column of the key in the source.
+func TestMarshal_blockMovedAST(t *testing.T) {
+	t.Parallel()
+
+	const input = "a:\n  b: |2-\n      \n  c: 1\n"
+
+	tcs := map[string]struct {
+		move func(root, inner *ast.MappingNode) ast.Node
+		want string
+	}{
+		"to another column": {
+			move: func(root, inner *ast.MappingNode) ast.Node {
+				inner.AddColumn(2)
+
+				return root
+			},
+			want: "a:\n    b: \"  \"\n    c: 1\n",
+		},
+		"to another key": {
+			move: func(root, inner *ast.MappingNode) ast.Node {
+				root.Values[0].Value = inner.Values[0].Value
+
+				return root
+			},
+			want: "a: \"  \"\n",
+		},
+		"to a mapping at another column": {
+			move: func(root, inner *ast.MappingNode) ast.Node {
+				root.Values = append(root.Values, inner.Values[0])
+
+				return root
+			},
+			want: "a:\n  b: \"  \"\n  c: 1\nb: \"  \"\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root, ok := goYAMLBody(t, input).(*ast.MappingNode)
+			require.True(t, ok)
+
+			inner, ok := root.Values[0].Value.(*ast.MappingNode)
+			require.True(t, ok)
+
+			assert.Equal(t, tc.want, mustEncode(t, tc.move(root, inner)))
+		})
+	}
+}
+
+// TestMarshal_blockMergedAST checks an encode of a block that holds only
+// spaces below an entry without a value, after a program merges the mapping
+// of the block into a mapping at another column. The indentation of the
+// block then still counts from the column of the key in the source.
+func TestMarshal_blockMergedAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"only spaces": {
+			input: "a:\n  x:\n  b: |2-\n      \n",
+			want:  "r: 1\nx:\nb: \"  \"\n",
+		},
+		"only spaces of the indentation": {
+			input: "a:\n  x:\n  b: |2-\n    \n",
+			want:  "r: 1\nx:\nb: \"\"\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root, ok := goYAMLBody(t, "r: 1\n").(*ast.MappingNode)
+			require.True(t, ok)
+
+			source, ok := goYAMLBody(t, tc.input).(*ast.MappingNode)
+			require.True(t, ok)
+
+			inner, ok := source.Values[0].Value.(*ast.MappingNode)
+			require.True(t, ok)
+
+			root.Merge(inner)
+
+			assert.Equal(t, tc.want, mustEncode(t, root))
 		})
 	}
 }
@@ -5333,6 +5627,28 @@ func TestMarshal_blockIndicatorAST(t *testing.T) {
 			value: inRoot([]any{"x\ny\n"}),
 			want:  "- |\n",
 			root:  true,
+		},
+		"only spaces": {
+			input: "a:\n  dev: |2-\n      \n",
+			value: inField("  "),
+			want:  "a:\n  dev: \"  \"\n",
+		},
+		"only spaces of the indentation": {
+			input: "a:\n  dev: |2-\n    \n",
+			value: inField(""),
+			want:  "a:\n  dev: \"\"\n",
+		},
+		// The parser puts the token of the empty value of the key between
+		// the "?" and the next token.
+		"only spaces of the indentation in a sequence in a key": {
+			input: "a:\n  dev:\n    ? - |1-\n       \n",
+			value: inField(map[string]any{"[]": nil}),
+			want:  "- \"\"\n",
+		},
+		"only spaces of the indentation in a mapping in a key": {
+			input: "a:\n  dev:\n    ? b: |1-\n       \n",
+			value: inField(map[string]any{"map[b:]": nil}),
+			want:  "b: \"\"\n",
 		},
 	}
 
