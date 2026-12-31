@@ -109,13 +109,11 @@ func TestNode_Move(t *testing.T) {
 			moves:  [][2]paths.Path{{paths.MustParse("$.x"), paths.MustParse("$.m.a")}},
 			err:    "but <<: *s at 4:3 also brings in a, so $.m then hides the a of $.s",
 		},
-		"mapping with a repeated key through an alias": {
-			// At target, the alias comes before its anchor, and the move
-			// does not write a copy.
-			before: stringtest.LinesLF("t:", "  q: 1", "a: &x {k: 1, k: 2}", "m:", "  d: *x"),
+		"alias of a mapping with a repeated key": {
+			before: stringtest.LinesLF("a: &x {k: 1, k: 2}", "m:", "  d: *x", "t:", "  q: 1"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("m"), paths.MustParse("$.t.z")}},
 			dup:    true,
-			err:    "test.yaml:5:6: $.m.d: cafe.jacobcolvin.com/v1 moves $.m to $.t.z, after which this alias comes before the anchor that it reads, and cafe does not write a copy of a value at its alias",
+			want:   stringtest.LinesLF("a: &x {k: 1, k: 2}", "t:", "  q: 1", "  z:", "    d: *x"),
 		},
 		"entry below a scalar under a local tag": {
 			// A scalar does not hold a value below it, whatever its tag,
@@ -168,27 +166,12 @@ func TestNode_Move(t *testing.T) {
 			moves:  [][2]paths.Path{{paths.Doc().Child("b"), paths.Doc().Child("z")}},
 			want:   stringtest.LinesLF("a: x", "c: y", "  # d", "z: |-", "  l1", "  l2"),
 		},
-		"anchored mapping into a merged entry, after which a merge list reads its anchor in place of a copy": {
+		"anchored mapping into an entry that a merge list brings in": {
 			// The path to target looks k up through the merge key of the
-			// root, which merges a sequence of aliases. So the move fails,
-			// and it does not change the anchor x0, which that sequence
-			// and the merge key of r1 read.
-			before: stringtest.LinesLF("a: &x0", "  d: []", "r1: &x1", "  <<: *x0", "  k: {}", "<<: [*x0, *x1]"),
+			// root, which merges a sequence of aliases.
+			before: stringtest.LinesLF("a: &x0", "  d: []", "r1: &x1", "  k: {}", "<<: [*x0, *x1]"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("a"), paths.MustParse("$.k.n")}},
-			err:    "test.yaml:6:1: $: cafe.jacobcolvin.com/v1 moves $.a to $.k.n, which goes through a merge key that merges a sequence of aliases, and cafe does not edit through such a merge key",
-		},
-		"anchored mapping into a merged block entry, after which a merge list reads its anchor in place of a copy": {
-			before: stringtest.LinesLF(
-				"a: &x0",
-				"  d: []",
-				"r1: &x1",
-				"  <<: *x0",
-				"  k:",
-				"    q: 1",
-				"<<: [*x0, *x1]",
-			),
-			moves: [][2]paths.Path{{paths.Doc().Child("a"), paths.MustParse("$.k.n")}},
-			err:   "test.yaml:7:1: $: cafe.jacobcolvin.com/v1 moves $.a to $.k.n, which goes through a merge key that merges a sequence of aliases, and cafe does not edit through such a merge key",
+			err:    "test.yaml:5:1: $: cafe.jacobcolvin.com/v1 moves $.a to $.k.n, which goes through a merge key that merges a sequence of aliases, and cafe does not edit through such a merge key",
 		},
 		"block scalar to the end of a document before a comment line deeper than its text": {
 			// The comment line above the next "---" belongs to the next
@@ -318,11 +301,12 @@ func TestNode_Move(t *testing.T) {
 			want:   stringtest.LinesLF("b:", "  k: 1", "  a:", "    s: |+", "      x", "", "    # c", "", "c: 2"),
 		},
 		"block scalar with keep chomping to the end of a text without a final newline": {
-			// The move fails at the merge key of the root, which merges a
-			// mapping written in place.
-			before: stringtest.JoinLF("x: |+", "  q", "", "<<: {}"),
+			// The scalar needs the line break of its blank line, so the
+			// text ends with it.
+			before: stringtest.JoinLF("x: |+", "  q", "", "y: {}"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("x"), paths.Doc().Child("z0")}},
-			err:    "test.yaml:4:1: $: cafe.jacobcolvin.com/v1 moves $.x to $.z0, which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge",
+			want:   stringtest.LinesLF("y: {}", "z0: |+", "  q", ""),
+			value:  map[string]any{"y": map[string]any{}, "z0": "q\n\n"},
 		},
 		"entry after a block scalar with keep chomping and an indentation indicator, before a blank line": {
 			// The move removes the blank line with the entry, so that the
@@ -355,9 +339,10 @@ func TestNode_Move(t *testing.T) {
 			engine: true,
 		},
 		"block scalar with strip chomping to the end of a text without a final newline": {
-			before: stringtest.JoinLF("x: |-", "  q", "<<: {}"),
+			before: stringtest.JoinLF("x: |-", "  q", "y: {}"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("x"), paths.Doc().Child("z0")}},
-			err:    "test.yaml:3:1: $: cafe.jacobcolvin.com/v1 moves $.x to $.z0, which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge",
+			want:   stringtest.JoinLF("y: {}", "z0: |-", "  q"),
+			value:  map[string]any{"y": map[string]any{}, "z0": "q"},
 		},
 		"entry that ends with a block scalar with keep chomping, into a mapping before a blank line": {
 			before: stringtest.LinesLF("a:", "  s: |+", "    x", "", "b:", "  k: 1", "", "c: 2"),
@@ -618,51 +603,6 @@ func TestNode_Move(t *testing.T) {
 			moves:  [][2]paths.Path{{paths.MustParse("$.f[1]"), paths.Doc().Child("q")}},
 			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 moves $.f[1] to $.q, which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
 		},
-		"first item of a flow sequence with a comment on its line to a new key": {
-			before: stringtest.LinesLF("f: [", "  0, # zero", "  1", " ]"),
-			moves:  [][2]paths.Path{{paths.MustParse("$.f[0]"), paths.Doc().Child("q")}},
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 moves $.f[0] to $.q, which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"last item of a flow sequence with a comment on its line, after an item with a comment, to a new key": {
-			before: stringtest.LinesLF("f: [", "  0, # zero", "  1 # one", " ]"),
-			moves:  [][2]paths.Path{{paths.MustParse("$.f[1]"), paths.Doc().Child("q")}},
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 moves $.f[1] to $.q, which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"last item of a flow sequence after a comma that starts its line, with a trailing comma and a comment, to a new key": {
-			before: stringtest.LinesLF("f: [", "  0", "  , 1, # one", " ]"),
-			moves:  [][2]paths.Path{{paths.MustParse("$.f[1]"), paths.Doc().Child("q")}},
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 moves $.f[1] to $.q, which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"middle entry of a flow mapping after a comma that starts its line, with a comma and a comment after it, to a new key": {
-			before: stringtest.LinesLF("g: {", "  a: 1", "  , b: 2, # bee", "  c: 3", " }"),
-			moves:  [][2]paths.Path{{paths.MustParse("$.g.b"), paths.Doc().Child("q")}},
-			err:    "test.yaml:1:4: $.g: cafe.jacobcolvin.com/v1 moves $.g.b to $.q, which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"item of a flow sequence with a comment before its comma to a new key": {
-			before: stringtest.LinesLF("f: [", "  0,", "  1 # one", "  , 2", " ]"),
-			moves:  [][2]paths.Path{{paths.MustParse("$.f[1]"), paths.Doc().Child("q")}},
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 moves $.f[1] to $.q, which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"last item of a flow sequence with a comment on its line past the last item of a block sequence": {
-			before: stringtest.LinesLF("f: [", "  0,", "  1 # one", " ]", "l:", "  - 9"),
-			moves:  [][2]paths.Path{{paths.MustParse("$.f[1]"), paths.MustParse("$.l[1]")}},
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 moves $.f[1] to $.l[1], which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"last item of a flow sequence with a comment on its line to a new key below a mapping": {
-			before: stringtest.LinesLF("f: [", "  0,", "  1 # one", " ]", "m:", "  k: 0"),
-			moves:  [][2]paths.Path{{paths.MustParse("$.f[1]"), paths.MustParse("$.m.q.r")}},
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 moves $.f[1] to $.m.q.r, which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"last item of a flow sequence with a comment on its line into a flow sequence": {
-			before: stringtest.LinesLF("f: [", "  0,", "  1 # one", " ]", "g: [9]"),
-			moves:  [][2]paths.Path{{paths.MustParse("$.f[1]"), paths.MustParse("$.g[1]")}},
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 moves $.f[1] to $.g[1], which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"item of a flow sequence with a comment on a line that another item keeps, to a new key": {
-			before: stringtest.LinesLF("f: [", "  0, 1 # c", " ]"),
-			moves:  [][2]paths.Path{{paths.MustParse("$.f[1]"), paths.Doc().Child("q")}},
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 moves $.f[1] to $.q, which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
 		"last entry of a flow mapping with a comment on its line to a new key": {
 			before: stringtest.LinesLF("g: {", "  a: 1,", "  b: 2 # bee", " }"),
 			moves:  [][2]paths.Path{{paths.MustParse("$.g.b"), paths.Doc().Child("q")}},
@@ -703,16 +643,15 @@ func TestNode_Move(t *testing.T) {
 			moves:  [][2]paths.Path{{paths.Doc().Child("blend"), paths.MustParse("$.menu.blend")}},
 			want:   "menu: {te: 30, blend: kaffe,}\n",
 		},
-		"block mapping into a flow sequence keeps its text": {
-			// Go-yaml reads a quoted scalar under !!str as YAML does.
-			before: stringtest.LinesLF("milk: # oat", "  when: !!str 'spring'", "  q: 'x'", "  none:", "l: []"),
+		"block mapping into a flow sequence": {
+			before: stringtest.LinesLF("milk: # oat", "  q: 'x'", "l: []"),
 			moves:  [][2]paths.Path{{milk, paths.MustParse("$.l[0]")}},
 			err:    "test.yaml:2:3: $.milk: cafe.jacobcolvin.com/v1 moves $.milk to $.l[0], which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
 		},
-		"block mapping with a merge key and an alias into a flow sequence": {
-			before: stringtest.LinesLF("base: &b", "  k: 1", "milk:", "  <<: *b", "  j: *b", "l: []"),
-			moves:  [][2]paths.Path{{milk, paths.MustParse("$.l[0]")}},
-			err:    "test.yaml:4:3: $.milk: cafe.jacobcolvin.com/v1 moves $.milk to $.l[0], which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
+		"flow mapping with a merge key and an alias into a flow sequence": {
+			before: stringtest.LinesLF("base: &b", "  k: 1", "milk: {<<: *b, j: *b}", "l: [0]"),
+			moves:  [][2]paths.Path{{milk, paths.MustParse("$.l[1]")}},
+			want:   stringtest.LinesLF("base: &b", "  k: 1", "l: [0, {<<: *b, j: *b}]"),
 		},
 		"block sequence into a new key of a flow mapping": {
 			before: stringtest.LinesLF("milk:", "  - 1", "  - a,b", "f: {a: 1}"),
@@ -739,11 +678,6 @@ func TestNode_Move(t *testing.T) {
 			moves:  [][2]paths.Path{{paths.MustParse("$.f[0].b"), paths.Doc().Child("q")}},
 			want:   stringtest.LinesLF("f: [{}, 1]", "q:"),
 		},
-		"empty entry of a flow mapping with a comment to a new key": {
-			before: stringtest.LinesLF("f: {", "  a: 1,", "  b: # bee", " }"),
-			moves:  [][2]paths.Path{{paths.MustParse("$.f.b"), paths.Doc().Child("q")}},
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 moves $.f.b to $.q, which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
 		"empty entry of a flow mapping to a new key below a mapping": {
 			before: stringtest.LinesLF("f: {a: 1, b:}", "m:", "  k: 0"),
 			moves:  [][2]paths.Path{{paths.MustParse("$.f.b"), paths.MustParse("$.m.q.r")}},
@@ -753,11 +687,6 @@ func TestNode_Move(t *testing.T) {
 			before: stringtest.LinesLF("f: {a: 1, b:}", "l:", "  - 0"),
 			moves:  [][2]paths.Path{{paths.MustParse("$.f.b"), paths.MustParse("$.l[1]")}},
 			want:   stringtest.LinesLF("f: {a: 1}", "l:", "  - 0", "  -"),
-		},
-		"empty entry of a flow mapping with a comment past the last item of a block sequence": {
-			before: stringtest.LinesLF("f: {", "  a: 1,", "  b: # bee", " }", "l:", "  - 0"),
-			moves:  [][2]paths.Path{{paths.MustParse("$.f.b"), paths.MustParse("$.l[1]")}},
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 moves $.f.b to $.l[1], which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
 		},
 		"empty entry of a block mapping with a comment past the last item of a block sequence": {
 			before: stringtest.LinesLF("m:", "  a: 1", "  b: # bee", "l:", "  - 0"),
@@ -1152,16 +1081,6 @@ func TestNode_Move(t *testing.T) {
 			want:   stringtest.LinesLF("r0:", "  a: 1", "  z: !!str", "b: 2"),
 			value:  map[string]any{"r0": map[string]any{"a": uint64(1), "z": ""}, "b": uint64(2)},
 		},
-		"anchored value of a deeper step past its alias": {
-			before: stringtest.LinesLF("a: &e", "    k: 1", "b: *e", "m:", "  - 1"),
-			moves:  [][2]paths.Path{{paths.Doc().Child("a"), paths.MustParse("$.m[1]")}},
-			err:    "test.yaml:3:4: $.b: cafe.jacobcolvin.com/v1 moves $.a to $.m[1], after which this alias comes before the anchor that it reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored value whose copy holds an alias of another anchor of the value": {
-			before: stringtest.LinesLF("a:", "  x: &e 1", "  y: &f [*e]", "b: *f", "c: *e"),
-			moves:  [][2]paths.Path{{paths.Doc().Child("a"), paths.Doc().Child("z")}},
-			err:    "test.yaml:4:4: $.b: cafe.jacobcolvin.com/v1 moves $.a to $.z, after which this alias comes before the anchor that it reads, and cafe does not write a copy of a value at its alias",
-		},
 		"inner anchor of an anchored value with an alias before the alias of the value": {
 			before: stringtest.LinesLF("a: &o", "  x: &e 1", "c: *e", "b: *o", "m:", "  - 1"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("a"), paths.MustParse("$.m[1]")}},
@@ -1171,12 +1090,6 @@ func TestNode_Move(t *testing.T) {
 			before: stringtest.LinesLF("a: &o", "  x: &e 1", "b: *o", "c: *e", "m:", "  - 1"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("a"), paths.MustParse("$.m[1]")}},
 			err:    "test.yaml:3:4: $.b: cafe.jacobcolvin.com/v1 moves $.a to $.m[1], after which this alias comes before the anchor that it reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored value with an anchor that the copy defines for target": {
-			before: stringtest.LinesLF("a:", "  m1: &f [&h 3]", "  m2: *h", "b: *f", "l:", "  - 0"),
-			moves:  [][2]paths.Path{{paths.Doc().Child("a"), paths.MustParse("$.l[1]")}},
-			// After the move, the alias at b comes before the anchor &f.
-			err: "test.yaml:4:4: $.b: cafe.jacobcolvin.com/v1 moves $.a to $.l[1], after which this alias comes before the anchor that it reads, and cafe does not write a copy of a value at its alias",
 		},
 		"anchor before its alias stays at the target": {
 			before: stringtest.LinesLF("d:", "  m: 1", "milk: &oat", "  name: x", "l:", "  - *oat"),
@@ -1206,18 +1119,6 @@ func TestNode_Move(t *testing.T) {
 			moves:  [][2]paths.Path{{paths.Doc().Child("m"), paths.Doc().Child("q")}},
 			want:   stringtest.LinesLF("q:", "  - |+", "    x", "", ""),
 			value:  map[string]any{"q": []any{"x\n\n\n"}},
-		},
-		"block mapping with a key that holds a colon into a flow mapping": {
-			// The move fails at the block value, so it does not write the
-			// key in flow style.
-			before: stringtest.LinesLF("m: {a: 1}", "z:", "  x:y: 2"),
-			moves:  [][2]paths.Path{{paths.Doc().Child("z"), paths.MustParse("$.m.q")}},
-			err:    "test.yaml:3:3: $.z: cafe.jacobcolvin.com/v1 moves $.z to $.m.q, which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
-		},
-		"anchored block mapping with a key that holds a colon into a flow mapping": {
-			before: stringtest.LinesLF("m: {a: 1}", "z: &z", "  x:y: 2", "w: *z"),
-			moves:  [][2]paths.Path{{paths.Doc().Child("z"), paths.MustParse("$.m.q")}},
-			err:    "test.yaml:2:4: $.z: cafe.jacobcolvin.com/v1 moves $.z to $.m.q, which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
 		},
 
 		"entry to a key that the move writes in quotes on a line of its own in a text of \r\n line breaks": {

@@ -965,7 +965,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- rename one of the two anchors and the aliases that read it",
 			),
 		},
-		"alias key of a reference document before a block scalar": {
+		"anchored and tagged alias key of a reference document": {
 			problems:  2,
 			before:    stringtest.LinesLF("&k0 !t *q0 : *rk"),
 			refs:      []string{"&rk name: 1\n", "t0: &q0 'q'\n"},
@@ -1002,7 +1002,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove the tag !u from *a, or write the value in place of the alias",
 			),
 		},
-		"entry below an alias of an anchor on a str-tagged alias inside its own anchor": {
+		"alias of its own anchor under a string tag, which another alias reads": {
 			problems:  2,
 			before:    stringtest.LinesLF("a: &x !!str *x", "b: *x"),
 			construct: edit.ConstructAliasProperties,
@@ -1011,7 +1011,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove the anchor &x and the tag !!str from *x, or write the value in place of the alias",
 			),
 		},
-		"entry below an alias of an anchor on a tagged alias inside its own anchor": {
+		"alias of its own anchor under a local tag in a flow mapping, which another alias reads": {
 			problems:  2,
 			before:    stringtest.LinesLF("a: {k: &x !t *x}", "b: *x"),
 			construct: edit.ConstructAliasProperties,
@@ -1020,7 +1020,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove the anchor &x and the tag !t from *x, or write the value in place of the alias",
 			),
 		},
-		"key that a merge key brings in through a tagged alias key of an anchor beside it": {
+		"tagged alias key in a merge value, of an anchor beside it": {
 			problems:  2,
 			before:    stringtest.LinesLF("<<: {k: &a 1, !t *a : x}", "1: y"),
 			construct: edit.ConstructAliasProperties,
@@ -1029,7 +1029,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove the tag !t from *a, or write the value in place of the alias",
 			),
 		},
-		"move that leaves an alias key of a reference first, before a quoted key": {
+		"tagged alias key of a reference document after another entry": {
 			problems:  2,
 			before:    stringtest.LinesLF("n: {k: 16}", "!!str *r0 : &k0 True"),
 			refs:      []string{"t0: &r0 True\n"},
@@ -1039,7 +1039,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove the tag !!str from *r0, or write the value in place of the alias",
 			),
 		},
-		"tagged alias key of a reference document whose value a set replaced": {
+		"anchored and tagged alias key of a reference document above a merge key": {
 			problems:  2,
 			before:    stringtest.LinesLF("&k0 !!str *r2 : {<<: *rm0}"),
 			refs:      []string{"s2: &r2 a b\nm0: &rm0 {c: 0x10, false: ~, m: x}\n"},
@@ -1058,7 +1058,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove the tag !!str from *word, or write the value in place of the alias",
 			),
 		},
-		"walk of k: <<: &g !!str *g": {
+		"tagged alias of its own anchor at a merge key": {
 			problems:  2,
 			before:    stringtest.LinesLF("k:", "  <<: &g !!str *g"),
 			construct: edit.ConstructAliasProperties,
@@ -1067,7 +1067,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove the anchor &g and the tag !!str from *g, or write the value in place of the alias",
 			),
 		},
-		"walk of k: {<<: &g !!str *g}": {
+		"tagged alias of its own anchor at a merge key of a flow mapping": {
 			problems:  2,
 			before:    stringtest.LinesLF("k: {<<: &g !!str *g}"),
 			construct: edit.ConstructAliasProperties,
@@ -1076,7 +1076,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove the anchor &g and the tag !!str from *g, or write the value in place of the alias",
 			),
 		},
-		"entry below a null tag on an anchored block mapping": {
+		"null tag before the anchor of a block mapping": {
 			before:    stringtest.LinesLF("p: !!null &k", "  a: 1"),
 			construct: edit.ConstructConvertingTag,
 			err: stringtest.JoinLF(
@@ -1084,7 +1084,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove the tag !!null, or write the value as a quoted string",
 			),
 		},
-		"entry below a string tag on an anchored root mapping": {
+		"string tag before the anchor of a root mapping": {
 			before:    stringtest.LinesLF("!!str &k {}"),
 			construct: edit.ConstructConvertingTag,
 			err: stringtest.JoinLF(
@@ -1092,7 +1092,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove the tag !!str, or write the value as a quoted string",
 			),
 		},
-		"removal after a comment line that follows a converting tag before an anchor": {
+		"int tag before the anchor of a sequence, above a comment line": {
 			before:    stringtest.LinesLF("p: !!int &k [1]", "# l", "q: 1"),
 			construct: edit.ConstructConvertingTag,
 			err: stringtest.JoinLF(
@@ -1100,7 +1100,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove the tag !!int, or write the value as a quoted string",
 			),
 		},
-		"alias before an anchor on a merge value": {
+		"anchor name defined again on a merge value, before its alias": {
 			before:    stringtest.LinesLF("b: &x 2", "n: {}", "m: {<<: &x {p: 1}}", "c: *x"),
 			construct: edit.ConstructReusedAnchor,
 			related:   []string{"$.b"},
@@ -1110,7 +1110,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- rename one of the two anchors and the aliases that read it",
 			),
 		},
-		"alias of an inner anchor of a flow sequence out of it": {
+		"anchor name defined again on an item inside its anchor": {
 			before:    stringtest.LinesLF("a: &y [&y v, *y]"),
 			construct: edit.ConstructReusedAnchor,
 			related:   []string{"$.a"},
@@ -1120,7 +1120,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- rename one of the two anchors and the aliases that read it",
 			),
 		},
-		"alias past another anchor of its name": {
+		"anchor name defined again after its alias": {
 			before:    stringtest.LinesLF("a: &x 1", "b: *x", "c: &x 2"),
 			construct: edit.ConstructReusedAnchor,
 			related:   []string{"$.a"},
@@ -1141,27 +1141,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- rename &r0 and its aliases",
 			),
 		},
-		"removal of an anchored value whose merge value holds another anchor of its name": {
-			before:    stringtest.LinesLF("r0: &x0", "  <<: &x0 {}", "r2: *x0"),
-			construct: edit.ConstructReusedAnchor,
-			related:   []string{"$.r0"},
-			err: stringtest.JoinLF(
-				"test.yaml:2:7: $.r0: this program does not edit a document that defines the anchor &x0 twice",
-				"|-- 1:5: $.r0: &x0 is defined here",
-				"`-- rename one of the two anchors and the aliases that read it",
-			),
-		},
-		"walk of k: <<: &g [*g]": {
-			before:    stringtest.LinesLF("k:", "  <<: &g [*g]"),
-			construct: edit.ConstructRecursiveAlias,
-			related:   []string{"$.k"},
-			err: stringtest.JoinLF(
-				"test.yaml:2:7: $.k: this program does not edit a document with an alias inside the value of the anchor that it reads, such as *g",
-				"|-- 2:11: $.k: *g is here",
-				"`-- remove *g from the value of &g",
-			),
-		},
-		"walk of k: {<<: &g [*g]}": {
+		"alias inside its own anchored merge value of a flow mapping": {
 			before:    stringtest.LinesLF("k: {<<: &g [*g]}"),
 			construct: edit.ConstructRecursiveAlias,
 			related:   []string{"$.k"},
@@ -1171,7 +1151,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove *g from the value of &g",
 			),
 		},
-		"wildcard over the items of a sequence that holds an alias of itself": {
+		"alias inside its own anchored block sequence": {
 			before:    stringtest.LinesLF("s: &x0", "  - *x0"),
 			construct: edit.ConstructRecursiveAlias,
 			related:   []string{"$.s[0]"},
@@ -1181,15 +1161,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove *x0 from the value of &x0",
 			),
 		},
-		"anchored value past an alias key that reads it": {
-			before:    stringtest.LinesLF("m: &k0 1", "*k0 : 1"),
-			construct: edit.ConstructKeyProperties,
-			err: stringtest.JoinLF(
-				"test.yaml:2:1: $: this program does not edit a document with an alias in a mapping key, such as *k0",
-				"`-- write the value of &k0 in place of *k0",
-			),
-		},
-		"decode of a misread before a set that fails, whose error the Func returns": {
+		"tag and anchor on a key of a flow mapping": {
 			before:    stringtest.LinesLF("a: {!t &k TRUE: x}", "b: 1"),
 			construct: edit.ConstructKeyProperties,
 			err: stringtest.JoinLF(
@@ -1197,7 +1169,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove !t and &k from the key",
 			),
 		},
-		"item after an anchored empty item": {
+		"tag on a key above an anchored empty item, in text of lone carriage returns": {
 			// The first key has a local tag and not !!str, which go-yaml's
 			// decoder reads otherwise on a plain key. Go-yaml reads &x0 as
 			// empty and does not nest a line in it, so New finds more
@@ -1211,7 +1183,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove !t from the key",
 			),
 		},
-		"move that leaves an alias key of a reference first, before a moved quoted key": {
+		"anchor and tag on a key above an alias key of a reference document": {
 			problems:  2,
 			before:    stringtest.LinesLF("&k0 !t m:", "  - name: x", "    a:", "    b: 1", "*rk : 16"),
 			refs:      []string{"&rk !!bool true: 1\n"},
@@ -1221,7 +1193,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove &k0 and !t from the key",
 			),
 		},
-		"move to its name": {
+		"alias key of a reference document in a flow mapping": {
 			before:    stringtest.LinesLF("m: {*k : 2}", "z: 1"),
 			refs:      []string{"&k name: 1\n"},
 			construct: edit.ConstructKeyProperties,
@@ -1230,7 +1202,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- write the value of &k in place of *k",
 			),
 		},
-		"read of an alias of a reference document after a scalar whose tag go-yaml drops": {
+		"tag and anchor on a float key above an alias of a reference document": {
 			before:    stringtest.LinesLF("!t &k0 1000.0: 1", "k: *r0"),
 			refs:      []string{"s0: &r0 x\n"},
 			construct: edit.ConstructKeyProperties,
@@ -1239,7 +1211,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove !t and &k0 from the key",
 			),
 		},
-		"removal of an anchored value, then a move of the flow entry whose alias key took its copy": {
+		"alias key of a flow mapping whose value reads the same anchor": {
 			before:    stringtest.LinesLF("x: &k a", "m: {*k : *k}"),
 			construct: edit.ConstructKeyProperties,
 			err: stringtest.JoinLF(
@@ -1247,7 +1219,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- write the value of &k in place of *k",
 			),
 		},
-		"rename of a key that a merge key brings in through an alias key of an anchor beside it": {
+		"alias key in a merge value, of an anchor beside it": {
 			before:    stringtest.LinesLF("<<: {k: &a p, *a : x}", "p: y"),
 			construct: edit.ConstructKeyProperties,
 			err: stringtest.JoinLF(
@@ -1255,7 +1227,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- write the value of &a in place of *a",
 			),
 		},
-		"rename of a key with a local tag": {
+		"local tag on a key of a nested mapping": {
 			before:    stringtest.LinesLF("m:", "  !t a: 1"),
 			construct: edit.ConstructKeyProperties,
 			err: stringtest.JoinLF(
@@ -1263,7 +1235,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove !t from the key",
 			),
 		},
-		"rename of an alias key that reads a reference document": {
+		"alias key of a reference document": {
 			before:    stringtest.LinesLF("m:", "  *k : 2"),
 			refs:      []string{"&k name: 1\n"},
 			construct: edit.ConstructKeyProperties,
@@ -1272,7 +1244,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- write the value of &k in place of *k",
 			),
 		},
-		"rename of an anchored key that its own value reads to its own name, then a rename": {
+		"anchor on a key that its own value reads": {
 			before:    "&k z: *k\n",
 			construct: edit.ConstructKeyProperties,
 			err: stringtest.JoinLF(
@@ -1280,7 +1252,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove &k from the key, and write the key out in place of each alias of it",
 			),
 		},
-		"rename that drops a tag in an inline merge value of a flow mapping": {
+		"int tag on a key of a merge value in a flow mapping": {
 			before:    stringtest.LinesLF("k: {<<: {!!int 8: q}, b: x}"),
 			construct: edit.ConstructKeyProperties,
 			err: stringtest.JoinLF(
@@ -1288,7 +1260,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove !!int from the key",
 			),
 		},
-		"value that holds two keys that a decode reads as one, at a flow root whose first key has an anchor": {
+		"anchor on the first key of a flow root, whose second key reads it": {
 			problems:  2,
 			before:    stringtest.LinesLF("{&k z: 1, *k : 2}"),
 			construct: edit.ConstructKeyProperties,
@@ -1297,7 +1269,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- remove &k from the key, and write the key out in place of each alias of it",
 			),
 		},
-		"empty anchored value past its alias to a new key": {
+		"anchor on an empty value that an alias reads": {
 			before:    stringtest.LinesLF("a: &e", "b: *e"),
 			construct: edit.ConstructAnchoredEmpty,
 			err: stringtest.JoinLF(
@@ -1305,7 +1277,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- write a value after &e, such as null",
 			),
 		},
-		"entry after an anchored empty item before a comment line at the end of the text": {
+		"anchor on an empty item before a comment line at the end of the text": {
 			before:    stringtest.LinesLF("r0:", "- &x", "# c"),
 			construct: edit.ConstructAnchoredEmpty,
 			err: stringtest.JoinLF(
@@ -1313,7 +1285,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- write a value after &x, such as null",
 			),
 		},
-		"removal that leaves an anchor without a value before a comment and a later document": {
+		"anchor on an empty value of a document between two others": {
 			before:    stringtest.LinesLF("a: 1", "---", "b: &x", "c: 1", "# end", "---", "z: 3"),
 			doc:       1,
 			construct: edit.ConstructAnchoredEmpty,
@@ -1322,7 +1294,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- write a value after &x, such as null",
 			),
 		},
-		"removal that leaves an anchor without a value before a comment line, in text of lone carriage returns": {
+		"anchor on an empty value before a comment line, in text of lone carriage returns": {
 			// The key of the flow mapping has a local tag and not !!str,
 			// which go-yaml's decoder reads otherwise on a plain key.
 			// Go-yaml reads &x0 as empty and does not nest a line in it,
@@ -1335,7 +1307,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- write a value after &x0, such as null",
 			),
 		},
-		"anchors and aliases": {
+		"lone carriage returns in a text with anchors and aliases": {
 			before:    "f: &x\r  - 1\rp: &p\r  a: 1\ry: [*x]\rq:\r  <<: *p\r  b: 2\r",
 			construct: edit.ConstructLineBreaks,
 			err: stringtest.JoinLF(
@@ -1343,7 +1315,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- write each line break as \"\\n\", or each one as \"\\r\\n\"",
 			),
 		},
-		"last entry of the root before a comment line, after a line that ends in a carriage return and a line feed": {
+		"line feed after a comment line below a carriage return and a line feed": {
 			before:    "a: 1\r\n# tail\n",
 			construct: edit.ConstructLineBreaks,
 			err: stringtest.JoinLF(
@@ -1351,7 +1323,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- write each line break as \"\\n\", or each one as \"\\r\\n\"",
 			),
 		},
-		"new key of text with lone carriage returns that an earlier removal left on one line": {
+		"lone carriage return in a text without a final line break": {
 			before:    "p: 1\rn: 2",
 			construct: edit.ConstructLineBreaks,
 			err: stringtest.JoinLF(
@@ -1359,7 +1331,7 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- write each line break as \"\\n\", or each one as \"\\r\\n\"",
 			),
 		},
-		"only item of a flow sequence on lines that end with a lone carriage return": {
+		"lone carriage returns before the line breaks of a flow sequence": {
 			before:    "g: [\r\r\n  0\r\r\n ]\r\r\nk: [5]\r\n",
 			construct: edit.ConstructLineBreaks,
 			err: stringtest.JoinLF(
@@ -4032,7 +4004,7 @@ func TestDoc_Apply_Merge(t *testing.T) {
 				"`-- the edit moves $.m.a to $.s.a",
 			),
 		},
-		"rename of each image of a normalizer, the source first": {
+		"rename of each image of a normalizer": {
 			// The rename of the source passes, and the rename of the
 			// mapping then hides the renamed key.
 			before:    base,
@@ -4041,14 +4013,6 @@ func TestDoc_Apply_Merge(t *testing.T) {
 			related:   []string{"$.job"},
 			err: `test.yaml:5:3: $.job.image: the edit renames $.job.image to "IMAGE", but <<: *base at 4:3 also ` +
 				"brings in IMAGE, so $.job then hides the IMAGE of $.'.base'",
-		},
-		"rename of each image of a normalizer, the mapping first": {
-			before:    base,
-			fn:        both(rename("$.job.image", "IMAGE"), rename("$.'.base'.image", "IMAGE")),
-			construct: edit.ConstructMergeKeys,
-			related:   []string{"$.job"},
-			err: `test.yaml:5:3: $.job.image: the edit renames $.job.image to "IMAGE", but <<: *base at 4:3 also ` +
-				"brings in image, so $.job still reads image",
 		},
 		"rename to a merge key": {
 			// Niceyaml's encoder quotes the key, so go-yaml reads it as

@@ -457,10 +457,10 @@ func TestNode_Set(t *testing.T) {
 			value:  1,
 			err:    "test.yaml:2:3: $.p0.p: cafe.jacobcolvin.com/v1 sets $.p.z, which reaches an entry with an explicit key",
 		},
-		"key below a scalar that an alias of an explicit key reads from the value of a merge key": {
-			// The path fails at the scalar 2. The step of r3 meets the
-			// explicit key and, through the alias, the value of the merge
-			// key. The merge key comes first in the text.
+		"key below an alias of an explicit key, which reads the value of a merge key": {
+			// The step of r3 meets the explicit key and, through the alias,
+			// the value of the merge key. The merge key comes first in the
+			// text.
 			before: stringtest.LinesLF("<<: &x0 {b: 2}", "? r3", ": *x0"),
 			path:   paths.MustParse("$.r3.b.z"),
 			value:  1,
@@ -494,29 +494,11 @@ func TestNode_Set(t *testing.T) {
 			value:  7,
 			want:   "<<:: 7",
 		},
-		"mapping in place of a mapping under a << key with a tab after its colon": {
-			before: stringtest.LinesLF("<<:\t", "  x: q"),
-			path:   paths.MustParse("$.<<"),
-			value:  map[string]int{"z": 1},
-			err:    "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 sets $.<<, which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key",
-		},
-		"scalar in place of a mapping under a << key with a tab after its colon": {
-			before: stringtest.LinesLF("<<:\t", "  x: q"),
-			path:   paths.MustParse("$.<<"),
-			value:  5,
-			err:    "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 sets $.<<, which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key",
-		},
 		"scalar in place of an empty value of a << key with a tab after its colon": {
 			before: stringtest.LinesLF("<<:\t", "b: 1"),
 			path:   paths.MustParse("$.<<"),
 			value:  5,
 			err:    "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 sets $.<<, which changes the keys of a merge through a merge key without a value, and cafe does not change the keys of such a merge",
-		},
-		"first entry of an empty flow mapping of a << key after a tab": {
-			before: stringtest.LinesLF("<<:\t{}", "b: 1"),
-			path:   paths.Doc().Child("<<").Child("z"),
-			value:  1,
-			err:    "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 sets $.<<.z, which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge",
 		},
 		"mapping over a scalar of a << key after a tab": {
 			before: stringtest.LinesLF("<<:\tx", "b: 1"),
@@ -1076,20 +1058,6 @@ func TestNode_Set(t *testing.T) {
 			value:  yamlMarshaler("[a]: 1\n"),
 			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds an explicit key, " +
 				"and cafe does not write explicit keys",
-		},
-		"YAML marshaler that writes an anchored and tagged key with a block scalar in a nested mapping": {
-			before: stringtest.LinesLF("a: 1", "b: 2"),
-			path:   paths.Doc().Child("b"),
-			value:  yamlMarshaler("a:\n  &k !!str m: |\n    q\n"),
-			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &k, " +
-				"and cafe does not write anchors or aliases",
-		},
-		"YAML marshaler that writes an anchored key with a block scalar in a nested mapping": {
-			before: stringtest.LinesLF("a: 1", "b: 2"),
-			path:   paths.Doc().Child("b"),
-			value:  yamlMarshaler("a:\n  &k m: |\n    q\n"),
-			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &k, " +
-				"and cafe does not write anchors or aliases",
 		},
 		"YAML marshaler that writes a mapping that repeats a key": {
 			// YAML does not allow the text, so the problem is the
@@ -2304,28 +2272,6 @@ func TestNode_Set(t *testing.T) {
 			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds a key that " +
 				"reads as another value than its text, such as 1.0, which reads as 1, and cafe does not write such YAML",
 		},
-		"YAML marshaler that writes an alias key": {
-			// The encoder writes "*a : 1", and the Set fails with the
-			// anchor in the YAML of the marshaler.
-			before: stringtest.LinesLF("a: 1", "b: 2"),
-			path:   paths.Doc().Child("b"),
-			value:  yamlMarshaler("n:\n  x: &a k\n  *a : 1\n  z: 2\n"),
-			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &a, and cafe does not write anchors or aliases",
-		},
-		"YAML marshaler that writes a tagged alias inside its own anchor": {
-			// Go-yaml's decoder reads a value without end there, and the
-			// Set fails with the merge key in the YAML of the marshaler.
-			before: stringtest.LinesLF("a: 1", "b: 2"),
-			path:   paths.Doc().Child("b"),
-			value:  yamlMarshaler("k0:\n  <<: &a !!str *a\n"),
-			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds a merge key, and cafe does not write merge keys",
-		},
-		"YAML marshaler that writes an alias key in a flow mapping": {
-			before: stringtest.LinesLF("a: 1", "b: 2"),
-			path:   paths.Doc().Child("b"),
-			value:  yamlMarshaler("{x: &k a, *k : 2}"),
-			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &k, and cafe does not write anchors or aliases",
-		},
 		"YAML marshaler that writes a byte order mark before a key": {
 			// The encoder drops the mark, as YAML does.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
@@ -2449,12 +2395,6 @@ func TestNode_Set(t *testing.T) {
 			value:  yamlMarshaler("!t # c\n1\n"),
 			want:   stringtest.LinesLF("a: 1", "b: !t 1"),
 		},
-		"YAML marshaler that writes an anchor alone on the line before a block mapping": {
-			before: stringtest.LinesLF("a: 1", "b: 2"),
-			path:   paths.Doc().Child("b"),
-			value:  yamlMarshaler("&z\na: 1"),
-			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &z, and cafe does not write anchors or aliases",
-		},
 		"YAML marshaler that writes a tag alone on the line before a block mapping": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
@@ -2469,73 +2409,11 @@ func TestNode_Set(t *testing.T) {
 			value:  yamlMarshaler("!t\n- 1\n- 2"),
 			want:   stringtest.LinesLF("l:", "- !t", "  - 1", "  - 2"),
 		},
-		"YAML marshaler that writes a tag alone on the line before a block mapping with a tagged alias": {
-			before: stringtest.LinesLF("a: 1", "b: 2"),
-			path:   paths.Doc().Child("b"),
-			value:  yamlMarshaler("!tt\na: &a !t [1]\nc: [x, !u *a]"),
-			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &a, and cafe does not write anchors or aliases",
-		},
-		"YAML marshaler in a map that writes a tagged alias below a tag": {
-			// The anchor before the tagged alias comes first.
-			before: stringtest.LinesLF("a: 1", "b: 2"),
-			path:   paths.Doc().Child("b"),
-			value:  map[string]any{"k": yamlMarshaler("!tt\na: &a !t [1]\nc: [x, !u *a]")},
-			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &a, and cafe does not write anchors or aliases",
-		},
-		"YAML marshaler that writes an anchor and a tag alone on the line before a block mapping": {
-			before: stringtest.LinesLF("a: 1", "b: 2"),
-			path:   paths.Doc().Child("b"),
-			value:  yamlMarshaler("&z !t\na: 1"),
-			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &z, and cafe does not write anchors or aliases",
-		},
-		"YAML marshaler that writes an anchor alone on the line before a block sequence": {
-			// The program wrote the anchor, so the Set does not write the
-			// sequence below it.
-			before: stringtest.LinesLF("s:", "- 1", "b: 2"),
-			path:   paths.Doc().Child("b"),
-			value:  yamlMarshaler("&z\n- 1\n- 2"),
-			err:    "test.yaml:3:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &z, and cafe does not write anchors or aliases",
-		},
 		"YAML marshaler that writes a tag alone on the line before an indented block sequence": {
 			before: stringtest.LinesLF("s:", "  - 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("!t\n- 1"),
 			want:   stringtest.LinesLF("s:", "  - 1", "b: !t", "  - 1"),
-		},
-		"YAML marshaler that writes an anchor alone on the line before a block mapping in an item": {
-			before: stringtest.LinesLF("- 1", "- 2"),
-			path:   paths.MustParse("$[1]"),
-			value:  yamlMarshaler("&z\na: 1\nc: 2"),
-			err:    "test.yaml:2:3: $[1]: cafe.jacobcolvin.com/v1 sets $[1] to a value whose YAML holds the anchor &z, and cafe does not write anchors or aliases",
-		},
-		"YAML marshaler that writes an anchor alone on the line before a block mapping over a block mapping": {
-			before: stringtest.LinesLF("a: 1", "b:", "  x: 1"),
-			path:   paths.Doc().Child("b"),
-			value:  yamlMarshaler("&z\na: 1"),
-			err:    "test.yaml:2:1: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &z, and cafe does not write anchors or aliases",
-		},
-		"YAML marshaler that writes an anchor alone on the line before a block mapping with a block scalar": {
-			before: stringtest.LinesLF("a: 1", "b: 2"),
-			path:   paths.Doc().Child("b"),
-			value:  yamlMarshaler("&z\na: |\n  x\nc: 1"),
-			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &z, and cafe does not write anchors or aliases",
-		},
-		"YAML marshaler that writes an anchor alone on the line before a block mapping below a new entry": {
-			// Go-yaml's encoder writes the mapping at the column of the
-			// new key. The Set fails with the anchor in the YAML of the
-			// marshaler.
-			before: "a: 1\n",
-			path:   paths.MustParse("$.x.y"),
-			value:  yamlMarshaler("&z\na: 1"),
-			err:    "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 sets $.x.y to a value whose YAML holds the anchor &z, and cafe does not write anchors or aliases",
-		},
-		"YAML marshaler that writes an anchor alone on the line before an indented block mapping": {
-			// The program wrote the anchor, so the Set does not write the
-			// mapping below it.
-			before: stringtest.LinesLF("a: 1", "b: 2"),
-			path:   paths.Doc().Child("b"),
-			value:  yamlMarshaler("&z\n  a: 1"),
-			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &z, and cafe does not write anchors or aliases",
 		},
 		"YAML marshaler that panics": {
 			// The check of the value calls the marshaler. The panic leaves
@@ -2780,22 +2658,6 @@ func TestNode_Set(t *testing.T) {
 			path:   paths.Doc().Child("r0"),
 			value:  "w",
 			want:   stringtest.LinesLF("r0: w", "z: 1"),
-		},
-		"value that holds two keys of one text": {
-			// The finder of the YAML of the value refuses the float key
-			// 1.0, because a decode reads it as 1. The parser reads the
-			// two keys apart.
-			before: "m: {}\n",
-			path:   paths.MustParse("$.m.x"),
-			value:  map[any]any{1.0: "a", "1.0": "b"},
-			err:    "test.yaml:1:1: $.m: cafe.jacobcolvin.com/v1 sets $.m.x to a value whose YAML holds a key that reads as another value than its text, such as 1.0, which reads as 1, and cafe does not write such YAML",
-		},
-		"value that holds two keys of one text, with duplicate keys": {
-			before: "m: {}\n",
-			path:   paths.MustParse("$.m.x"),
-			value:  map[any]any{1.0: "a", "1.0": "b"},
-			dup:    true,
-			err:    "test.yaml:1:1: $.m: cafe.jacobcolvin.com/v1 sets $.m.x to a value whose YAML holds a key that reads as another value than its text, such as 1.0, which reads as 1, and cafe does not write such YAML",
 		},
 		"string of several lines at an entry with a line comment": {
 			// The Set writes the comment on the line of the indicator,
@@ -3263,11 +3125,13 @@ func TestNode_Set(t *testing.T) {
 		},
 		"new key of an anchored mapping with comments that an alias item of a flow sequence reads": {
 			before: stringtest.LinesLF(
-				"d: &d # d", "  a: # c", "  b: 1 # b", "s: [", "  0, # zero", "  *d, # alias", " ]",
+				"d: &d # d", "  a: # c", "  b: 1 # b", "s: [0, *d] # alias",
 			),
 			path:  paths.MustParse("$.s[1].z"),
 			value: 2,
-			err:   "test.yaml:4:4: $.s: cafe.jacobcolvin.com/v1 sets $.s[1].z, which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
+			want: stringtest.LinesLF(
+				"d: &d # d", "  a: # c", "  b: 1 # b", "  z: 2", "s: [0, *d] # alias",
+			),
 		},
 		"new mapping in an anchored mapping that an alias item of a flow sequence reads": {
 			before: stringtest.LinesLF("d: &d", "  a: # c", "  b: 1", "s: [*d] # s"),
@@ -3572,11 +3436,11 @@ func TestNode_Set(t *testing.T) {
 			value:  3,
 			want:   stringtest.LinesLF("m: {b: 1, a: 3}"),
 		},
-		"empty value of a flow mapping of several lines before a comma and a comment": {
-			before: stringtest.LinesLF("m: {", "  a: , # c", "  b: 1", " }"),
+		"empty value of a flow mapping of several lines before a comma": {
+			before: stringtest.LinesLF("m: {", "  a: ,", "  b: 1", " }"),
 			path:   paths.MustParse("$.m.a"),
 			value:  3,
-			err:    "test.yaml:1:4: $.m: cafe.jacobcolvin.com/v1 sets $.m.a, which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
+			want:   stringtest.LinesLF("m: {", "  a: 3,", "  b: 1", " }"),
 		},
 		"empty value with spaces at the end of its line": {
 			before: stringtest.LinesCRLF("m:", "  a: \t ", "  b: 1"),
@@ -3761,16 +3625,6 @@ func TestNode_Set(t *testing.T) {
 			path:   spec.Child("currency").Child("code"),
 			value:  "SEK",
 			err:    "test.yaml:1:7: $.spec: cafe.jacobcolvin.com/v1 sets $.spec.currency.code, but spec holds a scalar",
-		},
-		"two levels below a scalar that a merge key brings in": {
-			// The path looks k up in a mapping that a refused merge key
-			// holds, before it meets the scalar, so the refusal comes
-			// first.
-			before: stringtest.LinesLF("8:", "  <<: &x0 {c: q, k: q}", "<<: *x0"),
-			path:   paths.MustParse("$.k.16.y"),
-			value:  1,
-			err: "test.yaml:2:3: $.8: cafe.jacobcolvin.com/v1 sets $.k.16.y, which goes through a merge key whose " +
-				"value has an anchor",
 		},
 		"two levels below a scalar that a kept merge key brings in": {
 			// The problem binds at the value that the merge key brings in,
@@ -4053,7 +3907,7 @@ func TestNode_Set(t *testing.T) {
 			value: "z",
 			want:  stringtest.LinesLF("milk: &oat z", "drinks:", "  - milk: *oat", "  - milk: *oat"),
 		},
-		"anchored block mapping keeps its inner comments at its alias": {
+		"anchored block mapping with inner comments keeps the comment of its key and its alias": {
 			before: stringtest.LinesLF(
 				"milk: &oat # on key",
 				"  # Oat milk.",

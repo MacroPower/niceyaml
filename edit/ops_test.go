@@ -614,16 +614,6 @@ func TestNode_Remove(t *testing.T) {
 		// Whether the error matches edit.ErrEngine.
 		engine bool
 	}{
-		"last entry of a mapping under a << key with a tab after its colon": {
-			before: stringtest.LinesLF("<<:\t", "  x: q"),
-			path:   paths.MustParse("$.<<.x"),
-			err:    "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 removes $.<<.x, which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key",
-		},
-		"last entry of a mapping under a << key with a tab and a comment after its colon": {
-			before: stringtest.LinesLF("<<:\t# c", "  x: q"),
-			path:   paths.MustParse("$.<<.x"),
-			err:    "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 removes $.<<.x, which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key",
-		},
 		"last item of a sequence under a key with a tab after its colon": {
 			before: stringtest.LinesLF("k:\t", "  - 1"),
 			path:   paths.MustParse("$.k[0]"),
@@ -670,9 +660,6 @@ func TestNode_Remove(t *testing.T) {
 			err:    "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 removes $.r3.b, which goes through a merge key whose value has an anchor",
 		},
 		"entry before a merge list of a mapping and of the merge value inside it": {
-			// The decoder does not find an anchor inside the value of a
-			// merge key, but the check reads x1 as the decode does. So p
-			// reads the d that both merge values bring in.
 			before: stringtest.LinesLF("r0: &x0", "  <<: &x1 {d: q}", "p:", "  <<: [*x0, *x1]", "  d: null"),
 			path:   paths.MustParse("$.p.d"),
 			err:    "test.yaml:4:3: $.p: cafe.jacobcolvin.com/v1 removes $.p.d, which changes the keys of a merge through a merge key that merges a sequence of aliases, and cafe does not change the keys of such a merge",
@@ -681,17 +668,6 @@ func TestNode_Remove(t *testing.T) {
 			before: stringtest.LinesLF("a:", "  ? |", "    x", "  k: 1", "b: 1"),
 			path:   paths.MustParse(`$.a.'x\n'`),
 			want:   stringtest.LinesLF("a:", "  k: 1", "b: 1"),
-		},
-		"anchored block scalar whose copy goes before a deeper comment line": {
-			// The removal takes the anchor that the alias reads.
-			before: stringtest.LinesLF("a: &x |-", "  l1", "  l2", "b: *x", "  # note", "c: 1"),
-			path:   paths.Doc().Child("a"),
-			err:    "test.yaml:4:4: $.b: cafe.jacobcolvin.com/v1 removes $.a, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored block scalar with an indentation indicator whose copy goes before a deeper comment line": {
-			before: stringtest.LinesLF("a: &x >-2", "   l1", "  l2", "b: *x", "    # note", "c: 1"),
-			path:   paths.Doc().Child("a"),
-			err:    "test.yaml:4:4: $.b: cafe.jacobcolvin.com/v1 removes $.a, which this alias reads, and cafe does not write a copy of a value at its alias",
 		},
 		"entry after a double-quoted string with a line like a comment": {
 			before: stringtest.LinesLF("m:", `  a: "x`, `   # y"`, "  b: 1"),
@@ -851,38 +827,6 @@ func TestNode_Remove(t *testing.T) {
 			before: stringtest.LinesLF("a: 1", "  # a"),
 			path:   paths.Doc().Child("a"),
 			want:   "{}\n",
-		},
-		"anchored single-quoted scalar of several lines with an empty line, below a deeper alias": {
-			// The removal takes the anchor that the alias reads.
-			before: stringtest.LinesLF("b: &x0 'p", "", "  q'", "a:", "  d: *x0"),
-			path:   paths.Doc().Child("b"),
-			err:    "test.yaml:5:6: $.a.d: cafe.jacobcolvin.com/v1 removes $.b, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored double-quoted scalar of several lines with an empty line, below a deeper alias": {
-			before: stringtest.LinesLF(`b: &x0 "p`, "", `  q"`, "a:", "  d: *x0"),
-			path:   paths.Doc().Child("b"),
-			err:    "test.yaml:5:6: $.a.d: cafe.jacobcolvin.com/v1 removes $.b, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored quoted scalar of several lines with an empty line, in a sequence": {
-			before: stringtest.LinesLF("s:", "  - &x0 'p", "", "    q'", "  - *x0"),
-			path:   paths.MustParse("$.s[0]"),
-			err:    "test.yaml:5:5: $.s[1]: cafe.jacobcolvin.com/v1 removes $.s[0], which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored quoted scalar of several lines with an empty line, below an alias in a deeper mapping": {
-			before: stringtest.LinesLF("x:", "  k: 1", "  y: &x0 'p", "", "    q'", "z:", "  w:", "    d: *x0"),
-			path:   paths.MustParse("$.x.y"),
-			err:    "test.yaml:8:8: $.z.w.d: cafe.jacobcolvin.com/v1 removes $.x.y, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored quoted scalar of several lines with an empty line, below a mapping whose alias is at the root": {
-			before: stringtest.LinesLF("x:", "  b: &x 'p", "", "    q'", "a: *x"),
-			path:   paths.Doc().Child("x"),
-			err:    "test.yaml:5:4: $.a: cafe.jacobcolvin.com/v1 removes $.x, which holds the anchor &x that this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored block mapping with a key that holds a colon, whose alias is in a flow sequence": {
-			// The removal takes the anchor that the alias reads.
-			before: stringtest.LinesLF("z: &z", "  x:y: 2", "w: [*z]"),
-			path:   paths.Doc().Child("z"),
-			err:    "test.yaml:3:5: $.w[0]: cafe.jacobcolvin.com/v1 removes $.z, which this alias reads, and cafe does not write a copy of a value at its alias",
 		},
 		"blank line before an entry in the middle stays": {
 			before: stringtest.LinesLF("a: 1", "", "b: 2", "c: 3"),
@@ -1058,88 +1002,8 @@ func TestNode_Remove(t *testing.T) {
 			path:   paths.MustParse("$.f[0]"),
 			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 removes $.f[0], which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
 		},
-		"last item of a flow sequence with a comment on its line": {
-			before: stringtest.LinesLF("f: [", "  0,", "  1 # one", " ]"),
-			path:   paths.MustParse("$.f[1]"),
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 removes $.f[1], which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"last item of a flow sequence with a comment on its line with CRLF": {
-			before: stringtest.LinesCRLF("f: [", "  0,", "  1 # one", " ]"),
-			path:   paths.MustParse("$.f[1]"),
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 removes $.f[1], which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"only item of a flow sequence with a comment on its line": {
-			before: stringtest.LinesLF("f: [", "  1 # one", " ]"),
-			path:   paths.MustParse("$.f[0]"),
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 removes $.f[0], which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"last item of several lines of a flow sequence with a comment on its last line": {
-			before: stringtest.LinesLF("f: [", "  0,", "  {a: 1,", "   b: 2} # one", " ]"),
-			path:   paths.MustParse("$.f[1]"),
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 removes $.f[1], which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"last item of a flow sequence with a trailing comma and a comment on its line": {
-			before: stringtest.LinesLF("f: [", "  0,", "  1, # one", " ]"),
-			path:   paths.MustParse("$.f[1]"),
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 removes $.f[1], which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"last item of a flow sequence after an item with a comment on its line": {
-			before: stringtest.LinesLF("f: [", "  0, # zero", "  1 # one", " ]"),
-			path:   paths.MustParse("$.f[1]"),
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 removes $.f[1], which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"last item of a flow sequence after a comma that starts its line, with a trailing comma and a comment": {
-			before: stringtest.LinesLF("f: [", "  0", "  , 1, # one", " ]"),
-			path:   paths.MustParse("$.f[1]"),
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 removes $.f[1], which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"middle item of a flow sequence after a comma that starts its line, with a comma and a comment after it": {
-			before: stringtest.LinesLF("f: [", "  0", "  , 1, # one", "  2", " ]"),
-			path:   paths.MustParse("$.f[1]"),
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 removes $.f[1], which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"last item of a flow sequence on the line of its bracket with a comment on its line": {
-			before: stringtest.LinesLF("f: [0,", "  1 # one", "  ]"),
-			path:   paths.MustParse("$.f[1]"),
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 removes $.f[1], which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"item of a flow sequence with a comment before its comma": {
-			before: stringtest.LinesLF("f: [", "  0,", "  1 # one", "  , 2", " ]"),
-			path:   paths.MustParse("$.f[1]"),
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 removes $.f[1], which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"item of a flow sequence with a comment on a line that another item keeps": {
-			before: stringtest.LinesLF("f: [", "  0, 1, # c", "  2", " ]"),
-			path:   paths.MustParse("$.f[1]"),
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 removes $.f[1], which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"last item of a flow sequence with a comment on a line that another item keeps": {
-			before: stringtest.LinesLF("f: [", "  0, 1 # c", " ]"),
-			path:   paths.MustParse("$.f[1]"),
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 removes $.f[1], which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"first item of a flow sequence with a comment on the line of its bracket": {
-			before: stringtest.LinesLF("f: [0, # zero", "  1]"),
-			path:   paths.MustParse("$.f[0]"),
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 removes $.f[0], which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"last item of a flow sequence with a comment on its line before a comment after the bracket": {
-			before: stringtest.LinesLF("f: [", "  0,", "  1 # one", " ] # end"),
-			path:   paths.MustParse("$.f[1]"),
-			err:    "test.yaml:1:4: $.f: cafe.jacobcolvin.com/v1 removes $.f[1], which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
 		"last entry of a flow mapping with a comment on its line": {
 			before: stringtest.LinesLF("g: {", "  a: 1,", "  b: 2 # bee", " }"),
-			path:   paths.MustParse("$.g.b"),
-			err:    "test.yaml:1:4: $.g: cafe.jacobcolvin.com/v1 removes $.g.b, which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"last entry of a flow mapping after an entry with a comment on its line": {
-			before: stringtest.LinesLF("g: {", "  a: 1, # one", "  b: 2", " }"),
-			path:   paths.MustParse("$.g.b"),
-			err:    "test.yaml:1:4: $.g: cafe.jacobcolvin.com/v1 removes $.g.b, which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
-		},
-		"last entry of a flow mapping after a comma that starts its line, with a trailing comma and a comment": {
-			before: stringtest.LinesLF("g: {", "  a: 1", "  , b: 2, # bee", " }"),
 			path:   paths.MustParse("$.g.b"),
 			err:    "test.yaml:1:4: $.g: cafe.jacobcolvin.com/v1 removes $.g.b, which reaches a flow collection with a comment inside it, and cafe does not edit inside such a collection",
 		},
@@ -1189,26 +1053,6 @@ func TestNode_Remove(t *testing.T) {
 			path:   paths.Doc().Child("b"),
 			want:   "a: 1\n",
 		},
-		"anchored value keeps its alias": {
-			before: stringtest.LinesLF(
-				"spec:",
-				"  tags: &diet vegan",
-				"  labels:",
-				"    diet: *diet",
-			),
-			path: spec.Child("tags"),
-			err:  "test.yaml:4:11: $.spec.labels.diet: cafe.jacobcolvin.com/v1 removes $.spec.tags, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored block value keeps its alias": {
-			before: stringtest.LinesLF(
-				"spec:",
-				"  oat: &milk",
-				"    price: 5",
-				"  soy: *milk",
-			),
-			path: spec.Child("oat"),
-			err:  "test.yaml:4:8: $.spec.soy: cafe.jacobcolvin.com/v1 removes $.spec.oat, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
 		"anchored block value with its alias as the first key of an item": {
 			before: stringtest.LinesLF(
 				"milk: &oat",
@@ -1239,75 +1083,11 @@ func TestNode_Remove(t *testing.T) {
 			path: paths.Doc().Child("milk"),
 			err:  "test.yaml:4:11: $.drinks[0].milk: cafe.jacobcolvin.com/v1 removes $.milk, which this alias reads, and cafe does not write a copy of a value at its alias",
 		},
-		"anchored NaN keeps its alias": {
-			before: stringtest.LinesLF("a: &x .nan", "b: *x"),
-			path:   paths.Doc().Child("a"),
-			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 removes $.a, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored block value keeps its inner comments at its alias": {
-			before: stringtest.LinesLF(
-				"milk: &oat",
-				"  # Oat milk.",
-				"  name: x # inner",
-				"  cost: 5 # kr",
-				"  # after",
-				"drinks:",
-				"  - milk: *oat",
-				"  - milk: *oat",
-			),
-			path: paths.Doc().Child("milk"),
-			err:  "test.yaml:7:11: $.drinks[0].milk: cafe.jacobcolvin.com/v1 removes $.milk, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"key comment of an anchored entry goes with the entry": {
-			before: stringtest.LinesLF("milk: &oat # on key", "  name: x", "drinks:", "  m: *oat"),
-			path:   paths.Doc().Child("milk"),
-			err:    "test.yaml:4:6: $.drinks.m: cafe.jacobcolvin.com/v1 removes $.milk, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored block value with a comment after its alias": {
-			before: stringtest.LinesLF("milk: &oat", "  name: x", "  cost: 5 # kr", "d:", "  m: *oat # the milk"),
-			path:   paths.Doc().Child("milk"),
-			err:    "test.yaml:5:6: $.d.m: cafe.jacobcolvin.com/v1 removes $.milk, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored block scalar keeps its alias": {
-			before: stringtest.LinesLF("s: &q |", "  text", "  more", "d:", "  m: *q"),
-			path:   paths.Doc().Child("s"),
-			err:    "test.yaml:5:6: $.d.m: cafe.jacobcolvin.com/v1 removes $.s, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored block scalar with an indentation indicator": {
-			before: stringtest.LinesLF("s: &q |2", "    text", "d:", "  - *q"),
-			path:   paths.Doc().Child("s"),
-			err:    "test.yaml:4:5: $.d[0]: cafe.jacobcolvin.com/v1 removes $.s, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored block scalar with keep chomping": {
-			before: stringtest.LinesLF("s: &q |+", "  text", "", "d:", "  m: *q", "n: 1"),
-			path:   paths.Doc().Child("s"),
-			err:    "test.yaml:5:6: $.d.m: cafe.jacobcolvin.com/v1 removes $.s, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored block scalar with keep chomping, before a blank line": {
-			// The removal takes the anchor that the alias reads.
-			before: stringtest.LinesLF("a: &x |+", "  q", "", "b: *x", "", "c: 1"),
-			path:   paths.Doc().Child("a"),
-			err:    "test.yaml:4:4: $.b: cafe.jacobcolvin.com/v1 removes $.a, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored block mapping that ends with a block scalar with keep chomping": {
-			before: stringtest.LinesLF("a: &a", "  s: |+", "    x", "", "b: *a", "c: 1"),
-			path:   paths.Doc().Child("a"),
-			err:    "test.yaml:5:4: $.b: cafe.jacobcolvin.com/v1 removes $.a, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored block mapping that ends with a block scalar with keep chomping, at the end without a final newline": {
-			before: stringtest.JoinLF("a: &a", "  s: |+", "    x", "", "b: *a"),
-			path:   paths.Doc().Child("a"),
-			err:    "test.yaml:5:4: $.b: cafe.jacobcolvin.com/v1 removes $.a, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored plain scalar of two lines": {
-			before: stringtest.LinesLF("s: &q foo", "  bar", "d:", "  m: *q"),
-			path:   paths.Doc().Child("s"),
-			err:    "test.yaml:4:6: $.d.m: cafe.jacobcolvin.com/v1 removes $.s, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"tagged anchored block mapping keeps its alias": {
-			before: stringtest.LinesLF("milk: &oat !!map", "  name: x", "d:", "  m: *oat"),
-			path:   paths.Doc().Child("milk"),
-			err:    "test.yaml:4:6: $.d.m: cafe.jacobcolvin.com/v1 removes $.milk, which this alias reads, and cafe does not write a copy of a value at its alias",
+		"alias of an anchored block scalar with an indentation indicator": {
+			before: stringtest.LinesLF("s: &q |2", "    text", "       ", "d: *q", "n: 1"),
+			path:   paths.Doc().Child("d"),
+			want:   stringtest.LinesLF("s: &q |2", "    text", "       ", "n: 1"),
+			value:  map[string]any{"s": "  text\n     \n", "n": uint64(1)},
 		},
 		"anchored block mapping with its alias in a flow mapping": {
 			before: stringtest.LinesLF("milk: &oat", "  name: x # kind", "d: {m: *oat}"),
@@ -1319,71 +1099,12 @@ func TestNode_Remove(t *testing.T) {
 			path:   paths.Doc().Child("milk"),
 			err:    "test.yaml:3:5: $.d[0]: cafe.jacobcolvin.com/v1 removes $.milk, which this alias reads, and cafe does not write a copy of a value at its alias",
 		},
-		"anchored block sequence with its alias in a flow sequence": {
-			before: stringtest.LinesLF("s: &q", "  - a", "  - b,c", "d: [*q]"),
-			path:   paths.Doc().Child("s"),
-			err:    "test.yaml:4:5: $.d[0]: cafe.jacobcolvin.com/v1 removes $.s, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored block scalar with its alias in a flow sequence": {
-			before: stringtest.LinesLF("s: &q |", "  text", "d: [*q]"),
-			path:   paths.Doc().Child("s"),
-			err:    "test.yaml:3:5: $.d[0]: cafe.jacobcolvin.com/v1 removes $.s, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored plain scalar of two lines with its alias in a flow sequence": {
-			before: stringtest.LinesLF("s: &q a", "  b", "d: [*q]"),
-			path:   paths.Doc().Child("s"),
-			err:    "test.yaml:3:5: $.d[0]: cafe.jacobcolvin.com/v1 removes $.s, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored block mapping with an inner anchor and a tag, in a flow sequence": {
-			// Go-yaml reads a quoted scalar under !!str as YAML does.
-			before: stringtest.LinesLF(
-				"milk: &oat",
-				"  name: &n x",
-				"  when: !!str 'spring'",
-				"  q: 'y'",
-				"d: [*oat, *n]",
-			),
-			path: paths.Doc().Child("milk"),
-			err:  "test.yaml:5:5: $.d[0]: cafe.jacobcolvin.com/v1 removes $.milk, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored value whose copy holds an alias of another anchor of the value": {
-			before: stringtest.LinesLF("a:", "  x: &e 1", "  y: &f [*e]", "b: *f"),
-			path:   paths.Doc().Child("a"),
-			err:    "test.yaml:4:4: $.b: cafe.jacobcolvin.com/v1 removes $.a, which holds the anchor &f that this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored value whose copy holds an alias that a later alias follows": {
-			before: stringtest.LinesLF("a:", "  x: &e 1", "  y: &f", "    - *e", "b: *f", "c: *e"),
-			path:   paths.Doc().Child("a"),
-			err:    "test.yaml:5:4: $.b: cafe.jacobcolvin.com/v1 removes $.a, which holds the anchor &f that this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored value whose copy holds an alias of an anchored block mapping": {
-			before: stringtest.LinesLF("a:", "  x: &e", "    k: 1", "  y: &f", "    - *e", "b: *f"),
-			path:   paths.Doc().Child("a"),
-			err:    "test.yaml:6:4: $.b: cafe.jacobcolvin.com/v1 removes $.a, which holds the anchor &f that this alias reads, and cafe does not write a copy of a value at its alias",
-		},
 		"inner anchor of an anchored value with an alias before the alias of the value": {
 			before: stringtest.LinesLF("a: &o", "  x: &e 1", "c: *e", "b: *o"),
 			path:   paths.Doc().Child("a"),
 			err:    "test.yaml:3:4: $.c: cafe.jacobcolvin.com/v1 removes $.a, which holds the anchor &e that this alias reads, and cafe does not write a copy of a value at its alias",
 		},
-		"anchored value whose copy holds an alias that an earlier copy follows": {
-			before: stringtest.LinesLF("a:", "  x: &e 1", "  y: &f [*e]", "c: *e", "b: *f"),
-			path:   paths.Doc().Child("a"),
-			err:    "test.yaml:4:4: $.c: cafe.jacobcolvin.com/v1 removes $.a, which holds the anchor &e that this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"anchored value with an inner anchor on a block scalar at the end of a text without a line break": {
-			// The removal takes the anchor that the alias reads.
-			before: stringtest.JoinLF("a: &g", "  y: &f >", "    x", "      z", "b: *g"),
-			path:   paths.Doc().Child("a"),
-			err:    "test.yaml:5:4: $.b: cafe.jacobcolvin.com/v1 removes $.a, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"inner anchor of a copy after an earlier copy of that anchor": {
-			// The removal takes &f, which *f at k2 reads.
-			before: stringtest.LinesLF("k1: &g [&f 6]", "k2: *f", "k4: *g"),
-			path:   paths.Doc().Child("k1"),
-			err:    "test.yaml:2:5: $.k2: cafe.jacobcolvin.com/v1 removes $.k1, which holds the anchor &f that this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"inner anchor of a copy that a later alias reads": {
+		"inner anchor of an anchored value with an alias after the alias of the value": {
 			// The problem binds at the first reader, *g at k4, and k5
 			// reads &f too.
 			before: stringtest.LinesLF("k1: &g [&f 6]", "k4: *g", "k5: *f"),

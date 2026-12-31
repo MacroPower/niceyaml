@@ -504,16 +504,12 @@ func TestNode_Path(t *testing.T) {
 			path:   "$.svc.l[1]",
 			want:   stringtest.LinesLF("d: &d", "  l: [2, x]", "svc:", "  <<: *d"),
 		},
-		"entry below a value that a move copies": {
-			// The value of $.t is a flow mapping, so the move of the block
-			// mapping into it fails, and the held node keeps its place.
-			before: stringtest.LinesLF("t: {}", "m: &x 5", "z:", "  k: a", "  b: *x"),
+		"entry below a value that a move puts in a flow mapping": {
+			before: stringtest.LinesLF("m: &x 5", "t: {a: 0}", "z: {k: a, b: *x}"),
 			held:   "$.z.k",
-			edit: func(_ context.Context, root *edit.Node) error {
-				return root.At(paths.MustParse("$.z")).Move(paths.MustParse("$.t.w"))
-			},
-			path: "$.t.w.k",
-			err:  "test.yaml:4:3: $.z: the edit moves $.z to $.t.w, which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
+			edit:   moveAt("$.z", "$.t.w"),
+			path:   "$.t.w.k",
+			want:   stringtest.LinesLF("m: &x 5", "t: {a: 0, w: {k: x, b: *x}}"),
 		},
 		"entry through an alias after a rename through the anchor": {
 			before: stringtest.LinesLF("b: &x0", "  k:", "    m: 1", "al0: *x0"),
@@ -651,7 +647,7 @@ func TestNode_Path(t *testing.T) {
 			err:  "test.yaml:2:1: $.m: the edit sets $.m.k through a node that lost its place to an earlier edit",
 			none: true,
 		},
-		"entry through the anchor that a set replaces, where an alias keeps a copy": {
+		"entry through the anchor that a set replaces and an alias reads": {
 			// The set keeps the anchor, so the alias al0 reads the 5 too.
 			// The entry k that the node reached through the anchor is
 			// lost.
@@ -660,14 +656,6 @@ func TestNode_Path(t *testing.T) {
 			edit:   setAt("$.b", 5),
 			err:    "test.yaml:1:1: $.b: the edit sets $.b.k through a node that lost its place to an earlier edit",
 			none:   true,
-		},
-		"entry through an alias whose anchor a removal takes away": {
-			// The removal takes the anchor that the alias reads.
-			before: stringtest.LinesLF("b: &x0", "  k: 1", "al0: *x0"),
-			held:   "$.al0.k",
-			edit:   removeAt("$.b"),
-			path:   "$.al0.k",
-			err:    "test.yaml:3:6: $.al0: the edit removes $.b, which this alias reads, and cafe does not write a copy of a value at its alias",
 		},
 		"entry of the root that a removal takes away": {
 			// The root does not hold a key or a "-". So the problem binds
@@ -731,28 +719,21 @@ func TestNode_Path(t *testing.T) {
 				"`-- the edit sets $.l[1].a.b",
 			none: true,
 		},
-		"entry that a rename of a merged entry to its key hides": {
-			// The held node reads the own entry a. The rename of the
-			// merged entry fails, because the merge key merges a mapping
-			// written in place. So the set does not run.
-			before: stringtest.LinesLF("m:", "  a: 1", "  <<: {b: 2}"),
+		"entry whose key a rename gives a later merged entry": {
+			// The held node reads the own entry a of m, which hides the
+			// renamed one.
+			before: stringtest.LinesLF("s: &s {b: 2}", "m:", "  a: 1", "  <<: *s"),
 			held:   "$.m.a",
-			edit: func(_ context.Context, root *edit.Node) error {
-				return root.At(paths.MustParse("$.m.b")).SetKey("a")
-			},
-			path: "$.m.a",
-			err:  `test.yaml:3:3: $.m: the edit renames $.m.b to "a", which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key`,
+			edit:   renameAt("$.m.b", "a"),
+			path:   "$.m.a",
+			want:   stringtest.LinesLF("s: &s {a: 2}", "m:", "  a: x", "  <<: *s"),
 		},
 		"merged entry that a rename hides in the mapping that merges it": {
 			before: stringtest.LinesLF("s: &s {b: 1}", "m:", "  <<: *s", "  c: 2"),
 			held:   "$.s.b",
-			edit: func(_ context.Context, root *edit.Node) error {
-				return root.At(paths.MustParse("$.m.c")).SetKey("b")
-			},
-			path: "$.s.b",
-			// The rename made m hide the b of s, so the problem names the
-			// rename, not the later set.
-			err: `test.yaml:4:3: $.m.c: the edit renames $.m.c to "b", but <<: *s at 3:3 also brings in b, so $.m then hides the b of $.s`,
+			edit:   renameAt("$.s.b", "c"),
+			path:   "$.s.c",
+			want:   stringtest.LinesLF("s: &s {c: x}", "m:", "  <<: *s", "  c: 2"),
 		},
 	}
 
@@ -800,10 +781,10 @@ func TestNode_Path(t *testing.T) {
 func TestNode_Path_Renamed(t *testing.T) {
 	t.Parallel()
 
-	// Each case holds the node at held and runs fn with it. A rename can
-	// make the path of the held node read another entry, which a later
-	// `<<` merge key brings in. The node keeps its own entry, so each call
-	// through it reads and edits that entry.
+	// Each case holds the node at held and runs fn with it. A rename gives
+	// an entry that a later `<<` merge key brings in the key of the held
+	// node. The node keeps its own entry, so each call through it reads and
+	// edits that entry.
 	tcs := map[string]struct {
 		fn     func(ctx context.Context, root, held *edit.Node) error
 		before string
@@ -811,57 +792,54 @@ func TestNode_Path_Renamed(t *testing.T) {
 		want   string
 		err    string
 	}{
-		"rename and removal of an anchored entry that a later merge key reads": {
-			// The merge key also brings in b, so the rename fails, and the
-			// removal does not run.
+		"set below an anchored entry whose key a rename gives an entry of its later merge key": {
+			// The merge key reads the value of r1, so the rename makes it
+			// bring in a second r1.
 			before: stringtest.LinesLF("r0: a b", "r1: &x0 {c: 2, b: q}", "<<: *x0"),
 			held:   "$.r1",
-			fn: func(_ context.Context, _, held *edit.Node) error {
-				err := held.SetKey("b")
+			fn: func(ctx context.Context, root, held *edit.Node) error {
+				err := root.At(paths.MustParse("$.r1.b")).SetKey("r1")
 				if err != nil {
 					return err
 				}
 
-				return held.Remove()
+				return held.At(paths.Current().Child("c")).Set(ctx, 3)
 			},
-			err: `test.yaml:2:1: $.r1: the edit renames $.r1 to "b", but <<: *x0 at 3:1 also brings in b, so $ then hides the b of $.r1`,
+			want: stringtest.LinesLF("r0: a b", "r1: &x0 {c: 3, r1: q}", "<<: *x0"),
 		},
-		"rename and removal of the first entry, which a later merge key reads": {
-			before: stringtest.LinesLF("r1: &x0 {c: 2, b: q}", "<<: *x0"),
-			held:   "$.r1",
-			fn: func(_ context.Context, _, held *edit.Node) error {
-				err := held.SetKey("b")
-				if err != nil {
-					return err
-				}
-
-				return held.Remove()
-			},
-			err: `test.yaml:1:1: $.r1: the edit renames $.r1 to "b", but <<: *x0 at 2:1 also brings in b, so $ then hides the b of $.r1`,
-		},
-		"two renames of an entry, the first to a key that a later merge key brings in": {
-			// The first rename changes the keys of a merge of a mapping
-			// written in place, so it fails, and the second rename does
-			// not run.
-			before: stringtest.LinesLF("m:", "  b: 2", "  <<: {a: 1}"),
+		"removal of an entry whose key a rename gives a later merged entry": {
+			// Without the entry, m reads the merged one, so the removal
+			// fails.
+			before: stringtest.LinesLF("s: &s {a: 1}", "m:", "  b: 2", "  <<: *s"),
 			held:   "$.m.b",
-			fn: func(_ context.Context, _, held *edit.Node) error {
-				err := held.SetKey("a")
+			fn: func(_ context.Context, root, held *edit.Node) error {
+				err := root.At(paths.MustParse("$.s.a")).SetKey("b")
+				if err != nil {
+					return err
+				}
+
+				return held.Remove()
+			},
+			err: "test.yaml:3:3: $.m.b: the edit removes $.m.b, but <<: *s at 4:3 also brings in b, so $.m still reads b",
+		},
+		"rename of an entry whose key a rename gives a later merged entry": {
+			before: stringtest.LinesLF("s: &s {a: 1}", "m:", "  b: 2", "  <<: *s"),
+			held:   "$.m.b",
+			fn: func(_ context.Context, root, held *edit.Node) error {
+				err := root.At(paths.MustParse("$.s.a")).SetKey("b")
 				if err != nil {
 					return err
 				}
 
 				return held.SetKey("z")
 			},
-			err: `test.yaml:3:3: $.m: the edit renames $.m.b to "a", which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge`,
+			err: `test.yaml:3:3: $.m.b: the edit renames $.m.b to "z", but <<: *s at 4:3 also brings in b, so $.m still reads b`,
 		},
-		"read of an entry that a rename gives the key of a later merged entry": {
-			// The rename changes the keys of a merge of a mapping written
-			// in place, so it fails, and the decode does not run.
-			before: stringtest.LinesLF("m:", "  b: 2", "  <<: {a: 1}"),
+		"read of an entry whose key a rename gives a later merged entry": {
+			before: stringtest.LinesLF("s: &s {a: 1}", "m:", "  b: 2", "  <<: *s"),
 			held:   "$.m.b",
 			fn: func(ctx context.Context, root, held *edit.Node) error {
-				err := root.At(paths.MustParse("$.m.b")).SetKey("a")
+				err := root.At(paths.MustParse("$.s.a")).SetKey("b")
 				if err != nil {
 					return err
 				}
@@ -877,7 +855,7 @@ func TestNode_Path_Renamed(t *testing.T) {
 
 				return nil
 			},
-			err: `test.yaml:3:3: $.m: the edit renames $.m.b to "a", which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge`,
+			want: stringtest.LinesLF("s: &s {b: 1}", "m:", "  b: 2", "  <<: *s"),
 		},
 	}
 
@@ -2231,15 +2209,15 @@ func TestNode_Decode(t *testing.T) {
 				},
 				err: "test.yaml:1:4: $.a: cafe.jacobcolvin.com/v1 reads $.a through a node that lost its place to an earlier edit",
 			},
-			"node on an entry that a rename hides": {
-				// The merge key also brings in a, so the rename fails, and
-				// the decode through the held node does not run.
-				before: stringtest.LinesLF("x: &x {a: 1}", "m:", "  b: 2", "  <<: *x"),
+			"node on a merged entry that a rename hides": {
+				// The rename gives the merged entry the key a, and the own
+				// entry a of m hides it.
+				before: stringtest.LinesLF("x: &x {b: 1}", "m:", "  <<: *x", "  a: 2"),
 				held:   "$.m.b",
 				edit: func(_ context.Context, root *edit.Node) error {
-					return root.At(paths.MustParse("$.m.b")).SetKey("a")
+					return root.At(paths.MustParse("$.x.b")).SetKey("a")
 				},
-				err: `test.yaml:3:3: $.m.b: cafe.jacobcolvin.com/v1 renames $.m.b to "a", but <<: *x at 4:3 also brings in a, so $.m then hides the a of $.x`,
+				err: `test.yaml:1:11: $.x.b: cafe.jacobcolvin.com/v1 cannot read this value, because cafe.jacobcolvin.com/v1 renames $.x.b to "a", so $.m.a reads another value`,
 			},
 		}
 

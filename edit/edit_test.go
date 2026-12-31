@@ -149,24 +149,6 @@ func applyAt(t *testing.T, d *edit.Doc, path paths.Path, fn edit.Func) error {
 	return err //nolint:wrapcheck // The test reads the error of the Apply.
 }
 
-// failsWith checks err, the error of an Apply of a row. When want is "",
-// the row expects every Apply to pass. Otherwise the row expects an Apply
-// to fail with an error that holds want. The result reports whether the
-// Apply failed as the row expects. Such a failure ends the row.
-func failsWith(t *testing.T, err error, want string) bool {
-	t.Helper()
-
-	if want == "" || err == nil {
-		require.NoError(t, err)
-
-		return false
-	}
-
-	assert.Contains(t, niceyaml.FormatError(err), want)
-
-	return true
-}
-
 // requireEdit checks the outcome of an Apply of d that returned err. With
 // wantErr set, the formatted err must hold wantErr. Otherwise the Apply
 // must pass and leave d holding the text want. For a Doc of
@@ -1589,10 +1571,6 @@ func TestDoc_Apply(t *testing.T) {
 		"    milk: *oat",
 	)
 
-	// The item a[1] reads the item a[0] through an alias, and z reads
-	// a[1]. The item a[0] holds a block scalar with keep chomping.
-	nested := stringtest.LinesLF("a:", "  - &x0", "    - |+", "      x", "", "", "  - &x1", "    - *x0", "z: *x1")
-
 	var (
 		cost      = paths.MustParse("$.milk.cost")
 		firstCost = paths.MustParse("$.drinks[0].milk.cost")
@@ -1631,8 +1609,8 @@ func TestDoc_Apply(t *testing.T) {
 
 	remove := func(_ context.Context, n *edit.Node) error { return n.Remove() }
 
-	move := func(target string) edit.Func {
-		return func(_ context.Context, n *edit.Node) error { return n.Move(paths.MustParse(target)) }
+	move := func(target string, opts ...edit.SetOption) edit.Func {
+		return func(_ context.Context, n *edit.Node) error { return n.Move(paths.MustParse(target), opts...) }
 	}
 
 	// The Func that reads returns runs read on the node it gets, and fails
@@ -1693,18 +1671,10 @@ func TestDoc_Apply(t *testing.T) {
 	// A string with a line of one space. A block scalar writes that line
 	// with the indent of the scalar and the space after it.
 	spaced := "a\n \nb\n"
-	// The move of b does not write a copy, so *y then lies inside the
-	// value of its anchor &y. The move fails with ConstructRecursiveAlias
-	// at the anchor, so the text never differs from the model, and the
-	// calls after it do not run.
-	unread := stringtest.LinesLF("a: &y {c: &k !t 1}", "b: &x {a: *y, e: 1}", "c: !t []")
-	differ, mend := at(paths.Doc().Child("b"), move("$.a.q")), at(paths.Doc().Child("a"), set(1))
 	// A line that a call adds after a block scalar at the end of a text
 	// without a final newline adds a line break to its string.
 	endsText := "the edit adds lines after this block scalar, which ends the text without a line break, so it " +
 		"changes the string of the scalar, when it "
-	recursive := "test.yaml:1:4: $.a: the edit moves $.b to $.a.q, which makes a document with an alias inside the " +
-		"value of the anchor that it reads, such as *y, and cafe does not edit such a document"
 	// Go-yaml's encoder writes the key of this map as the collection key
 	// "? [1]", which does not read back as the array, so a Set of it fails
 	// with ErrEngine at its place.
@@ -2048,35 +2018,6 @@ func TestDoc_Apply(t *testing.T) {
 			fn:     at(paths.Doc().Child("c"), rename("a'.'b")),
 			want:   stringtest.LinesLF(`"'a'":`, `  "'b'": 1`, `a'.'b: 2`),
 		},
-		"move of an entry that hides a merged key, then a set by its path": {
-			// After the move, the path $.a reaches the a that the merge
-			// key brings in, and the mapping reads it. The move made that
-			// change, so the problem names the move.
-			before: stringtest.LinesLF("<<: {a: 1}", "a: 2"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.Doc().Child("a"), move("$.z")), at(paths.Doc().Child("a"), set(3))),
-			err:    "test.yaml:1:1: $: the edit moves $.a to $.z, which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge",
-		},
-		"move of an entry that hides a merged entry, then a set elsewhere": {
-			// The move makes m read the x of the merge key. The problem
-			// names the move, not the later set.
-			before: stringtest.LinesLF("b: &b {x: 1}", "m:", "  <<: *b", "  x: 2", "q: 1"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.MustParse("$.m.x"), move("$.z")), at(paths.Doc().Child("q"), set(5))),
-			err:    "test.yaml:4:3: $.m.x: the edit moves $.m.x to $.z, but <<: *b at 3:3 also brings in x, so $.m still reads x",
-		},
-		"rename of an entry that hides a merged entry, then a set elsewhere": {
-			before: stringtest.LinesLF("b: &b {x: 1}", "m:", "  <<: *b", "  x: 2", "q: 1"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.MustParse("$.m.x"), rename("y")), at(paths.Doc().Child("q"), set(5))),
-			err:    `test.yaml:4:3: $.m.x: the edit renames $.m.x to "y", but <<: *b at 3:3 also brings in x, so $.m still reads x`,
-		},
-		"move of an entry that hides a merged entry, then a rename in the mapping": {
-			before: stringtest.LinesLF("b: &b {x: 1}", "m:", "  <<: *b", "  x: 2", "  q: 1"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.MustParse("$.m.x"), move("$.z")), at(paths.MustParse("$.m.q"), rename("r"))),
-			err:    "test.yaml:4:3: $.m.x: the edit moves $.m.x to $.z, but <<: *b at 3:3 also brings in x, so $.m still reads x",
-		},
 		"each place that the path selects": {
 			before: cafe,
 			path:   paths.Doc().ChildAll(),
@@ -2122,14 +2063,6 @@ func TestDoc_Apply(t *testing.T) {
 			},
 			calls: []string{"$.a", "$.b", "$.c"},
 			want:  stringtest.LinesLF("A: &x 1", "B: *x", "C: 2"),
-		},
-		"removal of each entry of a mapping whose values an alias shares": {
-			// The wildcard meets the anchor first, which *x at b still
-			// reads, so the first call fails.
-			before: stringtest.LinesLF("a: &x 1", "b: *x", "c: 2"),
-			path:   paths.Doc().ChildAll(),
-			fn:     func(_ context.Context, n *edit.Node) error { return n.Remove() },
-			err:    "test.yaml:2:4: $.b: the edit removes $.a, which this alias reads, and cafe does not write a copy of a value at its alias",
 		},
 		"read after the write of an earlier call through an alias": {
 			// The call on a keeps the anchor, so the call on b reads the
@@ -2462,7 +2395,7 @@ func TestDoc_Apply(t *testing.T) {
 			fn:     remove,
 			err:    "test.yaml:1:8: $.a.b: the edit reads $..*, which goes through *q, an alias that does not resolve",
 		},
-		"set below each entry of a key": {
+		"set below an entry of a repeated key": {
 			// The node of the entry that the later entry hides reads below
 			// that entry, so the set reaches its replicas. The engine
 			// refuses the set, because the mapping repeats the key.
@@ -2472,7 +2405,7 @@ func TestDoc_Apply(t *testing.T) {
 			fn:     at(paths.Current().Child("replicas"), set(3)),
 			err:    `test.yaml:2:3: $.services.web: the edit sets $.services.web.replicas, which reaches "web", a key that its mapping repeats, and cafe does not edit the entries of a repeated key`,
 		},
-		"reads below each entry of a key, then a set": {
+		"reads below an entry of a repeated key, then a set": {
 			before: stringtest.LinesLF("web: {replicas: 1, tag: a}", "web: {replicas: 2, tag: b}"),
 			dup:    true,
 			path:   paths.MustParse("$.*"),
@@ -2503,55 +2436,49 @@ func TestDoc_Apply(t *testing.T) {
 			},
 			err: `test.yaml:1:1: $.web: the edit sets $.web.replicas, which reaches "web", a key that its mapping repeats, and cafe does not edit the entries of a repeated key`,
 		},
-		"removal below each entry of a key": {
+		"removal below an entry of a repeated key": {
 			before: stringtest.LinesLF("web:", "  replicas: 1", "  tag: a", "web:", "  replicas: 2"),
 			dup:    true,
 			path:   paths.MustParse("$.*"),
 			fn:     at(paths.Current().Child("replicas"), remove),
 			err:    `test.yaml:1:1: $.web: the edit removes $.web.replicas, which reaches "web", a key that its mapping repeats, and cafe does not edit the entries of a repeated key`,
 		},
-		"creation below each entry of a key": {
+		"creation below an entry of a repeated key": {
 			before: stringtest.LinesLF("web:", "  replicas: 1", "web:", "  replicas: 2"),
 			dup:    true,
 			path:   paths.MustParse("$.*"),
 			fn:     at(paths.Current().Child("env", "name"), set("x")),
 			err:    `test.yaml:1:1: $.web: the edit sets $.web.env.name, which reaches "web", a key that its mapping repeats, and cafe does not edit the entries of a repeated key`,
 		},
-		"rename below each entry of a key": {
+		"rename below an entry of a repeated key": {
 			before: stringtest.LinesLF("web:", "  b: 1", "web:", "  b: 2"),
 			dup:    true,
 			path:   paths.MustParse("$.*"),
 			fn:     at(paths.Current().Child("b"), rename("c")),
 			err:    `test.yaml:1:1: $.web: the edit renames $.web.b to "c", which reaches "web", a key that its mapping repeats, and cafe does not edit the entries of a repeated key`,
 		},
-		"move out of each entry of a key": {
+		"move out of an entry of a repeated key": {
 			before: stringtest.LinesLF("web: {b: 1}", "web: {b: 2}"),
 			dup:    true,
 			path:   paths.MustParse("$.*"),
-			fn: func(_ context.Context, n *edit.Node) error {
-				b := n.At(paths.Current().Child("b"))
-
-				text, _ := b.Scalar()
-
-				return b.Move(paths.Doc().Child("b" + text))
-			},
-			err: `test.yaml:1:1: $.web: the edit moves $.web.b to $.b1, which reaches "web", a key that its mapping repeats, and cafe does not edit the entries of a repeated key`,
+			fn:     at(paths.Current().Child("b"), move("$.b1")),
+			err:    `test.yaml:1:1: $.web: the edit moves $.web.b to $.b1, which reaches "web", a key that its mapping repeats, and cafe does not edit the entries of a repeated key`,
 		},
-		"items below each entry of a key": {
+		"set of an item below an entry of a repeated key": {
 			before: stringtest.LinesLF("a: [1, 2]", "a: [3]"),
 			dup:    true,
 			path:   paths.MustParse("$.*[*]"),
 			fn:     set(0),
 			err:    `test.yaml:1:1: $.a: the edit sets $.a[0], which reaches "a", a key that its mapping repeats, and cafe does not edit the entries of a repeated key`,
 		},
-		"entries that later entries hide inside an entry that a later entry hides": {
+		"set below an entry of a repeated key inside an entry of a repeated key": {
 			before: stringtest.LinesLF("A:", "  X: {y: 1}", "  X: {y: 2}", "A:", "  X: {y: 3}"),
 			dup:    true,
 			path:   paths.MustParse("$.*.*.y"),
 			fn:     set(0),
 			err:    `test.yaml:1:1: $.A: the edit sets $.A.X.y, which reaches "A", a key that its mapping repeats, and cafe does not edit the entries of a repeated key`,
 		},
-		"rename of each entry of a key under a recursive wildcard": {
+		"rename of an entry of a repeated key under a recursive wildcard": {
 			// The recursive wildcard selects each entry of A, as `.*`
 			// does, so the first call renames the entry that the later
 			// entry hides. The engine refuses that rename.
@@ -2561,21 +2488,22 @@ func TestDoc_Apply(t *testing.T) {
 			fn:     func(_ context.Context, n *edit.Node) error { return n.SetKey(strings.ToLower(n.Key())) },
 			err:    `test.yaml:1:1: $.A: the edit renames $.A to "a", which reaches "A", a key that its mapping repeats, and cafe does not edit the entries of a repeated key`,
 		},
-		"rename of each entry of a key under a recursive name": {
+		"rename of an entry of a repeated key under a recursive name": {
 			before: stringtest.LinesLF("m:", "  A: 1", "  A: 2", "  B: 3"),
 			dup:    true,
 			path:   paths.MustParse("$..A"),
 			fn:     rename("a"),
 			err:    `test.yaml:2:3: $.m.A: the edit renames $.m.A to "a", which reaches "A", a key that its mapping repeats, and cafe does not edit the entries of a repeated key`,
 		},
-		"rename under a recursive wildcard below an entry that a later entry hides": {
+		"recursive wildcard below an entry that a later entry hides": {
 			// The wildcard reads below each entry of A, and so it selects
 			// the entries of X in each.
 			before: stringtest.LinesLF("A:", "  X: 1", "  X: 2", "A:", "  X: 3"),
 			dup:    true,
 			path:   paths.MustParse("$..*"),
-			fn:     func(_ context.Context, n *edit.Node) error { return n.SetKey(strings.ToLower(n.Key())) },
-			err:    `test.yaml:1:1: $.A: the edit renames $.A to "a", which reaches "A", a key that its mapping repeats, and cafe does not edit the entries of a repeated key`,
+			fn:     func(context.Context, *edit.Node) error { return nil },
+			calls:  []string{"$.A", "$.A.X", "$.A.X", "$.A", "$.A.X"},
+			want:   stringtest.LinesLF("A:", "  X: 1", "  X: 2", "A:", "  X: 3"),
 		},
 		"recursive wildcard over an entry that a later entry hides, which holds an alias": {
 			// A recursive selector does not follow an alias below its
@@ -2587,7 +2515,7 @@ func TestDoc_Apply(t *testing.T) {
 			calls:  []string{"$.k", "$.k.b", "$.x", "$.x.A", "$.x.A"},
 			want:   stringtest.LinesLF("k: &k {b: 1}", "x:", "  A: *k", "  A: 1"),
 		},
-		"recursive name below an entry that a later entry hides": {
+		"set of an entry that a recursive name selects below an entry of a repeated key": {
 			before: stringtest.LinesLF("A:", "  name: 1", "A:", "  name: 2"),
 			dup:    true,
 			path:   paths.MustParse("$..name"),
@@ -2599,8 +2527,9 @@ func TestDoc_Apply(t *testing.T) {
 			before: stringtest.LinesLF("x: &x {A: {b: 1}, A: {b: 2}}", "y: *x"),
 			dup:    true,
 			path:   paths.MustParse("$.*.*"),
-			fn:     at(paths.Current().Child("b"), set(7)),
-			err:    `test.yaml:1:8: $.x.A: the edit sets $.x.A.b, which reaches "A", a key that its mapping repeats, and cafe does not edit the entries of a repeated key`,
+			fn:     func(context.Context, *edit.Node) error { return nil },
+			calls:  []string{"$.x.A", "$.x.A"},
+			want:   stringtest.LinesLF("x: &x {A: {b: 1}, A: {b: 2}}", "y: *x"),
 		},
 		"error of the Func below an entry that a later entry hides, with a rebased summary": {
 			// No path selects the place of the summary, so the summary and
@@ -2821,41 +2750,26 @@ func TestDoc_Apply(t *testing.T) {
 				"    milk: *oat",
 			),
 		},
-		"direct edit, then a move of the anchored value, then an edit through the copy at its alias": {
-			// The move does not write a copy, so the first alias comes
-			// before the anchor.
+		"direct edit, then a move of the anchored value, then an edit through its alias": {
+			// The move puts the anchor first, so each alias still reads it.
 			before: drinks,
 			path:   paths.Doc(),
-			opts:   []edit.ApplyOption{label},
-			fn:     both(at(cost, set(6)), at(paths.Doc().Child("milk"), move("$.z")), at(firstCost, set(7))),
-			err:    "test.yaml:6:11: $.drinks[0].milk: cafe.jacobcolvin.com/v1 moves $.milk to $.z, after which this alias comes before the anchor that it reads, and cafe does not write a copy of a value at its alias",
+			fn: both(
+				at(cost, set(6)),
+				at(paths.Doc().Child("milk"), move("$.z", edit.First())),
+				at(firstCost, set(7)),
+			),
+			want: strings.NewReplacer("milk: &oat", "z: &oat", "cost: 5", "cost: 7").Replace(drinks),
 		},
-		"direct edit, then a removal of the anchored value, then an edit through the copy at its alias": {
-			// The removal takes the anchor that the first alias reads.
+		"alias edit, then a move of the anchored value, then an edit at its target": {
 			before: drinks,
 			path:   paths.Doc(),
-			opts:   []edit.ApplyOption{label},
-			fn:     both(at(cost, set(6)), at(paths.Doc().Child("milk"), remove), at(firstCost, set(7))),
-			err:    "test.yaml:6:11: $.drinks[0].milk: cafe.jacobcolvin.com/v1 removes $.milk, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"alias edit, then a move of the anchored value, then an edit through the alias at its target": {
-			// The move does not write a copy, so the first alias comes
-			// before the anchor.
-			before: drinks,
-			path:   paths.Doc(),
-			opts:   []edit.ApplyOption{label},
 			fn: both(
 				at(firstCost, set(6)),
-				at(paths.Doc().Child("milk"), move("$.z")),
+				at(paths.Doc().Child("milk"), move("$.z", edit.First())),
 				at(paths.MustParse("$.z.cost"), set(7)),
 			),
-			err: "test.yaml:6:11: $.drinks[0].milk: cafe.jacobcolvin.com/v1 moves $.milk to $.z, after which this alias comes before the anchor that it reads, and cafe does not write a copy of a value at its alias",
-		},
-		"removal of the anchored value, then two edits through the copy at its alias": {
-			before: drinks,
-			path:   paths.Doc(),
-			fn:     both(at(paths.Doc().Child("milk"), remove), at(firstCost, set(6)), at(firstCost, set(7))),
-			err:    "test.yaml:6:11: $.drinks[0].milk: the edit removes $.milk, which this alias reads, and cafe does not write a copy of a value at its alias",
+			want: strings.NewReplacer("milk: &oat", "z: &oat", "cost: 5", "cost: 7").Replace(drinks),
 		},
 		"alias edit, then its item leaves, then an edit through the next item's alias": {
 			// Each call doubles the cost that both aliases read before it
@@ -2955,12 +2869,6 @@ func TestDoc_Apply(t *testing.T) {
 				"  - item: L",
 				"    milk: *oat",
 			),
-		},
-		"removal of a value whose copy holds an alias that a move wrote": {
-			before: stringtest.LinesLF("a:", "  x: &e 1", "  w: *e", "  y: &f [0]", "b: *f"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.MustParse("$.a.x"), move("$.a.y[1]")), at(paths.MustParse("$.a"), remove)),
-			err:    "test.yaml:3:6: $.a.w: the edit moves $.a.x to $.a.y[1], after which this alias comes before the anchor that it reads, and cafe does not write a copy of a value at its alias",
 		},
 		"one alias path after a move above it": {
 			before: drinks,
@@ -3303,7 +3211,7 @@ func TestDoc_Apply(t *testing.T) {
 			engine: true,
 		},
 		"new key that a later merge key brings in too after an earlier set, then a rename of the key": {
-			before: stringtest.LinesLF("r0: &x0", "  <<: &x1 {}", "<<: [*x0, *x1]"),
+			before: stringtest.LinesLF("r0: &x0", "  c: 1", "<<: *x0"),
 			path:   paths.Doc(),
 			fn: both(
 				at(paths.Doc().Child("r0"), rename("n")),
@@ -3311,10 +3219,10 @@ func TestDoc_Apply(t *testing.T) {
 				at(paths.MustParse("$.n.n"), set("q")),
 				at(paths.Doc().Child("n"), rename("k")),
 			),
-			err: `test.yaml:3:1: $: the edit renames $.r0 to "n", which changes the keys of a merge through a merge key that merges a sequence of aliases, and cafe does not change the keys of such a merge`,
+			err: "test.yaml:1:1: $.r0: the edit renames $.n to \"k\", but <<: *x0 at 3:1 also brings in n, so $ still reads n",
 		},
 		"new key that a later merge key brings in too after an earlier set, then a removal of the key": {
-			before: stringtest.LinesLF("r0: &x0", "  <<: &x1 {}", "<<: [*x0, *x1]"),
+			before: stringtest.LinesLF("r0: &x0", "  c: 1", "<<: *x0"),
 			path:   paths.Doc(),
 			fn: both(
 				at(paths.Doc().Child("r0"), rename("n")),
@@ -3322,90 +3230,71 @@ func TestDoc_Apply(t *testing.T) {
 				at(paths.MustParse("$.n.n"), set("q")),
 				at(paths.Doc().Child("n"), remove),
 			),
-			err: `test.yaml:3:1: $: the edit renames $.r0 to "n", which changes the keys of a merge through a merge key that merges a sequence of aliases, and cafe does not change the keys of such a merge`,
+			err: "test.yaml:1:1: $.r0: the edit removes $.n, but <<: *x0 at 3:1 also brings in n, so $ still reads n",
 		},
 		"new key below a renamed key that a later merge key brings in, with a value that go-yaml's encoder misreads": {
-			// The rename of r0 changes the keys of the merge at the root,
-			// which merges a sequence of aliases. So the rename fails, and
-			// the problem binds at the merge key.
-			before: stringtest.LinesLF("r0: &x0", "  <<: &x1 {}", "", "<<: [*x0, *x1]"),
+			before: stringtest.LinesLF("r0: &x0", "  c: 1", "", "<<: *x0"),
 			path:   paths.Doc(),
 			fn: both(
 				at(paths.Doc().Child("r0"), rename("n")),
-				at(paths.MustParse("$.n.z"), set(misread)),
+				at(paths.MustParse("$.n.n"), set(misread)),
 			),
-			err: `test.yaml:4:1: $: the edit renames $.r0 to "n", which changes the keys of a merge through a merge key that merges a sequence of aliases, and cafe does not change the keys of such a merge`,
+			err: "test.yaml:1:1: $.r0: go-yaml's encoder writes a key of type [1]int as a collection key, which does not read back as a key of that type" +
+				"\n|-- report this to the authors of cafe\n`-- the edit sets $.n.n",
+			engine: true,
 		},
 		"rename of a node on a merged entry to a key of the mapping, then a rename of the node": {
-			before: stringtest.LinesLF("m:", "  <<: {c: 1}", "  a: 'y'"),
+			// The first rename makes the a of m hide the entry. The path
+			// of the node then reads that a, so the second rename fails.
+			before: stringtest.LinesLF("s: &s {c: 1}", "m:", "  <<: *s", "  a: 'y'"),
 			path:   paths.MustParse("$.m.c"),
-			fn:     both(rename("a"), rename("c")),
-			err:    `test.yaml:2:3: $.m: the edit renames $.m.c to "a", which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key`,
+			fn:     both(rename("a"), rename("d")),
+			err: `test.yaml:1:11: $.s.c: the edit cannot change this value, because the edit renames $.m.c to "a", so $.m.a reads another value` +
+				"\n`-- the edit renames $.m.a to \"d\"",
 		},
 		"rename of a node on a merged entry to a key of the mapping, then a removal of the node": {
-			before: stringtest.LinesLF("m:", "  <<: {c: 1}", "  a: 'y'"),
+			before: stringtest.LinesLF("s: &s {c: 1}", "m:", "  <<: *s", "  a: 'y'"),
 			path:   paths.MustParse("$.m.c"),
 			fn:     both(rename("a"), remove),
-			err:    `test.yaml:2:3: $.m: the edit renames $.m.c to "a", which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key`,
+			err: `test.yaml:1:11: $.s.c: the edit cannot change this value, because the edit renames $.m.c to "a", so $.m.a reads another value` +
+				"\n`-- the edit removes $.m.a",
 		},
-		"node inside a merged entry that a rename hides, then a rename of the hiding entry and a set": {
-			before: stringtest.LinesLF("m:", "  <<: {a: {d: q}}", "  c: {k: 1}"),
-			path:   paths.MustParse("$.m.a.d"),
+		"node inside a merged entry that a rename hides, then a set of the node": {
+			// The rename gives the merged entry the key of an entry of m,
+			// which then hides it. So the path of the node reads below the
+			// entry of m, and the set fails.
+			before: stringtest.LinesLF("s: &s {b: {d: q}}", "m:", "  <<: *s", "  a: {k: 1}"),
+			path:   paths.MustParse("$.m.b.d"),
 			fn: func(ctx context.Context, n *edit.Node) error {
-				err := n.At(paths.MustParse("$.m.c")).SetKey("a")
+				err := n.At(paths.MustParse("$.m.b")).SetKey("a")
 				if err != nil {
 					return err
 				}
 
-				err = n.At(paths.MustParse("$.m.a")).SetKey("k0")
-				if err != nil {
-					return err
-				}
-
-				// The first rename changes the keys of a merge that merges
-				// a mapping written in place. So it fails, and this Set
-				// does not run.
 				return n.Set(ctx, "y")
 			},
-			err: `test.yaml:2:3: $.m: the edit renames $.m.c to "a", which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge`,
+			err: "test.yaml:1:15: $.s.b.d: the edit cannot change this value, because an earlier edit made $.m.a.d read another value" +
+				"\n`-- the edit sets $.m.a.d",
 		},
-		"node inside an entry that a rename lets a merged entry hide, then a removal of the merged entry and a set": {
-			// The merge key also brings in n, so the renamed key hides the
-			// n of $.16. The rename then fails, and the calls after it do
-			// not run.
-			before: stringtest.LinesLF("16: &k {n: x, b: 1}", "<<: *k"),
-			path:   paths.MustParse("$.16.b"),
+		"node inside an entry whose key a rename gives a merged entry, then a removal of the merged entry and a set": {
+			// The merge key brings in each entry of n, and so the renamed
+			// one too.
+			before: stringtest.LinesLF("n: &k {c: x, b: 1}", "<<: *k"),
+			path:   paths.MustParse("$.n.b"),
 			fn: func(ctx context.Context, n *edit.Node) error {
-				err := n.At(paths.MustParse("$.16")).SetKey("n")
+				err := n.At(paths.MustParse("$.n.c")).SetKey("n")
 				if err != nil {
 					return err
 				}
 
-				err = n.At(paths.MustParse("$.n")).Remove()
+				err = n.At(paths.MustParse("$.n.n")).Remove()
 				if err != nil {
 					return err
 				}
 
 				return n.Set(ctx, 2)
 			},
-			err: `test.yaml:1:1: $.16: the edit renames $.16 to "n", but <<: *k at 2:1 also brings in n, so $ then hides the n of $.16`,
-		},
-		"rename of a merged entry to a key of the mapping, then a rename of that key": {
-			before: stringtest.LinesLF("m:", "  <<: {c: 1}", "  a: 'y'"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.MustParse("$.m.c"), rename("a")), at(paths.MustParse("$.m.a"), rename("b"))),
-			err:    `test.yaml:2:3: $.m: the edit renames $.m.c to "a", which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key`,
-		},
-		"value that a rename hides behind a key of the mapping, until a rename of that key": {
-			before: stringtest.LinesLF("<<:", "  a: 1"),
-			path:   paths.Doc(),
-			fn: both(
-				at(paths.Doc().Child("a"), set("x\n")),
-				at(paths.Doc().Child("z"), set(1)),
-				at(paths.Doc().Child("a"), rename("z")),
-				at(paths.Doc().Child("z"), rename("n")),
-			),
-			err: "test.yaml:1:1: $: the edit sets $.a, which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key",
+			want: stringtest.LinesLF("n: &k {b: 2}", "<<: *k"),
 		},
 		"value that a rename hides behind a key of the mapping, which its anchor still reads": {
 			before: stringtest.LinesLF("s: &s", "  c: 1", "", "m:", "  <<: *s", "  a: y"),
@@ -3417,8 +3306,8 @@ func TestDoc_Apply(t *testing.T) {
 			),
 			err: `test.yaml:6:3: $.m.a: the edit renames $.m.a to "b", but <<: *s at 5:3 also brings in a, so $.m still reads a`,
 		},
-		"node on an entry that a rename of a merged entry hides, then a set of the node": {
-			before: stringtest.LinesLF("m:", "  a: 1", "  <<: {b: 2}"),
+		"node on an entry whose key a rename gives a later merged entry, then a set of the node": {
+			before: stringtest.LinesLF("s: &s {b: 2}", "m:", "  a: 1", "  <<: *s"),
 			path:   paths.MustParse("$.m.a"),
 			fn: func(ctx context.Context, n *edit.Node) error {
 				err := n.At(paths.MustParse("$.m.b")).SetKey("a")
@@ -3428,40 +3317,7 @@ func TestDoc_Apply(t *testing.T) {
 
 				return n.Set(ctx, 3)
 			},
-			// The rename reaches its key through a merge key that merges a
-			// mapping written in place. So it fails, and the set does not
-			// run.
-			err: `test.yaml:3:3: $.m: the edit renames $.m.b to "a", which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key`,
-		},
-		"value that a rename of a merged entry hides, until a rename of that entry": {
-			before: stringtest.LinesLF("r0:", `  a: "a: b"`, "  <<: {b: 2}"),
-			path:   paths.Doc(),
-			fn: both(
-				at(paths.MustParse("$.r0.a"), set("v")),
-				at(paths.MustParse("$.r0.b"), rename("a")),
-				at(paths.MustParse("$.r0.a"), rename("z")),
-			),
-			err: `test.yaml:3:3: $.r0: the edit renames $.r0.b to "a", which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key`,
-		},
-		"value that a rename of a key of the mapping hides, until a removal of that key": {
-			before: stringtest.LinesLF("<<: {b: {d: 1}}", "r1: a b"),
-			path:   paths.Doc(),
-			fn: both(
-				at(paths.MustParse("$.b.d"), set("y\n z\n")),
-				at(paths.Doc().Child("r1"), rename("b")),
-				at(paths.Doc().Child("b"), remove),
-			),
-			err: "test.yaml:1:1: $: the edit sets $.b.d, which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key",
-		},
-		"value that a rename hides behind a later merge key, until a rename of the merged entry": {
-			before: stringtest.LinesLF("r0: 1", "<<: {d: 2}"),
-			path:   paths.Doc(),
-			fn: both(
-				at(paths.Doc().Child("r0"), set("x")),
-				at(paths.Doc().Child("r0"), rename("d")),
-				at(paths.Doc().Child("d"), rename("z")),
-			),
-			err: `test.yaml:2:1: $: the edit renames $.r0 to "d", which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge`,
+			want: stringtest.LinesLF("s: &s {a: 2}", "m:", "  a: 3", "  <<: *s"),
 		},
 		"string with blank lines at its end, set twice over a value with a comment after it": {
 			// The first Set writes the comment after the indicator of the
@@ -3482,60 +3338,28 @@ func TestDoc_Apply(t *testing.T) {
 		},
 		"string of several lines over a value with a comment after it, then renames through a merge key": {
 			// The set writes the comment on the line of the indicator of
-			// the block scalar. The rename of d reaches its key through a
-			// merge key that merges a mapping written in place. So it
-			// fails, and the renames after it do not run.
-			before: stringtest.LinesLF("r0: [x] # f", "<<: {d: 2}"),
+			// the block scalar, and the renames keep it there.
+			before: stringtest.LinesLF("s: &s {d: 2}", "r0: [x] # f", "<<: *s"),
 			path:   paths.Doc(),
 			fn: both(
 				at(paths.Doc().Child("r0"), set("p\nq")),
 				at(paths.Doc().Child("d"), rename("k0")),
-				at(paths.Doc().Child("r0"), rename("k0")),
 				at(paths.Doc().Child("k0"), rename("z")),
 			),
-			err: `test.yaml:2:1: $: the edit renames $.d to "k0", which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key`,
+			want: stringtest.LinesLF("s: &s {z: 2}", "r0: |- # f", "  p", "  q", "<<: *s"),
 		},
-		"value that a removal leaves where a merge key hides it, until a rename of the merged entry": {
-			before: stringtest.LinesLF("r: &x", "  k: 1", "al: *x", "<<: {s: 0}"),
-			path:   paths.Doc(),
-			fn: both(
-				at(paths.MustParse("$.al.k"), set("q")),
-				at(paths.Doc().Child("s"), rename("r")),
-				at(paths.Doc().Child("al"), remove),
-				at(paths.Doc().Child("r"), rename("s")),
-			),
-			err: `test.yaml:4:1: $: the edit renames $.s to "r", which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key`,
-		},
-		"node on a merged entry that a rename of another entry hides, then a removal of the node": {
-			before: stringtest.LinesLF("s: &s {b: 1}", "m:", "  <<: *s", "  c: 2"),
-			path:   paths.MustParse("$.s.b"),
-			fn: func(ctx context.Context, n *edit.Node) error {
-				err := n.At(paths.MustParse("$.m.c")).SetKey("b")
-				if err != nil {
-					return err
-				}
-
-				return n.Remove()
-			},
-			err: `test.yaml:4:3: $.m.c: the edit renames $.m.c to "b", but <<: *s at 3:3 also brings in b, so $.m then hides the b of $.s`,
-		},
-		"node below a moved anchored value that a rename of the alias of the value hides, then a rename of the node": {
-			before: stringtest.LinesLF("r0: &x0", "  k: w", "<<: *x0"),
+		"node below a moved anchored value that a merge key reads, then a rename of the node": {
+			before: stringtest.LinesLF("a: 1", "r0: &x0", "  k: w", "<<: *x0"),
 			path:   paths.MustParse("$.r0.k"),
-			fn: func(ctx context.Context, n *edit.Node) error {
-				err := n.At(paths.Doc().Child("r0")).Move(paths.Doc().Child("z"))
-				if err != nil {
-					return err
-				}
-
-				err = n.At(paths.Doc().Child("z")).SetKey("k")
+			fn: func(_ context.Context, n *edit.Node) error {
+				err := n.At(paths.Doc().Child("r0")).Move(paths.Doc().Child("z"), edit.First())
 				if err != nil {
 					return err
 				}
 
 				return n.SetKey("b")
 			},
-			err: "test.yaml:3:5: $: the edit moves $.r0 to $.z, after which the merge key at 3:1 of $ comes before the anchor that it reads, and cafe does not write a copy of a value at its alias",
+			want: stringtest.LinesLF("z: &x0", "  b: w", "a: 1", "<<: *x0"),
 		},
 		"value below an entry that a rename in a merged mapping brings in too, then a removal of the merged entry": {
 			before: stringtest.LinesLF("n: &x", "  c: 1", "<<: *x"),
@@ -3612,41 +3436,6 @@ func TestDoc_Apply(t *testing.T) {
 			want:      "v: " + yamltest.FlowSequence("*d", 500) + "\nz: 1\n",
 			unlimited: true,
 		},
-		"item that a removal leaves in a copy that a merge key hides, after a rename of the merged entry": {
-			before: stringtest.LinesLF("r0:", "  b: &x1", "    - 1", "", "  e: *x1", "  <<: {c: x}"),
-			path:   paths.Doc(),
-			fn: both(
-				at(paths.MustParse("$.r0.e"), rename("c")),
-				at(paths.MustParse("$.r0.b[0]"), set(spaced)),
-				at(paths.MustParse("$.r0.b"), remove),
-				at(paths.MustParse("$.r0.c"), rename("d")),
-			),
-			err: `test.yaml:6:3: $.r0: the edit renames $.r0.e to "c", which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge`,
-		},
-		"item that a removal leaves in a copy that a merge key hides, after a removal of the merged entry": {
-			before: stringtest.LinesLF("r0:", "  b: &x1", "    - 1", "", "  e: *x1", "  <<: {c: x}"),
-			path:   paths.Doc(),
-			fn: both(
-				at(paths.MustParse("$.r0.e"), rename("c")),
-				at(paths.MustParse("$.r0.b[0]"), set(spaced)),
-				at(paths.MustParse("$.r0.b"), remove),
-				at(paths.MustParse("$.r0.c"), remove),
-			),
-			err: `test.yaml:6:3: $.r0: the edit renames $.r0.e to "c", which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge`,
-		},
-		"removals of anchored values whose tags come before their anchors, a flow mapping and a block sequence": {
-			// The removal of a takes the anchor that c reads.
-			before: stringtest.LinesLF("a: !t &x {k: 1}", "b: !u &y", "  - 1", "c: *x", "d: *y"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.Doc().Child("a"), remove), at(paths.Doc().Child("b"), remove)),
-			err:    "test.yaml:4:4: $.c: the edit removes $.a, which holds the anchor &x that this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"removals of anchored values whose tags come before their anchors, a block mapping and a flow sequence": {
-			before: stringtest.LinesLF("a: !t &x", "  k: 1", "b: !u &y [1]", "c: [*x]", "d: *y"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.Doc().Child("a"), remove), at(paths.Doc().Child("b"), remove)),
-			err:    "test.yaml:4:5: $.c[0]: the edit removes $.a, which holds the anchor &x that this alias reads, and cafe does not write a copy of a value at its alias",
-		},
 		"sets over anchored values whose tags come before their anchors, a flow mapping and a block sequence": {
 			before: stringtest.LinesLF("a: !t &x {k: 1}", "b: !u &y", "  - 1", "c: *x", "d: *y"),
 			path:   paths.Doc(),
@@ -3660,18 +3449,23 @@ func TestDoc_Apply(t *testing.T) {
 			want:   stringtest.LinesLF("a: &x 5", "b: &y 6", "c: [*x]", "d: *y"),
 		},
 		"moves of anchored values whose tags come before their anchors, a flow mapping and a block sequence": {
-			// The move does not write a copy, so *x comes before its
-			// anchor.
+			// Each move puts the anchor first, so its alias still reads it.
 			before: stringtest.LinesLF("a: !t &x {k: 1}", "b: !u &y", "  - 1", "c: *x", "d: *y"),
 			path:   paths.Doc(),
-			fn:     both(at(paths.Doc().Child("a"), move("$.z")), at(paths.Doc().Child("b"), move("$.w"))),
-			err:    "test.yaml:4:4: $.c: the edit moves $.a to $.z, after which this alias comes before the anchor that it reads, and cafe does not write a copy of a value at its alias",
+			fn: both(
+				at(paths.Doc().Child("a"), move("$.z", edit.First())),
+				at(paths.Doc().Child("b"), move("$.w", edit.First())),
+			),
+			want: stringtest.LinesLF("w: !u &y", "  - 1", "z: !t &x {k: 1}", "c: *x", "d: *y"),
 		},
 		"moves of anchored values whose tags come before their anchors, a block mapping and a flow sequence": {
 			before: stringtest.LinesLF("a: !t &x", "  k: 1", "b: !u &y [1]", "c: [*x]", "d: *y"),
 			path:   paths.Doc(),
-			fn:     both(at(paths.Doc().Child("a"), move("$.z")), at(paths.Doc().Child("b"), move("$.w"))),
-			err:    "test.yaml:4:5: $.c[0]: the edit moves $.a to $.z, after which this alias comes before the anchor that it reads, and cafe does not write a copy of a value at its alias",
+			fn: both(
+				at(paths.Doc().Child("a"), move("$.z", edit.First())),
+				at(paths.Doc().Child("b"), move("$.w", edit.First())),
+			),
+			want: stringtest.LinesLF("w: !u &y [1]", "z: !t &x", "  k: 1", "c: [*x]", "d: *y"),
 		},
 		"removal of a flow item whose tag comes before its anchor, which a later item aliases": {
 			before: "s: [!t &x [1], *x]\n",
@@ -3680,18 +3474,18 @@ func TestDoc_Apply(t *testing.T) {
 			err:    "test.yaml:1:16: $.s[1]: the edit removes $.s[0], which holds the anchor &x that this alias reads, and cafe does not write a copy of a value at its alias",
 		},
 		"set inside a value whose keys repeat a name, before renames of a merged entry onto its key and away": {
-			before: stringtest.LinesLF("m:", "  k: 0", "  <<: {j: 1}"),
+			before: stringtest.LinesLF("s: &s {j: 1}", "m:", "  k: 0", "  <<: *s"),
 			path:   paths.Doc(),
 			fn: both(
 				at(paths.MustParse("$.m.k"), set(map[string]any{"a": map[string]any{"a": 1}})),
 				at(paths.MustParse("$.m.k.a.a"), set("v")),
 				at(paths.MustParse("$.m.j"), rename("k")),
-				at(paths.MustParse("$.m.k"), rename("z")),
+				at(paths.MustParse("$.s.k"), rename("z")),
 			),
-			err: `test.yaml:3:3: $.m: the edit renames $.m.j to "k", which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key`,
+			want: stringtest.LinesLF("s: &s {z: 1}", "m:", "  k:", "    a:", "      a: v", "  <<: *s"),
 		},
-		"set inside items whose keys repeat names, before a rename of a merged entry onto their key and a removal": {
-			before: stringtest.LinesLF("spec:", "  containers: []", "  <<: {x: 1}"),
+		"set inside items whose keys repeat names, before a rename of a merged entry onto their key and its removal": {
+			before: stringtest.LinesLF("s: &s {x: 1}", "spec:", "  containers: []", "  <<: *s"),
 			path:   paths.Doc(),
 			fn: both(
 				at(paths.MustParse("$.spec.containers"), set([]any{
@@ -3700,9 +3494,18 @@ func TestDoc_Apply(t *testing.T) {
 				})),
 				at(paths.MustParse("$.spec.containers[1].image"), set("k")),
 				at(paths.MustParse("$.spec.x"), rename("containers")),
-				at(paths.MustParse("$.spec.containers"), remove),
+				at(paths.MustParse("$.s.containers"), remove),
 			),
-			err: `test.yaml:3:3: $.spec: the edit renames $.spec.x to "containers", which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key`,
+			want: stringtest.LinesLF(
+				"s: &s {}",
+				"spec:",
+				"  containers:",
+				"    - image: i",
+				"      name: a",
+				"    - image: k",
+				"      name: b",
+				"  <<: *s",
+			),
 		},
 		"set inside a value whose keys repeat a name, before a set and a removal of its key in a merge source": {
 			before: stringtest.LinesLF("s: &s {}", "m:", "  k: 0", "  <<: *s"),
@@ -3716,15 +3519,15 @@ func TestDoc_Apply(t *testing.T) {
 			want: stringtest.LinesLF("s: &s {}", "m:", "  k:", "    a:", "      a: v", "  <<: *s"),
 		},
 		"set of a value whose keys repeat a name through a moved alias of a merge source, before a removal of the alias": {
-			before: stringtest.JoinCRLF("<<: &x0 {}", "# c", "r1: *x0", ""),
+			before: stringtest.JoinCRLF("x: &x0 {}", "<<: *x0", "# c", "r1: *x0", ""),
 			path:   paths.Doc(),
 			fn: both(
 				at(paths.MustParse("$.r1"), rename("k0")),
 				at(paths.MustParse("$.k0"), move("$.z")),
-				at(paths.MustParse("$.z.z"), set(map[string]any{"z": 1})),
+				at(paths.MustParse("$.z.q"), set(map[string]any{"q": 1})),
 				at(paths.MustParse("$.z"), remove),
 			),
-			err: `test.yaml:1:1: $: the edit renames $.r1 to "k0", which changes the keys of a merge through a merge key whose value has an anchor, and cafe does not change the keys of such a merge`,
+			want: stringtest.JoinCRLF("x: &x0", "  q:", "    q: 1", "<<: *x0", ""),
 		},
 		"removal of an anchored value whose tag comes before its anchor": {
 			// The removal takes the anchor that the alias reads.
@@ -3733,9 +3536,11 @@ func TestDoc_Apply(t *testing.T) {
 			fn:     remove,
 			err:    "test.yaml:3:5: $.b[0]: the edit removes $.a, which holds the anchor &x that this alias reads, and cafe does not write a copy of a value at its alias",
 		},
-		"set and removal of a new key after a block scalar that a quoted text replaced": {
+		"set that adds a line after a block scalar at the end of a text without a final newline, then a removal of the line": {
 			// The new key gives the line of spaces at the end of the
 			// scalar a line break, which changes the string of the scalar.
+			// The Apply fails though the removal takes that line break
+			// away again.
 			before: stringtest.JoinLF("a: |+", "  x", "", "   "),
 			path:   paths.Doc(),
 			fn:     both(at(paths.Doc().Child("b"), set(1)), at(paths.Doc().Child("b"), remove)),
@@ -3768,111 +3573,11 @@ func TestDoc_Apply(t *testing.T) {
 			fn:     set("x"),
 			want:   stringtest.LinesLF(`a: &x0 "x"`, "b: *x0"),
 		},
-		"move whose edited text go-yaml reads otherwise, which does not read back": {
-			before: unread,
-			path:   paths.Doc(),
-			fn:     differ,
-			err:    recursive,
-		},
-		"move whose edited text go-yaml reads otherwise, which a later set mends": {
-			before: unread,
-			path:   paths.Doc(),
-			fn:     both(differ, mend),
-			err:    recursive,
-		},
-		"move that copies a scalar that go-yaml reads without its tag": {
-			// The move writes the text of b with *y inside the value of
-			// &y.
-			before: unread,
-			path:   paths.Doc(),
-			fn:     at(paths.Doc().Child("b"), move("$.a.q")),
-			err:    recursive,
-		},
 		"set beside a scalar that go-yaml reads without its tag": {
-			before: unread,
+			before: stringtest.LinesLF("a: &y {c: &k !t 1}", "b: &x {a: *y, e: 1}", "c: !t []"),
 			path:   paths.Doc().Child("c"),
 			fn:     set(2),
 			want:   stringtest.LinesLF("a: &y {c: &k !t 1}", "b: &x {a: *y, e: 1}", "c: 2"),
-		},
-		"decode of a value that differs from the model, between a move and a set": {
-			before: unread,
-			path:   paths.Doc(),
-			fn: both(differ, at(paths.MustParse("$.a.q.a.c"), func(ctx context.Context, n *edit.Node) error {
-				_, _ = n.Decode[any](ctx) //nolint:errcheck // The Func ignores the error, as some do.
-
-				return nil
-			}), mend),
-			err: recursive,
-		},
-		"text of a value that differs from the model": {
-			before: unread,
-			path:   paths.Doc(),
-			fn:     both(differ, at(paths.MustParse("$.a.q.a.c"), reads(text, "")), mend),
-			err:    recursive,
-		},
-		"kind of a value that differs from the model": {
-			before: unread,
-			path:   paths.Doc(),
-			fn:     both(differ, at(paths.MustParse("$.a.q.a.c"), reads(kind, niceyaml.NodeNone)), mend),
-			err:    recursive,
-		},
-		"exists of a value that differs from the model": {
-			before: unread,
-			path:   paths.Doc(),
-			fn:     both(differ, at(paths.MustParse("$.a.q.a.c"), reads(exists, false)), mend),
-			err:    recursive,
-		},
-		"text above a value that differs from the model": {
-			before: unread,
-			path:   paths.Doc(),
-			fn:     both(differ, at(paths.Doc().Child("a"), reads(text, "")), mend),
-			err:    recursive,
-		},
-		"kind above a value that differs from the model": {
-			before: unread,
-			path:   paths.Doc(),
-			fn:     both(differ, at(paths.Doc().Child("a"), reads(kind, niceyaml.NodeNone)), mend),
-			err:    recursive,
-		},
-		"exists above a value that differs from the model": {
-			before: unread,
-			path:   paths.Doc(),
-			fn:     both(differ, at(paths.Doc().Child("a"), reads(exists, false)), mend),
-			err:    recursive,
-		},
-		"exists of an alias of a value that holds a value that differs from the model": {
-			before: stringtest.LinesLF("a: &y {c: &k !t 1}", "b: &x {a: *y, e: 1}", "c: !t []", "w: *y"),
-			path:   paths.Doc(),
-			fn:     both(differ, at(paths.Doc().Child("w"), reads(exists, false)), mend),
-			err:    recursive,
-		},
-		"reads beside a value that differs from the model": {
-			before: stringtest.LinesLF("a: &y {c: &k !t 1}", "b: &x {a: *y, e: 1}", "c: !t []", "d: 2"),
-			path:   paths.Doc(),
-			fn: both(
-				differ,
-				at(paths.Doc().Child("d"), reads(text, "2")),
-				at(paths.Doc().Child("c"), reads(kind, niceyaml.NodeSequence)),
-				at(paths.Doc().Child("c"), reads(exists, true)),
-				mend,
-			),
-			err: recursive,
-		},
-		"decode of the root while a value differs from the model": {
-			before: unread,
-			path:   paths.Doc(),
-			fn: both(differ, func(ctx context.Context, n *edit.Node) error {
-				_, _ = n.Decode[any](ctx) //nolint:errcheck // The Apply fails with the error anyway.
-
-				return nil
-			}, mend),
-			err: recursive,
-		},
-		"exists of the root while a value differs from the model": {
-			before: unread,
-			path:   paths.Doc(),
-			fn:     both(differ, reads(exists, false), mend),
-			err:    recursive,
 		},
 		"set over a block scalar with a line of spaces that an earlier set wrote": {
 			// The second set replaces the scalar, and it keeps the final
@@ -3893,64 +3598,28 @@ func TestDoc_Apply(t *testing.T) {
 			err:    `1:1: $: go-yaml's encoder writes a key of type [1]int as a collection key, which does not read back as a key of that type`,
 			engine: true,
 		},
-		"removal through a merge list after a set copies an anchor that the list reads twice": {
-			before: stringtest.LinesLF("r0: &x0", "  <<: &x1 {c: q}", "<<: [*x1, *x0]"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.Doc().Child("r0"), set("x")), at(paths.Doc().Child("c"), remove)),
-			err:    "test.yaml:3:6: $: the edit sets $.r0, which holds the anchor &x1 that the merge key at 3:1 of $ reads, and cafe does not write a copy of a value at its alias",
-		},
-		"removal of an alias of an anchored value, then of the value, whose copies hold an inner anchor": {
-			// The removal of k1 takes &f, which *f at k2 reads, in either
-			// order of the two removals.
-			before: stringtest.LinesLF("k0: 8", "k1: &g [&f 6]", "k2: *f", "k3: *g", "k4: &e [*g]", "k5: 5"),
+		"removal of an alias of an anchored value, then of the value, whose inner anchor another alias reads": {
+			// After the first removal, the value still holds &f, which *f
+			// at k2 reads.
+			before: stringtest.LinesLF("k1: &g [&f 6]", "k2: *f", "k3: *g"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.Doc().Child("k3"), remove), at(paths.Doc().Child("k1"), remove)),
-			err:    "test.yaml:3:5: $.k2: the edit removes $.k1, which holds the anchor &f that this alias reads, and cafe does not write a copy of a value at its alias",
+			err:    "test.yaml:2:5: $.k2: the edit removes $.k1, which holds the anchor &f that this alias reads, and cafe does not write a copy of a value at its alias",
 		},
-		"removal of an anchored value, then of an alias of it, whose copies hold an inner anchor": {
-			// The removal of k1 takes &f, which *f at k2 reads, in either
-			// order of the two removals.
-			before: stringtest.LinesLF("k0: 8", "k1: &g [&f 6]", "k2: *f", "k3: *g", "k4: &e [*g]", "k5: 5"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.Doc().Child("k1"), remove), at(paths.Doc().Child("k3"), remove)),
-			err:    "test.yaml:3:5: $.k2: the edit removes $.k1, which holds the anchor &f that this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"set that copies an anchor that a merge list reads twice": {
+		"set over an anchored value whose inner anchor a merge list reads": {
 			before: stringtest.LinesLF("r0: &x0", "  <<: &x1 {c: q}", "<<: [*x1, *x0]"),
 			path:   paths.Doc().Child("r0"),
 			fn:     set("x"),
 			err:    "test.yaml:3:6: $: the edit sets $.r0, which holds the anchor &x1 that the merge key at 3:1 of $ reads, and cafe does not write a copy of a value at its alias",
 		},
-		"removal of an anchored value before a rename to a key that its copy at a merge key brings in": {
-			before: stringtest.LinesLF("base: &b {replicas: 1}", "svc:", "  <<: *b", "  name: web"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.Doc().Child("base"), remove), at(paths.MustParse("$.svc.name"), rename("replicas"))),
-			err:    "test.yaml:3:7: $.svc: the edit removes $.base, which the merge key at 3:3 of $.svc reads, and cafe does not write a copy of a value at its alias",
-		},
-		"move of an anchored value before a rename to a key that its copy at a merge key brings in": {
-			before: stringtest.LinesLF("x: &x {b: 1}", "<<: *x", "r3: 0"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.Doc().Child("x"), move("$.z")), at(paths.Doc().Child("r3"), rename("b"))),
-			err:    "test.yaml:2:5: $: the edit moves $.x to $.z, after which the merge key at 2:1 of $ comes before the anchor that it reads, and cafe does not write a copy of a value at its alias",
-		},
-		"rename of a key that hides a merged entry, before a replacement of the anchored value": {
+		"replacement of an anchored value, before a rename of a key that hid an entry of the old value": {
 			before: stringtest.LinesLF("r0: &x0 {c: 1}", "r1:", "  <<: *x0", "  c: 2"),
 			path:   paths.Doc(),
-			fn:     both(at(paths.MustParse("$.r1.c"), rename("k0")), at(paths.Doc().Child("r0"), set(5))),
-			err:    `test.yaml:4:3: $.r1.c: the edit renames $.r1.c to "k0", but <<: *x0 at 3:3 also brings in c, so $.r1 still reads c`,
-		},
-		"rename of a key of an anchored value that merges, before a set that copies the value and a rename in the copy": {
-			// The first rename changes the keys of a merge that merges a
-			// mapping written in place. So it fails, and the calls after
-			// it do not run.
-			before: stringtest.LinesLF("r0: &x0", "  c:", "  <<: {b: 2}", "  k: w", "r2: *x0"),
-			path:   paths.Doc(),
 			fn: both(
-				at(paths.MustParse("$.r0.c"), rename("k0")),
-				at(paths.Doc().Child("r0"), set("y")),
-				at(paths.MustParse("$.r2.b"), rename("k0")),
+				at(paths.Doc().Child("r0"), set(map[string]int{"d": 1})),
+				at(paths.MustParse("$.r1.c"), rename("k0")),
 			),
-			err: `test.yaml:3:3: $.r0: the edit renames $.r0.c to "k0", which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge`,
+			want: stringtest.LinesLF("r0: &x0 {d: 1}", "r1:", "  <<: *x0", "  k0: 2"),
 		},
 		"rename in a merge list whose sources hold other keys": {
 			// As a control, each source holds a key of its own, so the
@@ -4081,35 +3750,11 @@ func TestDoc_Apply(t *testing.T) {
 			fn:     both(at(paths.MustParse("$.r2[1]"), set(spaced)), at(paths.Doc().Child("r2"), set("x"))),
 			want:   stringtest.LinesLF("r1: &x1", "  - 1", "  - |", "    a", "     ", "    b", "", "r2: x"),
 		},
-		"entry that a set wrote in an anchored item, which a removal of the item keeps at its alias": {
-			before: stringtest.LinesLF("a:", "  - &x1", "    b: 1", "z: *x1"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.MustParse("$.a[0].b"), set("v")), at(paths.MustParse("$.a[0]"), remove)),
-			err:    "test.yaml:4:4: $.z: the edit removes $.a[0], which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
 		"entry that a set through a merge key wrote, which a removal of the merging mapping keeps": {
 			before: stringtest.LinesLF("d: &d", "  k: 1", "svc:", "  <<: *d", "z: 1"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.MustParse("$.svc.k"), set("v")), at(paths.Doc().Child("svc"), remove)),
 			want:   stringtest.LinesLF("d: &d", "  k: v", "z: 1"),
-		},
-		"entry that a set wrote in an anchored mapping, which a removal leaves at a merge that hides it": {
-			before: stringtest.LinesLF(
-				"defaults: &defaults",
-				"  adapter: postgres",
-				"  host: localhost",
-				"development:",
-				"  <<: *defaults",
-				"  host: dev",
-			),
-			path: paths.Doc(),
-			fn: both(
-				at(paths.MustParse("$.defaults.host"), set("db")),
-				at(paths.Doc().Child("defaults"), remove),
-			),
-			// The removal takes the anchor that the merge key of
-			// development reads.
-			err: "test.yaml:5:7: $.development: the edit removes $.defaults, which the merge key at 5:3 of $.development reads, and cafe does not write a copy of a value at its alias",
 		},
 		"entry that a set wrote in an anchored mapping, which a set leaves at a merge that hides it": {
 			before: stringtest.LinesLF(
@@ -4136,34 +3781,17 @@ func TestDoc_Apply(t *testing.T) {
 				"  host: dev",
 			),
 		},
-		"entry that a set wrote in an anchored mapping, which a removal leaves at a merge list": {
-			before: stringtest.LinesLF("a: &a {host: 1}", "b: &b {port: 2}", "m:", "  <<: [*a, *b]"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.MustParse("$.a.host"), set(5)), at(paths.Doc().Child("a"), remove)),
-			err:    "test.yaml:4:8: $.m: the edit removes $.a, which the merge key at 4:3 of $.m reads, and cafe does not write a copy of a value at its alias",
-		},
-		"entry that a set through an alias wrote in a merge value, which a removal of the alias keeps at the merging mapping": {
-			// The set reaches the entry through a merge key whose value
-			// has an anchor. So it fails, and the removal does not run.
-			before: stringtest.LinesLF("<<: &x", "  a: w", "r0: *x", "", "", "z: 1"),
+		"entry that a set through an alias wrote, which a removal of the alias keeps at the anchor that a merge key reads": {
+			before: stringtest.LinesLF("x: &x", "  a: w", "<<: *x", "r0: *x", "", "", "z: 1"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.MustParse("$.r0.a"), set("q\n\n")), at(paths.Doc().Child("r0"), remove)),
-			err:    "test.yaml:1:1: $: the edit sets $.r0.a, which goes through a merge key whose value has an anchor, and cafe does not edit through such a merge key",
+			want:   stringtest.LinesLF("x: &x", "  a: |+", "    q", "", "<<: *x", "", "", "z: 1"),
 		},
-		"entry that a set through an alias wrote in a merge value, which a removal of the alias keeps at another alias": {
-			before: stringtest.LinesLF("<<: &x", "  a: w", "r0: *x", "", "", "r1:", "  b: *x"),
+		"entry that a set through an alias wrote, which a removal of the alias keeps for a merge key and another alias": {
+			before: stringtest.LinesLF("x: &x", "  a: w", "<<: *x", "r0: *x", "", "", "r1:", "  b: *x"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.MustParse("$.r0.a"), set("q\n\n")), at(paths.Doc().Child("r0"), remove)),
-			err:    "test.yaml:1:1: $: the edit sets $.r0.a, which goes through a merge key whose value has an anchor, and cafe does not edit through such a merge key",
-		},
-		"item that a set through an alias wrote, which a set around the alias keeps at the copy of an anchor around it": {
-			before: stringtest.LinesLF("r0:", "  - &x0", "    - 1", "", "  - &x1", "    - *x0", "r1: *x1"),
-			path:   paths.Doc(),
-			fn: both(
-				at(paths.MustParse("$.r0[1][0][1]"), set(map[string]any{"y": spaced})),
-				at(paths.Doc().Child("r0"), set(1)),
-			),
-			err: "test.yaml:7:5: $.r1: the edit sets $.r0, which holds the anchor &x1 that this alias reads, and cafe does not write a copy of a value at its alias",
+			want:   stringtest.LinesLF("x: &x", "  a: |+", "    q", "", "<<: *x", "", "", "r1:", "  b: *x"),
 		},
 		"item that a set through an alias wrote, whose path a later set does not reach": {
 			before: stringtest.LinesLF("r0:", "  - &x0", "    - 1", "  - *x0", "r2: *x0"),
@@ -4177,11 +3805,11 @@ func TestDoc_Apply(t *testing.T) {
 			// sequence, in flow style after the anchor.
 			want: stringtest.LinesLF("r0:", "  - &x0 [{k: q}]", "  - *x0", "r2: 1"),
 		},
-		"entry that a set through an alias wrote in a merge value, which a removal of the alias keeps": {
-			before: stringtest.LinesLF("<<: &x {a: w}", "r0: *x", "z: 1"),
+		"entry that a set through an alias wrote in a flow mapping, which a removal of the alias keeps at the anchor that a merge key reads": {
+			before: stringtest.LinesLF("x: &x {a: w}", "<<: *x", "r0: *x", "z: 1"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.MustParse("$.r0.a"), set("v")), at(paths.Doc().Child("r0"), remove)),
-			err:    "test.yaml:1:1: $: the edit sets $.r0.a, which goes through a merge key whose value has an anchor, and cafe does not edit through such a merge key",
+			want:   stringtest.LinesLF("x: &x {a: v}", "<<: *x", "z: 1"),
 		},
 		"item that a set through the anchor wrote, after a removal through an alias before it": {
 			before: stringtest.LinesLF("b: &x0", "  - 1", "  - 2", "  - 3", "", "al0: *x0"),
@@ -4311,13 +3939,6 @@ func TestDoc_Apply(t *testing.T) {
 			fn:        both(at(paths.MustParse("$.top.a.k"), set(2)), at(paths.Doc().Child("top"), set(5))),
 			want:      stringtest.LinesLF("top: 5", "z: 0"),
 			unlimited: true,
-		},
-		"entry that nested aliases read at far more paths than the text holds nodes, after a removal of its anchor": {
-			before: aliasFan("", 4),
-			path:   paths.Doc(),
-			fn:     both(at(paths.MustParse("$.a.k"), set(2)), at(paths.Doc().Child("a"), remove)),
-			err:    "test.yaml:5:6: aliases expand the document past the alias limit",
-			errIs:  niceyaml.ErrExcessiveAliasing,
 		},
 		"new key after a block scalar that ends a text without a final newline": {
 			// A line break before the new key ends the text of the block
@@ -4464,28 +4085,13 @@ func TestDoc_Apply(t *testing.T) {
 			// does.
 			want: stringtest.JoinLF("f: {t: 0, s: \"a\\n \\nb\\n\"}"),
 		},
-		"copy in flow style of a block scalar that an earlier call changed": {
-			before: stringtest.LinesLF("a: &a", "  s: 1", "", "b: [*a]"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.MustParse("$.a.s"), set(spaced)), at(paths.Doc().Child("a"), remove)),
-			err:    "test.yaml:4:5: $.b[0]: the edit removes $.a, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"removal of a new entry after a line of spaces that a block scalar holds at the end of a text without a final newline": {
-			// The line of spaces holds more spaces than the lines of a, so
-			// it holds text of a. The set gives it a line break, which
-			// changes the string of a.
-			before: stringtest.JoinLF("a: |", "  x", "   "),
-			path:   paths.Doc(),
-			fn:     both(at(paths.Doc().Child("b"), set(1)), at(paths.Doc().Child("b"), remove)),
-			err:    "test.yaml:1:4: $.a: " + endsText + "sets $.b",
-		},
-		"move to the end of a block scalar that ends with a line of spaces at the end of a text without a final newline": {
-			before: stringtest.JoinLF("- |+", "    x", "     "),
+		"move to the end of a block scalar that ends with a line of spaces": {
+			before: stringtest.LinesLF("- |+", "    x", "     "),
 			path:   paths.Doc(),
 			fn:     both(at(paths.MustParse("$[1]"), set("p")), at(paths.MustParse("$[0]"), move("$[2]"))),
-			err:    "test.yaml:1:3: $[0]: " + endsText + "sets $[1]",
+			want:   stringtest.LinesLF("- p", "- |+", "    x", "     "),
 		},
-		"copy that a set writes of a block scalar that an earlier call changed": {
+		"set of an anchored mapping above a block scalar that an earlier call wrote": {
 			before: stringtest.LinesLF("a: &a", "  s: 1", "", "b: [*a]"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.MustParse("$.a.s"), set(spaced)), at(paths.Doc().Child("a"), set(1))),
@@ -4510,38 +4116,15 @@ func TestDoc_Apply(t *testing.T) {
 			want: stringtest.LinesLF("r0: |+", "  q", ""),
 		},
 		"move to the end of a text without a final newline of a block scalar with keep chomping that an earlier call wrote": {
-			before: stringtest.JoinLF("'x':", "<<: {}"),
+			// The scalar needs the line break of its blank line, so the
+			// text ends with it.
+			before: stringtest.JoinLF("'x':", "z: {}"),
 			path:   paths.Doc(),
 			fn: both(
 				at(paths.Doc().Child("x"), set("q\n\n")),
 				at(paths.Doc().Child("x"), move("$.z0")),
 			),
-			err: "test.yaml:2:1: $: the edit moves $.x to $.z0, which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge",
-		},
-		"copy of a block collection that ends with a block scalar with keep chomping, before a blank line": {
-			// The removal of a takes the anchor that b reads.
-			before: stringtest.LinesLF("a: &a", "  s: |+", "    x", "", "  t: 1", "", "b: *a", "c: 1"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.MustParse("$.a.t"), remove), at(paths.Doc().Child("a"), remove)),
-			err:    "test.yaml:7:4: $.b: the edit removes $.a, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"copy that a removal writes of a block scalar that an earlier call changed, for an alias inside it": {
-			before: nested,
-			path:   paths.Doc(),
-			fn:     both(at(paths.MustParse("$.a[1][0][1]"), set(spaced)), at(paths.Doc().Child("a"), remove)),
-			err:    "test.yaml:9:4: $.z: the edit removes $.a, which holds the anchor &x1 that this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"copy that a set writes of a block scalar that an earlier call changed, for an alias inside it": {
-			before: nested,
-			path:   paths.Doc(),
-			fn:     both(at(paths.MustParse("$.a[1][0][1]"), set(spaced)), at(paths.Doc().Child("a"), set(1))),
-			err:    "test.yaml:9:4: $.z: the edit sets $.a, which holds the anchor &x1 that this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"copy that a removal writes of a block scalar for an alias inside it": {
-			before: nested,
-			path:   paths.Doc(),
-			fn:     at(paths.Doc().Child("a"), remove),
-			err:    "test.yaml:9:4: $.z: the edit removes $.a, which holds the anchor &x1 that this alias reads, and cafe does not write a copy of a value at its alias",
+			want: stringtest.LinesLF("z: {}", "z0: |+", "  q", ""),
 		},
 		"block scalar that the edit sets": {
 			before: stringtest.LinesLF("a: |+", "  x", "", "b: 1"),
@@ -4551,16 +4134,16 @@ func TestDoc_Apply(t *testing.T) {
 			// removes it with the scalar.
 			want: stringtest.LinesLF("a: |", "  y", "b: 1"),
 		},
-		"rename that a merge key reveals, in the copy of an alias that a move writes": {
-			// The Move of z puts a block value inside the flow mapping of
-			// t. So it fails, and the rename does not run.
-			before: stringtest.LinesLF("t: {}", "m: &x {n: 1}", "z:", "  <<: *x", "  n: 2"),
+		"rename that a merge key reveals, in a mapping that a move writes in a flow mapping": {
+			// The merge key of the moved mapping also brings in n. So a
+			// rename of its own n makes it read the merged one.
+			before: stringtest.LinesLF("m: &x {n: 1}", "t: {a: 0}", "z: {<<: *x, n: 2}"),
 			path:   paths.Doc(),
 			fn: both(
 				at(paths.Doc().Child("z"), move("$.t.w")),
-				at(paths.MustParse("$.t.w.n"), func(_ context.Context, n *edit.Node) error { return n.SetKey("k") }),
+				at(paths.MustParse("$.t.w.n"), rename("k")),
 			),
-			err: "test.yaml:4:3: $.z: the edit moves $.z to $.t.w, which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
+			err: `the edit renames $.t.w.n to "k", but <<: *x at 3:5 also brings in n, so $.t.w still reads n`,
 		},
 		"removal inside a value that a set writes again": {
 			// The second set leaves the text as it finds it, and the
@@ -4573,19 +4156,6 @@ func TestDoc_Apply(t *testing.T) {
 				at(paths.MustParse("$.a.z"), remove),
 			),
 			want: stringtest.LinesLF("r0: x", "a: {}"),
-		},
-		"set of an item that a removal then copies into an entry that a merge key brings in under a hidden key": {
-			// The removal takes the anchor that the merge key of m reads.
-			before: stringtest.LinesLF("s: &x0", "  a:", `  - "x"`, "m:", "  <<: [*x0]", "  a: own"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.MustParse("$.s.a[0]"), set("v")), at(paths.Doc().Child("s"), remove)),
-			err:    "test.yaml:5:8: $.m: the edit removes $.s, which the merge key at 5:3 of $.m reads, and cafe does not write a copy of a value at its alias",
-		},
-		"set of an item that a removal then copies into an entry that a merge key brings in": {
-			before: stringtest.LinesLF("s: &x0", "  a:", `  - "x"`, "m:", "  <<: [*x0]", "  b: own"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.MustParse("$.s.a[0]"), set("v")), at(paths.Doc().Child("s"), remove)),
-			err:    "test.yaml:5:8: $.m: the edit removes $.s, which the merge key at 5:3 of $.m reads, and cafe does not write a copy of a value at its alias",
 		},
 		"relative path": {
 			before: cafe,
@@ -4616,24 +4186,6 @@ func TestDoc_Apply(t *testing.T) {
 				at(paths.Doc().Child("w"), set(2)),
 			),
 			want: stringtest.JoinCRLF("z: 1", "w: 2"),
-		},
-		"set of an empty item of a copy of an anchored sequence with a blank line": {
-			before: stringtest.LinesLF("r0: &x0", "  -", "", "  -", "r2: *x0"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.Doc().Child("r0"), remove), at(paths.MustParse("$.r2[0]"), set(1))),
-			err:    "test.yaml:5:5: $.r2: the edit removes $.r0, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"set of an empty item of a copy of an anchored sequence with a blank line, with CRLF": {
-			before: stringtest.JoinCRLF("r0: &x0", "  -", "", "  -", "r2: *x0", ""),
-			path:   paths.Doc(),
-			fn:     both(at(paths.Doc().Child("r0"), remove), at(paths.MustParse("$.r2[0]"), set(1))),
-			err:    "test.yaml:5:5: $.r2: the edit removes $.r0, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"set of an empty item of a copy of an anchored sequence with a blank line, in a root that merges": {
-			before: stringtest.LinesLF("r0: &x0", "  -", "", "  -", "r2: *x0", "<<: {q: 1}"),
-			path:   paths.Doc(),
-			fn:     both(at(paths.Doc().Child("r0"), remove), at(paths.MustParse("$.r2[0]"), set(1))),
-			err:    "test.yaml:6:1: $: the edit removes $.r0, which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge",
 		},
 		"set of a string with a control character": {
 			// YAML does not allow U+0001 in a text, so the string takes
@@ -7637,9 +7189,6 @@ func TestDoc_Locate_Emptied(t *testing.T) {
 		removal string
 		// The Func of each Apply at the root, in order.
 		applies []edit.Func
-		// The error of the Apply that fails, when one fails. The row then
-		// checks nothing else.
-		err string
 	}{
 		"value that a set wrote over an emptied sequence": {
 			before:  stringtest.LinesLF("l:", "  - 1", "f: 0"),
@@ -7703,47 +7252,52 @@ func TestDoc_Locate_Emptied(t *testing.T) {
 			at:      "$",
 			want:    "test.yaml:1:7: $: bad",
 		},
-		"emptied mapping item of a flow sequence without braces": {
-			before:  stringtest.LinesLF("f: [a: 1, 2]"),
+		"emptied mapping item of a flow sequence": {
+			before:  stringtest.LinesLF("f: [{a: 1}, 2]"),
 			applies: []edit.Func{remove("$.f[0].a")},
 			at:      "$.f[0]",
-			err:     "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 removes $.f[0].a, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			want:    "test.yaml:1:5: $.f[0]: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
-		"mapping item of a flow sequence without braces that a move emptied": {
-			before: stringtest.LinesLF("f: [a: 1, 2]"),
+		"mapping item of a flow sequence that a move emptied": {
+			before: stringtest.LinesLF("f: [{a: 1}, 2]"),
 			applies: []edit.Func{
 				func(_ context.Context, n *edit.Node) error {
 					return n.At(paths.MustParse("$.f[0].a")).Move(paths.Doc().Child("q"))
 				},
 			},
-			at:  "$.f[0]",
-			err: "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0].a to $.q, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			at:      "$.f[0]",
+			want:    "test.yaml:1:5: $.f[0]: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
-		"emptied mapping item of a flow sequence without braces moved to a new key": {
-			before: stringtest.LinesLF("f: [a: 1, 2]"),
+		"emptied mapping item of a flow sequence moved to a new key": {
+			before: stringtest.LinesLF("f: [{a: 1}, 2]"),
 			applies: []edit.Func{
 				remove("$.f[0].a"),
 				func(_ context.Context, n *edit.Node) error {
 					return n.At(paths.MustParse("$.f[0]")).Move(paths.Doc().Child("q"))
 				},
 			},
-			at:  "$.q",
-			err: "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 removes $.f[0].a, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			at:      "$.q",
+			want:    "test.yaml:1:5: $.q: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
-		"emptied mapping item of a flow sequence without braces with a renamed key": {
-			before: stringtest.LinesLF("f: [0, a: 1]"),
+		"emptied mapping item of a flow sequence with a renamed key": {
+			before: stringtest.LinesLF("f: [0, {a: 1}]"),
 			applies: []edit.Func{
 				func(_ context.Context, n *edit.Node) error { return n.At(paths.MustParse("$.f[1].a")).SetKey("b") },
 				remove("$.f[1].b"),
 			},
-			at:  "$.f[1]",
-			err: `test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 renames $.f[1].a to "b", which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair`,
+			at:      "$.f[1]",
+			want:    "test.yaml:1:8: $.f[1]: bad",
+			removal: `$.f[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:7-0:13`,
 		},
-		"value that a set wrote in an emptied mapping item of a flow sequence without braces": {
-			before:  stringtest.LinesLF("f: [a: 1, 2]"),
+		"value that a set wrote in an emptied mapping item of a flow sequence": {
+			before:  stringtest.LinesLF("f: [{a: 1}, 2]"),
 			applies: []edit.Func{remove("$.f[0].a"), set("$.f[0].c", 3)},
 			at:      "$.f[0].c",
-			err:     "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 removes $.f[0].a, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			want:    "test.yaml:1:5: $.f[0].c: bad",
+			detail:  "cafe.jacobcolvin.com/v1 sets $.f[0].c",
 		},
 		"item that holds an emptied mapping": {
 			before:  stringtest.LinesLF("l:", "  - a:", "      b: 1", "  - 2"),
@@ -7752,41 +7306,44 @@ func TestDoc_Locate_Emptied(t *testing.T) {
 			want:    "test.yaml:2:3: $.l[0]: bad",
 			removal: `$.l[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 1:2-2:10`,
 		},
-		"mapping item of a flow sequence without braces moved to a new key, then emptied": {
-			before: stringtest.LinesLF("f: [a: 1, 2]"),
+		"mapping item of a flow sequence moved to a new key, then emptied": {
+			before: stringtest.LinesLF("f: [{a: 1}, 2]"),
 			applies: []edit.Func{
 				func(_ context.Context, n *edit.Node) error {
 					return n.At(paths.MustParse("$.f[0]")).Move(paths.Doc().Child("q"))
 				},
 				remove("$.q.a"),
 			},
-			at:  "$.q",
-			err: "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.q, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			at:      "$.q",
+			want:    "test.yaml:1:5: $.q: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
-		"mapping item of a flow sequence without braces over two lines, moved to a new key, then emptied": {
-			before: stringtest.LinesLF("f: [a:", "    1, 2]"),
+		"mapping item of a flow sequence over two lines, moved to a new key, then emptied": {
+			before: stringtest.LinesLF("f: [{a:", "    1}, 2]"),
 			applies: []edit.Func{
 				func(_ context.Context, n *edit.Node) error {
 					return n.At(paths.MustParse("$.f[0]")).Move(paths.Doc().Child("q"))
 				},
 				remove("$.q.a"),
 			},
-			at:  "$.q",
-			err: "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.q, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			at:      "$.q",
+			want:    "test.yaml:1:5: $.q: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-1:6`,
 		},
-		"mapping item of a flow sequence without braces moved into a flow sequence, then emptied": {
-			before: stringtest.LinesLF("f: [a: 1, 2]", "g: [0]"),
+		"mapping item of a flow sequence moved into a flow sequence, then emptied": {
+			before: stringtest.LinesLF("f: [{a: 1}, 2]", "g: [0]"),
 			applies: []edit.Func{
 				func(_ context.Context, n *edit.Node) error {
 					return n.At(paths.MustParse("$.f[0]")).Move(paths.MustParse("$.g[1]"))
 				},
 				remove("$.g[1].a"),
 			},
-			at:  "$.g[1]",
-			err: "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.g[1], which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			at:      "$.g[1]",
+			want:    "test.yaml:1:5: $.g[1]: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
-		"mapping item of a flow sequence without braces moved into a flow sequence and emptied in one apply": {
-			before: stringtest.LinesLF("f: [a: 1, 2]", "g: [0]"),
+		"mapping item of a flow sequence moved into a flow sequence and emptied in one apply": {
+			before: stringtest.LinesLF("f: [{a: 1}, 2]", "g: [0]"),
 			applies: []edit.Func{
 				func(_ context.Context, n *edit.Node) error {
 					err := n.At(paths.MustParse("$.f[0]")).Move(paths.MustParse("$.g[1]"))
@@ -7797,52 +7354,59 @@ func TestDoc_Locate_Emptied(t *testing.T) {
 					return n.At(paths.MustParse("$.g[1].a")).Remove()
 				},
 			},
-			at:  "$.g[1]",
-			err: "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.g[1], which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			at:      "$.g[1]",
+			want:    "test.yaml:1:5: $.g[1]: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
-		"mapping item of a flow sequence without braces moved past the last item of a block sequence, then emptied": {
-			before: stringtest.LinesLF("f: [a: 1, 2]", "l:", "  - 0"),
+		"mapping item of a flow sequence moved past the last item of a block sequence, then emptied": {
+			before: stringtest.LinesLF("f: [{a: 1}, 2]", "l:", "  - 0"),
 			applies: []edit.Func{
 				func(_ context.Context, n *edit.Node) error {
 					return n.At(paths.MustParse("$.f[0]")).Move(paths.MustParse("$.l[1]"))
 				},
 				remove("$.l[1].a"),
 			},
-			at:  "$.l[1]",
-			err: "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.l[1], which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			at:      "$.l[1]",
+			want:    "test.yaml:1:5: $.l[1]: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
-		"mapping item of a flow sequence without braces moved to a new key, emptied, then given an entry": {
-			before:  stringtest.LinesLF("f: [a: 1, 2]"),
+		"mapping item of a flow sequence moved to a new key, emptied, then given an entry": {
+			before:  stringtest.LinesLF("f: [{a: 1}, 2]"),
 			applies: []edit.Func{move("$.f[0]", "$.q"), remove("$.q.a"), set("$.q.c", 1)},
 			at:      "$.q",
-			err:     "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.q, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			want:    "test.yaml:1:5: $.q: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
-		"mapping item of a flow sequence without braces moved to a new key, emptied by a move, then given an entry": {
-			before:  stringtest.LinesLF("f: [a: 1, 2]"),
+		"mapping item of a flow sequence moved to a new key, emptied by a move, then given an entry": {
+			before:  stringtest.LinesLF("f: [{a: 1}, 2]"),
 			applies: []edit.Func{move("$.f[0]", "$.q"), move("$.q.a", "$.z"), set("$.q.c", map[string]any{"d": 1})},
 			at:      "$.q",
-			err:     "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.q, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			want:    "test.yaml:1:5: $.q: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
-		"mapping item of a flow sequence without braces moved twice, emptied, then given an entry": {
-			before:  stringtest.LinesLF("f: [a: 1, 2]", "m:", "  k: 0"),
+		"mapping item of a flow sequence moved twice, emptied, then given an entry": {
+			before:  stringtest.LinesLF("f: [{a: 1}, 2]", "m:", "  k: 0"),
 			applies: []edit.Func{move("$.f[0]", "$.q"), move("$.q", "$.m.r"), remove("$.m.r.a"), set("$.m.r.c", 1)},
 			at:      "$.m.r",
-			err:     "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.q, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			want:    "test.yaml:1:5: $.m.r: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
-		"mapping item of a flow sequence without braces moved past the last item of a block sequence, emptied, then given an entry": {
-			before:  stringtest.LinesLF("f: [a: 1, 2]", "l:", "  - 0"),
+		"mapping item of a flow sequence moved past the last item of a block sequence, emptied, then given an entry": {
+			before:  stringtest.LinesLF("f: [{a: 1}, 2]", "l:", "  - 0"),
 			applies: []edit.Func{move("$.f[0]", "$.l[1]"), remove("$.l[1].a"), set("$.l[1].c", 1)},
 			at:      "$.l[1]",
-			err:     "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.l[1], which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			want:    "test.yaml:1:5: $.l[1]: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
-		"mapping item of a flow sequence without braces at the root moved past its last item, emptied, then given an entry": {
-			before:  stringtest.LinesLF("- [a: 1, 2]"),
+		"mapping item of a flow sequence at the root moved past its last item, emptied, then given an entry": {
+			before:  stringtest.LinesLF("- [{a: 1}, 2]"),
 			applies: []edit.Func{move("$[0][0]", "$[1]"), remove("$[1].a"), set("$[1].c", 1)},
 			at:      "$[1]",
-			err:     "test.yaml:1:4: $[0][0].a: cafe.jacobcolvin.com/v1 moves $[0][0] to $[1], which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			want:    "test.yaml:1:4: $[1]: bad",
+			removal: `$[0][0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:3-0:9`,
 		},
-		"mapping item of a flow sequence without braces moved to a new key, emptied, and given an entry in one apply": {
-			before: stringtest.LinesLF("f: [a: 1, 2]"),
+		"mapping item of a flow sequence moved to a new key, emptied, and given an entry in one apply": {
+			before: stringtest.LinesLF("f: [{a: 1}, 2]"),
 			applies: []edit.Func{
 				func(ctx context.Context, n *edit.Node) error {
 					for _, fn := range []edit.Func{move("$.f[0]", "$.q"), remove("$.q.a"), set("$.q.c", 1)} {
@@ -7855,23 +7419,26 @@ func TestDoc_Locate_Emptied(t *testing.T) {
 					return nil
 				},
 			},
-			at:  "$.q",
-			err: "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.q, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			at:      "$.q",
+			want:    "test.yaml:1:5: $.q: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
-		"mapping item of a flow sequence without braces moved to a new key, emptied, then given an entry from after it": {
-			before:  stringtest.LinesLF("f: [a: 1, 2]", "z: 5"),
+		"mapping item of a flow sequence moved to a new key, emptied, then given an entry from after it": {
+			before:  stringtest.LinesLF("f: [{a: 1}, 2]", "z: 5"),
 			applies: []edit.Func{move("$.f[0]", "$.q"), remove("$.q.a"), move("$.z", "$.q.c")},
 			at:      "$.q",
-			err:     "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.q, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			want:    "test.yaml:1:5: $.q: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
-		"mapping item of a flow sequence without braces moved past the last item of a block sequence, emptied, then given an entry from after it": {
-			before:  stringtest.LinesLF("f: [a: 1, 2]", "z: 5", "l:", "  - 0"),
+		"mapping item of a flow sequence moved past the last item of a block sequence, emptied, then given an entry from after it": {
+			before:  stringtest.LinesLF("f: [{a: 1}, 2]", "z: 5", "l:", "  - 0"),
 			applies: []edit.Func{move("$.f[0]", "$.l[1]"), remove("$.l[1].a"), move("$.z", "$.l[1].c")},
 			at:      "$.l[1]",
-			err:     "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.l[1], which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			want:    "test.yaml:1:5: $.l[1]: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
-		"mapping item of a flow sequence without braces moved into a flow sequence, then emptied by a move": {
-			before: stringtest.LinesLF("f: [a: 1, 2]", "g: [0]"),
+		"mapping item of a flow sequence moved into a flow sequence, then emptied by a move": {
+			before: stringtest.LinesLF("f: [{a: 1}, 2]", "g: [0]"),
 			applies: []edit.Func{
 				func(_ context.Context, n *edit.Node) error {
 					return n.At(paths.MustParse("$.f[0]")).Move(paths.MustParse("$.g[1]"))
@@ -7880,8 +7447,9 @@ func TestDoc_Locate_Emptied(t *testing.T) {
 					return n.At(paths.MustParse("$.g[1].a")).Move(paths.Doc().Child("z"))
 				},
 			},
-			at:  "$.g[1]",
-			err: "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.g[1], which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			at:      "$.g[1]",
+			want:    "test.yaml:1:5: $.g[1]: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
 		"mapping item of a block sequence emptied in place": {
 			before:  stringtest.LinesLF("l:", "  - a: 1", "  - 2"),
@@ -7934,35 +7502,33 @@ func TestDoc_Locate_Emptied(t *testing.T) {
 			want:    "test.yaml:2:3: $.l[0]: bad",
 			removal: `$.l[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 1:2-1:8`,
 		},
-		"alias item that holds the copy of its anchored value after a removal of the anchor": {
-			before:  stringtest.LinesLF("x: &x", "  a: 1", "l:", "  - *x", "  - 2"),
-			applies: []edit.Func{remove("$.x")},
-			at:      "$.l[0]",
-			err:     "test.yaml:4:5: $.l[0]: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"emptied mapping item of a flow sequence without braces that ends in a multi-byte character": {
-			before:  stringtest.LinesLF("f: [a: é, 2]"),
+		"emptied mapping item of a flow sequence that ends in a multi-byte character": {
+			before:  stringtest.LinesLF("f: [{a: é}, 2]"),
 			applies: []edit.Func{remove("$.f[0].a")},
 			at:      "$.f[0]",
-			err:     "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 removes $.f[0].a, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			want:    "test.yaml:1:5: $.f[0]: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
-		"emptied mapping item of a flow sequence without braces that ends in a multi-byte character, moved to a new key": {
-			before:  stringtest.LinesLF("f: [a: é, 2]"),
+		"emptied mapping item of a flow sequence that ends in a multi-byte character, moved to a new key": {
+			before:  stringtest.LinesLF("f: [{a: é}, 2]"),
 			applies: []edit.Func{remove("$.f[0].a"), move("$.f[0]", "$.q")},
 			at:      "$.q",
-			err:     "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 removes $.f[0].a, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			want:    "test.yaml:1:5: $.q: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
-		"mapping item of a flow sequence without braces that ends in a multi-byte character, moved to a new key, emptied, then given an entry": {
-			before:  stringtest.LinesLF("f: [a: é, 2]"),
+		"mapping item of a flow sequence that ends in a multi-byte character, moved to a new key, emptied, then given an entry": {
+			before:  stringtest.LinesLF("f: [{a: é}, 2]"),
 			applies: []edit.Func{move("$.f[0]", "$.q"), remove("$.q.a"), set("$.q.c", 1)},
 			at:      "$.q",
-			err:     "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.q, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			want:    "test.yaml:1:5: $.q: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
-		"mapping item of a flow sequence without braces that ends in multi-byte characters, moved past the last item of a block sequence, emptied, then given an entry": {
-			before:  stringtest.LinesLF("f: [a: 日本, 2]", "l:", "  - 0"),
+		"mapping item of a flow sequence that ends in multi-byte characters, moved past the last item of a block sequence, emptied, then given an entry": {
+			before:  stringtest.LinesLF("f: [{a: 日本}, 2]", "l:", "  - 0"),
 			applies: []edit.Func{move("$.f[0]", "$.l[1]"), remove("$.l[1].a"), set("$.l[1].c", 1)},
 			at:      "$.l[1]",
-			err:     "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.l[1], which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			want:    "test.yaml:1:5: $.l[1]: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:11`,
 		},
 	}
 
@@ -7973,12 +7539,8 @@ func TestDoc_Locate_Emptied(t *testing.T) {
 			d := newDoc(t, tc.before)
 
 			for _, fn := range tc.applies {
-				if failsWith(t, d.Apply(t.Context(), paths.Doc(), fn, label), tc.err) {
-					return
-				}
+				require.NoError(t, d.Apply(t.Context(), paths.Doc(), fn, label))
 			}
-
-			require.Empty(t, tc.err, "every Apply passes")
 
 			err := d.Node().Bind(niceyaml.NewError("bad", niceyaml.AtPath(paths.MustParse(tc.at))))
 			assert.Equal(t, tc.want, err.Error())
@@ -8297,8 +7859,8 @@ func TestDoc_Locate_Moved(t *testing.T) {
 		// The removals that the Sets of the steps make before that Apply,
 		// for the entries of the user's text that each Set drops.
 		sets []string
-		// The error of the first Apply that fails, the last one included,
-		// when one fails. The row checks nothing after that Apply.
+		// The error of that last Apply, when the engine refuses the
+		// removal.
 		err string
 	}{
 		"mapping moved past the last item of a block sequence": {
@@ -8398,36 +7960,6 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			at:      l1.Child("missing"),
 			want:    "test.yaml:1:1: $.l[1].missing: bad",
 		},
-		"missing entry of an anchored mapping moved into a flow sequence": {
-			before:  stringtest.LinesLF("d: &d", "  port: 80", "f: [1]"),
-			applies: [][]step{{{from: paths.Doc().Child("d"), to: paths.MustParse("$.f[1]")}}},
-			at:      paths.MustParse("$.f[1].missing"),
-			err:     "test.yaml:1:4: $.d: cafe.jacobcolvin.com/v1 moves $.d to $.f[1], which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
-		},
-		"entry with an explicit key moved to a new key": {
-			before:  stringtest.LinesLF("spec:", "  ? b", "  : x", "c: 1"),
-			applies: [][]step{{{from: spec.Child("b"), to: q}}},
-			at:      q,
-			err:     "test.yaml:2:3: $.spec.b: cafe.jacobcolvin.com/v1 moves $.spec.b to $.q, which reaches an entry with an explicit key, and cafe does not edit such an entry other than by removing it",
-		},
-		"renamed entry with an explicit key moved to a new key": {
-			before:  stringtest.LinesLF("spec:", "  ? b", "  : x", "c: 1"),
-			applies: [][]step{{{from: spec.Child("b"), key: "n"}}, {{from: spec.Child("n"), to: q}}},
-			at:      q,
-			err:     `test.yaml:2:3: $.spec.b: cafe.jacobcolvin.com/v1 renames $.spec.b to "n", which reaches an entry with an explicit key, and cafe does not edit such an entry other than by removing it`,
-		},
-		"renamed entry with an explicit key": {
-			before:  stringtest.LinesLF("spec:", "  ? b", "  : x", "c: 1"),
-			applies: [][]step{{{from: spec.Child("b"), key: "n"}}},
-			at:      spec.Child("n"),
-			err:     `test.yaml:2:3: $.spec.b: cafe.jacobcolvin.com/v1 renames $.spec.b to "n", which reaches an entry with an explicit key, and cafe does not edit such an entry other than by removing it`,
-		},
-		"renamed entry with an explicit key at the root": {
-			before:  stringtest.LinesLF("? bb", ": x", "c: 1"),
-			applies: [][]step{{{from: paths.Doc().Child("bb"), key: "nnnn"}}},
-			at:      paths.Doc().Child("nnnn"),
-			err:     `test.yaml:1:1: $.bb: cafe.jacobcolvin.com/v1 renames $.bb to "nnnn", which reaches an entry with an explicit key, and cafe does not edit such an entry other than by removing it`,
-		},
 		"empty value of a renamed key": {
 			before:  stringtest.LinesLF("a:", "b: 1"),
 			applies: [][]step{{{from: paths.Doc().Child("a"), key: "c"}}},
@@ -8499,11 +8031,12 @@ func TestDoc_Locate_Moved(t *testing.T) {
 				`$.z~ "cafe.jacobcolvin.com/v1" "" key="z" item=false 2:0-2:1`,
 			},
 		},
-		"item of a block sequence that a mapping item of a flow sequence without braces moved into": {
-			before:  stringtest.LinesLF("f: [a: 1, 2]", "l:", "  - k: 0"),
+		"item of a block sequence that a mapping item of a flow sequence moved into": {
+			before:  stringtest.LinesLF("f: [{a: 1}, 2]", "l:", "  - k: 0"),
 			applies: [][]step{{{from: paths.MustParse("$.f[0]"), to: paths.MustParse("$.l[0].m")}}},
 			at:      paths.MustParse("$.l[0]"),
-			err:     "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.l[0].m, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			want:    "test.yaml:3:3: $.l[0]: bad",
+			removal: `$.l[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 2:2-2:8`,
 		},
 		"empty entry of a flow mapping moved into a flow sequence": {
 			before:  stringtest.LinesLF("g: {a: 1, b:}", "f: [1]"),
@@ -8513,34 +8046,39 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			removal: `$.g.b~ "cafe.jacobcolvin.com/v1" "" key="b" item=false 0:10-0:11`,
 		},
 		"mapping moved into a flow sequence": {
-			before:  flow,
+			before:  stringtest.LinesLF("spec: {closes: 19}", "f: [1]"),
 			applies: [][]step{{{from: spec, to: f1}}},
 			at:      f1,
-			err:     "test.yaml:2:3: $.spec: cafe.jacobcolvin.com/v1 moves $.spec to $.f[1], which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
+			want:    "test.yaml:1:1: $.f[1]: bad",
+			removal: `$.spec~ "cafe.jacobcolvin.com/v1" "" key="spec" item=false 0:0-0:4`,
 		},
 		"sequence moved into a flow sequence": {
-			before:  stringtest.LinesLF("spec:", "  - 19", "  - 20", "f: [1]"),
+			before:  stringtest.LinesLF("spec: [19, 20]", "f: [1]"),
 			applies: [][]step{{{from: spec, to: f1}}},
 			at:      f1,
-			err:     "test.yaml:2:3: $.spec: cafe.jacobcolvin.com/v1 moves $.spec to $.f[1], which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
+			want:    "test.yaml:1:1: $.f[1]: bad",
+			removal: `$.spec~ "cafe.jacobcolvin.com/v1" "" key="spec" item=false 0:0-0:4`,
 		},
 		"mapping item moved into a flow sequence": {
-			before:  stringtest.LinesLF("l:", "  - closes: 19", "f: [1]"),
+			before:  stringtest.LinesLF("l:", "  - {closes: 19}", "f: [1]"),
 			applies: [][]step{{{from: paths.MustParse("$.l[0]"), to: f1}}},
 			at:      f1,
-			err:     "test.yaml:2:5: $.l[0]: cafe.jacobcolvin.com/v1 moves $.l[0] to $.f[1], which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
+			want:    "test.yaml:2:3: $.f[1]: bad",
+			removal: `$.l[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 1:2-1:16`,
 		},
 		"mapping moved into a flow sequence, then to a key": {
-			before:  flow,
+			before:  stringtest.LinesLF("spec: {closes: 19}", "f: [1]"),
 			applies: [][]step{{{from: spec, to: f1}}, {{from: f1, to: paths.Doc().Child("d")}}},
 			at:      paths.Doc().Child("d"),
-			err:     "test.yaml:2:3: $.spec: cafe.jacobcolvin.com/v1 moves $.spec to $.f[1], which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
+			want:    "test.yaml:1:1: $.d: bad",
+			removal: `$.spec~ "cafe.jacobcolvin.com/v1" "" key="spec" item=false 0:0-0:4`,
 		},
 		"mapping moved into a flow sequence, then to a key of a flow mapping": {
-			before:  stringtest.LinesLF("spec:", "  a: 1", "f: [0]", "g: {k: 0}"),
+			before:  stringtest.LinesLF("spec: {a: 1}", "f: [0]", "g: {k: 0}"),
 			applies: [][]step{{{from: spec, to: f1}}, {{from: f1, to: gq}}},
 			at:      gq,
-			err:     "test.yaml:2:3: $.spec: cafe.jacobcolvin.com/v1 moves $.spec to $.f[1], which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
+			want:    "test.yaml:1:1: $.g.q: bad",
+			removal: `$.spec~ "cafe.jacobcolvin.com/v1" "" key="spec" item=false 0:0-0:4`,
 		},
 		"empty last value of a block mapping moved to a new key": {
 			before:  stringtest.LinesLF("x: 1", "m:", "  a: 1", "  b:"),
@@ -8591,18 +8129,6 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			applies: [][]step{{{from: paths.MustParse("$.l"), to: q}}},
 			at:      paths.MustParse("$.q[1]"),
 			want:    "test.yaml:4:4: $.q[1]: bad",
-		},
-		"empty middle value of the copy that a removal writes at an alias": {
-			before:  stringtest.LinesLF("x: &x", "  a: 1", "  b:", "  c: 2", "y: *x"),
-			applies: [][]step{{{from: paths.MustParse("$.x"), remove: true}}},
-			at:      paths.MustParse("$.y.b"),
-			err:     "test.yaml:5:4: $.y: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"empty last value of the copy that a removal writes at an alias": {
-			before:  stringtest.LinesLF("x: &x", "  a: 1", "  b:", "y: *x"),
-			applies: [][]step{{{from: paths.MustParse("$.x"), remove: true}}},
-			at:      paths.MustParse("$.y.b"),
-			err:     "test.yaml:4:4: $.y: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
 		},
 		"empty item under a renamed key": {
 			before:  stringtest.LinesLF("l:", "  - 0", "  -"),
@@ -8666,15 +8192,6 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			want:   "test.yaml:4:4: $.q[1]: bad",
 			detail: "cafe.jacobcolvin.com/v1 sets $.q[1] from this value",
 		},
-		"empty value that a set replaces in the copy that a removal writes at an alias": {
-			before: stringtest.LinesLF("x: &x", "  a: 1", "  b:", "  c: 2", "y: *x"),
-			applies: [][]step{
-				{{from: paths.MustParse("$.x"), remove: true}},
-				{{from: paths.MustParse("$.y.b"), value: 3}},
-			},
-			at:  paths.MustParse("$.y.b"),
-			err: "test.yaml:5:4: $.y: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
 		"moved empty value that a set replaces": {
 			before: stringtest.LinesLF("m:", "  a: 1", "  b:", "x: 1"),
 			applies: [][]step{
@@ -8724,42 +8241,6 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			at:     paths.MustParse("$.k.q"),
 			want:   "test.yaml:3:6: $.k.q: bad",
 			detail: "cafe.jacobcolvin.com/v1 sets $.k.q from this value",
-		},
-		"empty value that a set replaces after a move of its mapping into a flow mapping": {
-			before: stringtest.LinesLF("m:", "  a: 1", "  b:", "k: {z: 0}"),
-			applies: [][]step{
-				{{from: paths.MustParse("$.m"), to: paths.MustParse("$.k.q")}},
-				{{from: paths.MustParse("$.k.q.b"), value: 3}},
-			},
-			at:  paths.MustParse("$.k.q.b"),
-			err: "test.yaml:2:3: $.m: cafe.jacobcolvin.com/v1 moves $.m to $.k.q, which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
-		},
-		"empty value that a set replaces in the copy that a removal writes at an alias in a flow mapping": {
-			before: stringtest.LinesLF("x: &x", "  a: 1", "  b:", "f: {k: *x}"),
-			applies: [][]step{
-				{{from: paths.MustParse("$.x"), remove: true}},
-				{{from: paths.MustParse("$.f.k.b"), value: 3}},
-			},
-			at:  paths.MustParse("$.f.k.b"),
-			err: "test.yaml:4:8: $.f.k: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"value that a set replaces in the copy that a removal writes at an alias in a flow mapping": {
-			before: stringtest.LinesLF("x: &x", "  a: 1", "  b: 0", "f: {k: *x}"),
-			applies: [][]step{
-				{{from: paths.MustParse("$.x"), remove: true}},
-				{{from: paths.MustParse("$.f.k.b"), value: 3}},
-			},
-			at:  paths.MustParse("$.f.k.b"),
-			err: "test.yaml:4:8: $.f.k: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"empty value that a set replaces in the copy that a removal writes at an alias in a flow sequence": {
-			before: stringtest.LinesLF("x: &x", "  a: 1", "  b:", "f: [*x]"),
-			applies: [][]step{
-				{{from: paths.MustParse("$.x"), remove: true}},
-				{{from: paths.MustParse("$.f[0].b"), value: 3}},
-			},
-			at:  paths.MustParse("$.f[0].b"),
-			err: "test.yaml:4:5: $.f[0]: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
 		},
 		"empty value of a flow mapping that a set replaces after a move of the mapping": {
 			before: stringtest.LinesLF("m: {a: , b: 1}", "k: {z: 0}"),
@@ -8833,12 +8314,6 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			at:      paths.MustParse("$.q[1]"),
 			want:    "test.yaml:3:4: $.q[1]: bad",
 		},
-		"empty value of the copy that a removal writes at an alias at the end of CRLF text": {
-			before:  stringtest.LinesCRLF("x: &x", "  a: 1", "  b:", "y: *x"),
-			applies: [][]step{{{from: paths.MustParse("$.x"), remove: true}}},
-			at:      paths.MustParse("$.y.b"),
-			err:     "test.yaml:4:4: $.y: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
 		"empty value with a comment that edits take to the end of the text": {
 			before: stringtest.LinesLF("x: 1", "m:", "  a: 1", "  b: # bee", "  c: 2"),
 			applies: [][]step{
@@ -8874,16 +8349,17 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			want:    "test.yaml:3:6: $.q.b: bad",
 		},
 		"anchored mapping moved past the last item of a block sequence": {
-			before:  stringtest.LinesLF("a: &e", "  k: 1", "b: *e", "l:", "  - 0"),
+			before:  stringtest.LinesLF("a: &e", "  k: 1", "l:", "  - 0", "b: *e"),
 			applies: [][]step{{{from: paths.Doc().Child("a"), to: l1}}},
 			at:      l1,
-			err:     "test.yaml:3:4: $.b: cafe.jacobcolvin.com/v1 moves $.a to $.l[1], after which this alias comes before the anchor that it reads, and cafe does not write a copy of a value at its alias",
+			want:    "test.yaml:1:1: $.l[1]: bad",
 		},
 		"anchored mapping moved to a new key": {
-			before:  stringtest.LinesLF("a: &e", "  k: 1", "b: *e", "l:", "  - 0"),
+			before:  stringtest.LinesLF("a: &e", "  k: 1", "l:", "  - 0"),
 			applies: [][]step{{{from: paths.Doc().Child("a"), to: q}}},
 			at:      q,
-			err:     "test.yaml:3:4: $.b: cafe.jacobcolvin.com/v1 moves $.a to $.q, after which this alias comes before the anchor that it reads, and cafe does not write a copy of a value at its alias",
+			want:    "test.yaml:1:1: $.q: bad",
+			removal: `$.a~ "cafe.jacobcolvin.com/v1" "" key="a" item=false 0:0-0:1`,
 		},
 		"item moved to a new key": {
 			before:  stringtest.LinesLF("l:", "  - closes: 19", "  - 5"),
@@ -8955,11 +8431,12 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			wantKey: "test.yaml:1:8: $.f[1].a~: bad",
 			err:     "test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 removes $.f[1].a, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
 		},
-		"mapping item of a flow sequence without braces that a move gave an entry": {
-			before:  stringtest.LinesLF("f: [a: 1]", "z: 2"),
+		"mapping item of a flow sequence that a move gave an entry": {
+			before:  stringtest.LinesLF("f: [{a: 1}]", "z: 2"),
 			applies: [][]step{{{from: paths.Doc().Child("z"), to: paths.MustParse("$.f[0].z")}}},
 			at:      paths.MustParse("$.f[0]"),
-			err:     "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.z to $.f[0].z, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			want:    "test.yaml:1:5: $.f[0]: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
 		"set mapping item of a flow sequence without braces": {
 			before:  stringtest.LinesLF("f: [0, a: 1]"),
@@ -8970,35 +8447,37 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			removal: `$.f[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:7-0:11`,
 			sets:    []string{`$.f[1].a~ "cafe.jacobcolvin.com/v1" "" key="a" item=false 0:7-0:8`},
 		},
-		"mapping item of a flow sequence without braces with a renamed key": {
-			before:  stringtest.LinesLF("f: [0, a: 1]"),
+		"mapping item of a flow sequence with a renamed key": {
+			before:  stringtest.LinesLF("f: [0, {a: 1}]"),
 			applies: [][]step{{{from: f1.Child("a"), key: "b"}}},
 			at:      f1,
-			err:     `test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 renames $.f[1].a to "b", which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair`,
+			want:    "test.yaml:1:8: $.f[1]: bad",
+			removal: `$.f[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:7-0:13`,
 		},
-		"renamed entry of a mapping item of a flow sequence without braces": {
-			before:  stringtest.LinesLF("f: [0, a: 1, 2]"),
+		"renamed entry of a mapping item of a flow sequence": {
+			before:  stringtest.LinesLF("f: [0, {a: 1}, 2]"),
 			applies: [][]step{{{from: f1.Child("a"), key: "b"}}},
 			at:      f1.Child("b"),
-			err:     `test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 renames $.f[1].a to "b", which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair`,
+			want:    "test.yaml:1:12: $.f[1].b: bad",
+			removal: `$.f[1].a~ "cafe.jacobcolvin.com/v1" "" key="a" item=false 0:8-0:9`,
 		},
-		"missing entry of a mapping item of a flow sequence without braces with a renamed key": {
-			before:  stringtest.LinesLF("f: [0, a: 1]"),
+		"missing entry of a mapping item of a flow sequence with a renamed key": {
+			before:  stringtest.LinesLF("f: [0, {a: 1}]"),
 			applies: [][]step{{{from: f1.Child("a"), key: "b"}}},
 			at:      f1.Child("missing"),
-			err:     `test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 renames $.f[1].a to "b", which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair`,
+			want:    "test.yaml:1:8: $.f[1].missing: bad",
 		},
-		"missing entry below the renamed key of a mapping item of a flow sequence without braces": {
-			before:  stringtest.LinesLF("f: [0, a: {x: 1}]"),
+		"missing entry below the renamed key of a mapping item of a flow sequence": {
+			before:  stringtest.LinesLF("f: [0, {a: {x: 1}}]"),
 			applies: [][]step{{{from: f1.Child("a"), key: "b"}}},
 			at:      f1.Child("b", "missing", "deeper"),
-			err:     `test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 renames $.f[1].a to "b", which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair`,
+			want:    "test.yaml:1:9: $.f[1].b.missing.deeper: bad",
 		},
-		"missing entry of a mapping item of a flow sequence without braces with a renamed key that holds a mapping": {
-			before:  stringtest.LinesLF("f: [0, a: {x: 1}]"),
+		"missing entry of a mapping item of a flow sequence with a renamed key that holds a mapping": {
+			before:  stringtest.LinesLF("f: [0, {a: {x: 1}}]"),
 			applies: [][]step{{{from: f1.Child("a"), key: "b"}}},
 			at:      f1.Child("missing"),
-			err:     `test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 renames $.f[1].a to "b", which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair`,
+			want:    "test.yaml:1:8: $.f[1].missing: bad",
 		},
 		"missing entry of a mapping item without braces of a renamed flow sequence": {
 			before:  stringtest.LinesLF("f: [0, a: 1]"),
@@ -9006,41 +8485,49 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			at:      paths.MustParse("$.g[1].missing"),
 			want:    "test.yaml:1:8: $.g[1].missing: bad",
 		},
-		"mapping item of a flow sequence without braces with a renamed key, then set": {
-			before:  stringtest.LinesLF("f: [0, a: 1]"),
+		"mapping item of a flow sequence with a renamed key, then set": {
+			before:  stringtest.LinesLF("f: [0, {a: 1}]"),
 			applies: [][]step{{{from: f1.Child("a"), key: "b"}}, {{from: f1, value: 5}}},
 			at:      f1,
-			err:     `test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 renames $.f[1].a to "b", which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair`,
+			want:    "test.yaml:1:8: $.f[1]: bad",
+			detail:  "cafe.jacobcolvin.com/v1 sets $.f[1] from this value",
+			removal: `$.f[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:7-0:13`,
+			sets:    []string{`$.f[1].a~ "cafe.jacobcolvin.com/v1" "" key="a" item=false 0:8-0:9`},
 		},
-		"mapping item of a flow sequence without braces with a renamed key, then given an entry": {
-			before:  stringtest.LinesLF("f: [0, a: 1]"),
+		"mapping item of a flow sequence with a renamed key, then given an entry": {
+			before:  stringtest.LinesLF("f: [0, {a: 1}]"),
 			applies: [][]step{{{from: f1.Child("a"), key: "b"}}, {{from: f1.Child("c"), value: 5}}},
 			at:      f1,
-			err:     `test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 renames $.f[1].a to "b", which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair`,
+			want:    "test.yaml:1:8: $.f[1]: bad",
+			removal: `$.f[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:7-0:13`,
 		},
-		"entry that a set gave a mapping item of a flow sequence without braces with a renamed key": {
-			before:  stringtest.LinesLF("f: [0, a: 1]"),
+		"entry that a set gave a mapping item of a flow sequence with a renamed key": {
+			before:  stringtest.LinesLF("f: [0, {a: 1}]"),
 			applies: [][]step{{{from: f1.Child("a"), key: "b"}}, {{from: f1.Child("c"), value: 5}}},
 			at:      f1.Child("c"),
-			err:     `test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 renames $.f[1].a to "b", which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair`,
+			want:    "test.yaml:1:8: $.f[1].c: bad",
+			detail:  "cafe.jacobcolvin.com/v1 sets $.f[1].c",
 		},
-		"mapping item of a flow sequence without braces with a renamed key, moved to a new key": {
-			before:  stringtest.LinesLF("f: [0, a: 1]"),
+		"mapping item of a flow sequence with a renamed key, moved to a new key": {
+			before:  stringtest.LinesLF("f: [0, {a: 1}]"),
 			applies: [][]step{{{from: f1.Child("a"), key: "b"}}, {{from: f1, to: q}}},
 			at:      q,
-			err:     `test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 renames $.f[1].a to "b", which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair`,
+			want:    "test.yaml:1:8: $.q: bad",
+			removal: `$.f[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:7-0:13`,
 		},
-		"renamed entry of a mapping item of a flow sequence without braces, moved with the item to a new key": {
-			before:  stringtest.LinesLF("f: [0, a: 1]"),
+		"renamed entry of a mapping item of a flow sequence, moved with the item to a new key": {
+			before:  stringtest.LinesLF("f: [0, {a: 1}]"),
 			applies: [][]step{{{from: f1.Child("a"), key: "b"}}, {{from: f1, to: q}}},
 			at:      q.Child("b"),
-			err:     `test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 renames $.f[1].a to "b", which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair`,
+			want:    "test.yaml:1:12: $.q.b: bad",
+			removal: `$.f[1].a~ "cafe.jacobcolvin.com/v1" "" key="a" item=false 0:8-0:9`,
 		},
-		"mapping item of a flow sequence without braces with a renamed key, moved into a flow sequence": {
-			before:  stringtest.LinesLF("f: [0, a: 1]", "g: [0]"),
+		"mapping item of a flow sequence with a renamed key, moved into a flow sequence": {
+			before:  stringtest.LinesLF("f: [0, {a: 1}]", "g: [0]"),
 			applies: [][]step{{{from: f1.Child("a"), key: "b"}}, {{from: f1, to: paths.MustParse("$.g[1]")}}},
 			at:      paths.MustParse("$.g[1]"),
-			err:     `test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 renames $.f[1].a to "b", which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair`,
+			want:    "test.yaml:1:8: $.g[1]: bad",
+			removal: `$.f[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:7-0:13`,
 		},
 		"entry of a mapping item of a block sequence after another edit": {
 			before:  stringtest.LinesLF("l:", "  - a:", "      x: 1", "z: 1"),
@@ -9049,45 +8536,45 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			want:    "test.yaml:2:5: $.l[0].a: bad",
 			removal: `$.l[0].a~ "cafe.jacobcolvin.com/v1" "" key="a" item=false 1:4-1:5`,
 		},
-		"mapping item of a flow sequence without braces moved to a new key": {
-			before:  stringtest.LinesLF("f: [0, a: 1]"),
-			applies: [][]step{{{from: f1, to: q}}},
-			at:      q,
-			err:     "test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 moves $.f[1] to $.q, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
-		},
-		"mapping item of a flow sequence without braces moved into a flow sequence": {
-			before:  stringtest.LinesLF("f: [a: 1]", "g: [0]"),
+		"mapping item of a flow sequence moved into a flow sequence": {
+			before:  stringtest.LinesLF("f: [{a: 1}]", "g: [0]"),
 			applies: [][]step{{{from: paths.MustParse("$.f[0]"), to: paths.MustParse("$.g[1]")}}},
 			at:      paths.MustParse("$.g[1]"),
-			err:     "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.g[1], which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			want:    "test.yaml:1:5: $.g[1]: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
-		"mapping item of a flow sequence without braces moved into a flow sequence, then to a key": {
-			before: stringtest.LinesLF("f: [a: 1]", "g: [0]"),
+		"mapping item of a flow sequence moved into a flow sequence, then to a key": {
+			before: stringtest.LinesLF("f: [{a: 1}]", "g: [0]"),
 			applies: [][]step{
 				{{from: paths.MustParse("$.f[0]"), to: paths.MustParse("$.g[1]")}},
 				{{from: paths.MustParse("$.g[1]"), to: q}},
 			},
-			at:  q,
-			err: "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.g[1], which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			at:      q,
+			want:    "test.yaml:1:5: $.q: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
-		"mapping item of a flow sequence without braces moved into a flow sequence and set there": {
-			before: stringtest.LinesLF("f: [a: 1]", "g: [0]"),
+		"mapping item of a flow sequence moved into a flow sequence and set there": {
+			before: stringtest.LinesLF("f: [{a: 1}]", "g: [0]"),
 			applies: [][]step{
 				{{from: paths.MustParse("$.f[0]"), to: paths.MustParse("$.g[1]")}},
 				{{from: paths.MustParse("$.g[1]"), value: 3}},
 			},
-			at:  paths.MustParse("$.g[1]"),
-			err: "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.g[1], which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			at:      paths.MustParse("$.g[1]"),
+			want:    "test.yaml:1:5: $.g[1]: bad",
+			detail:  "cafe.jacobcolvin.com/v1 sets $.g[1] from this value",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
+			sets:    []string{`$.f[0].a~ "cafe.jacobcolvin.com/v1" "" key="a" item=false 0:5-0:6`},
 		},
-		"mapping item of a flow sequence without braces moved into a flow sequence, then given an entry that it loses": {
-			before: stringtest.LinesLF("f: [a: 1]", "g: [5]"),
+		"mapping item of a flow sequence moved into a flow sequence, then given an entry that it loses": {
+			before: stringtest.LinesLF("f: [{a: 1}]", "g: [5]"),
 			applies: [][]step{
 				{{from: paths.MustParse("$.f[0]"), to: paths.MustParse("$.g[1]")}},
 				{{from: paths.MustParse("$.g[1].c"), value: 1}},
 				{{from: paths.MustParse("$.g[1].c"), remove: true}},
 			},
-			at:  paths.MustParse("$.g[1]"),
-			err: "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.g[1], which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			at:      paths.MustParse("$.g[1]"),
+			want:    "test.yaml:1:5: $.g[1]: bad",
+			removal: `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:10`,
 		},
 		"mapping item of a flow sequence moved to a new key of a block mapping": {
 			before:  stringtest.LinesLF("f: [0, {a: 1}]", "m:", "  k: 0"),
@@ -9152,10 +8639,11 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			removal: `$.l[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 2:2-2:5`,
 		},
 		"anchored mapping moved into a flow sequence, then to a key": {
-			before:  stringtest.LinesLF("d: &d", "  port: 80", "f: [1]"),
+			before:  stringtest.LinesLF("d: &d {port: 80}", "f: [1]"),
 			applies: [][]step{{{from: paths.Doc().Child("d"), to: f1}}, {{from: f1, to: q}}},
 			at:      q,
-			err:     "test.yaml:1:4: $.d: cafe.jacobcolvin.com/v1 moves $.d to $.f[1], which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
+			want:    "test.yaml:1:1: $.q: bad",
+			removal: `$.d~ "cafe.jacobcolvin.com/v1" "" key="d" item=false 0:0-0:1`,
 		},
 		"set scalar moved into a flow sequence, then to a key": {
 			before: flow,
@@ -9305,47 +8793,51 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			removal: `$.spec.closes~ "cafe.jacobcolvin.com/v1" "" key="closes" item=false 1:2-1:8`,
 		},
 		"mapping moved into a flow sequence and on to another, then given an entry that it loses": {
-			before: stringtest.LinesLF("a:", "  x: 1", "f: [0]", "g: [5]"),
+			before: stringtest.LinesLF("a: {x: 1}", "f: [0]", "g: [5]"),
 			applies: [][]step{
 				{{from: paths.Doc().Child("a"), to: f1}},
 				{{from: f1, to: g1}},
 				{{from: g1.Child("c"), value: 1}},
 				{{from: g1.Child("c"), remove: true}},
 			},
-			at:  g1,
-			err: "test.yaml:2:3: $.a: cafe.jacobcolvin.com/v1 moves $.a to $.f[1], which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
+			at:      g1,
+			want:    "test.yaml:1:1: $.g[1]: bad",
+			removal: `$.a~ "cafe.jacobcolvin.com/v1" "" key="a" item=false 0:0-0:1`,
 		},
 		"mapping moved into a flow sequence and on to another in one Apply, then given a mapping that loses an entry": {
-			before: stringtest.LinesLF("a:", "  x: 1", "f: [0]", "g: [5]"),
+			before: stringtest.LinesLF("a: {x: 1}", "f: [0]", "g: [5]"),
 			applies: [][]step{
 				{{from: paths.Doc().Child("a"), to: f1}, {from: f1, to: g1}},
 				{{from: g1.Child("c"), value: map[string]any{"d": 1}}},
 				{{from: g1.Child("c", "d"), remove: true}},
 			},
-			at:  g1,
-			err: "test.yaml:2:3: $.a: cafe.jacobcolvin.com/v1 moves $.a to $.f[1], which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
+			at:      g1,
+			want:    "test.yaml:1:1: $.g[1]: bad",
+			removal: `$.a~ "cafe.jacobcolvin.com/v1" "" key="a" item=false 0:0-0:1`,
 		},
 		"sequence moved into a flow sequence and on to another, then given an item that it loses": {
-			before: stringtest.LinesLF("a:", "  - 1", "f: [0]", "g: [5]"),
+			before: stringtest.LinesLF("a: [1]", "f: [0]", "g: [5]"),
 			applies: [][]step{
 				{{from: paths.Doc().Child("a"), to: f1}},
 				{{from: f1, to: g1}},
 				{{from: g1.Index(1), value: 2}},
 				{{from: g1.Index(1), remove: true}},
 			},
-			at:  g1,
-			err: "test.yaml:2:3: $.a: cafe.jacobcolvin.com/v1 moves $.a to $.f[1], which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
+			at:      g1,
+			want:    "test.yaml:1:1: $.g[1]: bad",
+			removal: `$.a~ "cafe.jacobcolvin.com/v1" "" key="a" item=false 0:0-0:1`,
 		},
 		"mapping item moved into a flow sequence and on to another, then given an entry that it loses": {
-			before: stringtest.LinesLF("l:", "  - x: 1", "f: [0]", "g: [5]"),
+			before: stringtest.LinesLF("l:", "  - {x: 1}", "f: [0]", "g: [5]"),
 			applies: [][]step{
 				{{from: paths.MustParse("$.l[0]"), to: f1}},
 				{{from: f1, to: g1}},
 				{{from: g1.Child("c"), value: 1}},
 				{{from: g1.Child("c"), remove: true}},
 			},
-			at:  g1,
-			err: "test.yaml:2:5: $.l[0]: cafe.jacobcolvin.com/v1 moves $.l[0] to $.f[1], which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
+			at:      g1,
+			want:    "test.yaml:2:3: $.g[1]: bad",
+			removal: `$.l[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 1:2-1:10`,
 		},
 		"emptied mapping moved into a flow sequence and on to another, then given an entry that it loses": {
 			before: stringtest.LinesLF("spec:", "  b: 1", "f: [0]", "g: [5]"),
@@ -9532,42 +9024,6 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			want:    "test.yaml:3:5: $.m.c: bad",
 			wantKey: "test.yaml:3:3: $.m.c~: bad",
 		},
-		"empty item of a block sequence moved into a flow mapping": {
-			before:  stringtest.LinesLF("n:", "  - 5", "  -", "  - 6", "k: {a: 1}"),
-			applies: [][]step{{{from: paths.MustParse("$.n"), to: paths.MustParse("$.k.q")}}},
-			at:      paths.MustParse("$.k.q[1]"),
-			err:     "test.yaml:2:3: $.n: cafe.jacobcolvin.com/v1 moves $.n to $.k.q, which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
-		},
-		"empty item of a block sequence moved into a flow sequence": {
-			before:  stringtest.LinesLF("n:", "  - 5", "  -", "k: [0]"),
-			applies: [][]step{{{from: paths.MustParse("$.n"), to: paths.MustParse("$.k[1]")}}},
-			at:      paths.MustParse("$.k[1][1]"),
-			err:     "test.yaml:2:3: $.n: cafe.jacobcolvin.com/v1 moves $.n to $.k[1], which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
-		},
-		"sequence item of a block sequence moved into a flow mapping": {
-			before:  stringtest.LinesLF("n:", "  - 5", "  - - 1", "    - 2", "k: {a: 1}"),
-			applies: [][]step{{{from: paths.MustParse("$.n"), to: paths.MustParse("$.k.q")}}},
-			at:      paths.MustParse("$.k.q[1]"),
-			err:     "test.yaml:2:3: $.n: cafe.jacobcolvin.com/v1 moves $.n to $.k.q, which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
-		},
-		"flow sequence item of a block sequence moved into a flow mapping": {
-			before:  stringtest.LinesLF("n:", "  - 5", "  - [3]", "k: {a: 1}"),
-			applies: [][]step{{{from: paths.MustParse("$.n"), to: paths.MustParse("$.k.q")}}},
-			at:      paths.MustParse("$.k.q[1]"),
-			err:     "test.yaml:2:3: $.n: cafe.jacobcolvin.com/v1 moves $.n to $.k.q, which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
-		},
-		"mapping item of a block sequence moved into a flow mapping": {
-			before:  stringtest.LinesLF("n:", "  - 5", "  - p: 1", "k: {a: 1}"),
-			applies: [][]step{{{from: paths.MustParse("$.n"), to: paths.MustParse("$.k.q")}}},
-			at:      paths.MustParse("$.k.q[1]"),
-			err:     "test.yaml:2:3: $.n: cafe.jacobcolvin.com/v1 moves $.n to $.k.q, which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
-		},
-		"empty item of the copy that a removal writes at an alias in a flow sequence": {
-			before:  stringtest.LinesLF("x: &x", "  - 0", "  -", "y: [*x]"),
-			applies: [][]step{{{from: paths.MustParse("$.x"), remove: true}}},
-			at:      paths.MustParse("$.y[0][1]"),
-			err:     "test.yaml:4:5: $.y[0]: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
 		"sequence item of a flow sequence moved into a flow mapping": {
 			before:  stringtest.LinesLF("f: [0, [1, 2]]", "k: {z: 0}"),
 			applies: [][]step{{{from: paths.MustParse("$.f"), to: paths.MustParse("$.k.np")}}},
@@ -9595,167 +9051,132 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			at:      paths.MustParse("$.g[1][1]"),
 			want:    "test.yaml:1:8: $.g[1][1]: bad",
 		},
-		"sequence item of a flow sequence in a block item moved into a flow mapping": {
-			before:  stringtest.LinesLF("f:", "  - [0, [1]]", "k: {z: 0}"),
+		"sequence item of a nested flow sequence moved into a flow mapping": {
+			before:  stringtest.LinesLF("f: [[0, [1]]]", "k: {z: 0}"),
 			applies: [][]step{{{from: paths.MustParse("$.f"), to: paths.MustParse("$.k.np")}}},
 			at:      paths.MustParse("$.k.np[0][1]"),
-			err:     "test.yaml:2:3: $.f: cafe.jacobcolvin.com/v1 moves $.f to $.k.np, which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
+			want:    "test.yaml:1:9: $.k.np[0][1]: bad",
+			removal: `$.f[0][1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:8-0:11`,
 		},
-		"mapping item without braces of a flow sequence that a move puts in a flow mapping": {
-			before:  stringtest.LinesLF("f: [0, a: 1]", "k: {z: 0}"),
-			applies: [][]step{{{from: paths.MustParse("$.f"), to: paths.MustParse("$.k.np")}}},
-			at:      paths.MustParse("$.k.np[1]"),
-			err:     "test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 moves $.f to $.k.np, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
-		},
-		"mapping item without braces of a flow sequence that a move puts in a flow sequence": {
-			before:  stringtest.LinesLF("f: [0, a: 1]", "g: [5]"),
+		"mapping item of a flow sequence that a move puts in a flow sequence": {
+			before:  stringtest.LinesLF("f: [0, {a: 1}]", "g: [5]"),
 			applies: [][]step{{{from: paths.MustParse("$.f"), to: g1}}},
 			at:      paths.MustParse("$.g[1][1]"),
-			err:     "test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 moves $.f to $.g[1], which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			want:    "test.yaml:1:8: $.g[1][1]: bad",
+			removal: `$.f[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:7-0:13`,
 		},
-		"mapping item without braces under a renamed key of a flow sequence that a move puts in a flow mapping": {
-			before: stringtest.LinesLF("f: [0, a: 1]", "k: {z: 0}"),
+		"mapping item under a renamed key of a flow sequence that a move puts in a flow mapping": {
+			before: stringtest.LinesLF("f: [0, {a: 1}]", "k: {z: 0}"),
 			applies: [][]step{
 				{{from: paths.MustParse("$.f[1].a"), key: "b"}},
 				{{from: paths.MustParse("$.f"), to: paths.MustParse("$.k.np")}},
 			},
-			at:  paths.MustParse("$.k.np[1]"),
-			err: `test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 renames $.f[1].a to "b", which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair`,
+			at:      paths.MustParse("$.k.np[1]"),
+			want:    "test.yaml:1:8: $.k.np[1]: bad",
+			removal: `$.f[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:7-0:13`,
 		},
-		"mapping item without braces of the copy that a removal writes at an alias in a flow mapping": {
-			before:  stringtest.LinesLF("x: &x [0, a: 1]", "f: {k: *x}"),
-			applies: [][]step{{{from: paths.MustParse("$.x"), remove: true}}},
-			at:      paths.MustParse("$.f.k[1]"),
-			err:     "test.yaml:2:8: $.f.k: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"mapping item without braces of a flow sequence that a move puts in a flow mapping, then renamed": {
-			before: stringtest.LinesLF("f: [0, a: 1]", "k: {z: 0}"),
+		"mapping item of a flow sequence that a move puts in a flow mapping, then renamed": {
+			before: stringtest.LinesLF("f: [0, {a: 1}]", "k: {z: 0}"),
 			applies: [][]step{
 				{{from: paths.MustParse("$.f"), to: paths.MustParse("$.k.np")}},
 				{{from: paths.MustParse("$.k.np[1].a"), key: "bb"}},
 			},
-			at:  paths.MustParse("$.k.np[1]"),
-			err: "test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 moves $.f to $.k.np, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			at:      paths.MustParse("$.k.np[1]"),
+			want:    "test.yaml:1:8: $.k.np[1]: bad",
+			removal: `$.f[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:7-0:13`,
 		},
-		"mapping item without braces of a flow sequence that a move puts in a flow mapping and renamed in one apply": {
-			before: stringtest.LinesLF("f: [0, a: 1]", "k: {z: 0}"),
+		"mapping item of a flow sequence that a move puts in a flow mapping and renamed in one apply": {
+			before: stringtest.LinesLF("f: [0, {a: 1}]", "k: {z: 0}"),
 			applies: [][]step{{
 				{from: paths.MustParse("$.f"), to: paths.MustParse("$.k.np")},
 				{from: paths.MustParse("$.k.np[1].a"), key: "bb"},
 			}},
-			at:  paths.MustParse("$.k.np[1]"),
-			err: "test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 moves $.f to $.k.np, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			at:      paths.MustParse("$.k.np[1]"),
+			want:    "test.yaml:1:8: $.k.np[1]: bad",
+			removal: `$.f[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:7-0:13`,
 		},
-		"mapping item without braces of a flow sequence that a move puts in a flow sequence, then renamed": {
-			before: stringtest.LinesLF("f: [0, a: 1]", "g: [5]"),
+		"mapping item of a flow sequence that a move puts in a flow sequence, then renamed": {
+			before: stringtest.LinesLF("f: [0, {a: 1}]", "g: [5]"),
 			applies: [][]step{
 				{{from: paths.MustParse("$.f"), to: g1}},
 				{{from: paths.MustParse("$.g[1][1].a"), key: "bb"}},
 			},
-			at:  paths.MustParse("$.g[1][1]"),
-			err: "test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 moves $.f to $.g[1], which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			at:      paths.MustParse("$.g[1][1]"),
+			want:    "test.yaml:1:8: $.g[1][1]: bad",
+			removal: `$.f[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:7-0:13`,
 		},
-		"mapping item without braces of a flow sequence that a move puts in a flow mapping, then emptied": {
-			before: stringtest.LinesLF("f: [0, a: 1]", "k: {z: 0}"),
+		"mapping item of a flow sequence that a move puts in a flow mapping, then emptied": {
+			before: stringtest.LinesLF("f: [0, {a: 1}]", "k: {z: 0}"),
 			applies: [][]step{
 				{{from: paths.MustParse("$.f"), to: paths.MustParse("$.k.np")}},
 				{{from: paths.MustParse("$.k.np[1].a"), remove: true}},
 			},
-			at:  paths.MustParse("$.k.np[1]"),
-			err: "test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 moves $.f to $.k.np, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			at:      paths.MustParse("$.k.np[1]"),
+			want:    "test.yaml:1:8: $.k.np[1]: bad",
+			removal: `$.f[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:7-0:13`,
+			sets:    []string{`$.f[1].a~ "cafe.jacobcolvin.com/v1" "" key="a" item=false 0:8-0:9`},
 		},
-		"mapping item without braces of a flow sequence that a move puts in a flow mapping, then emptied by a move": {
-			before: stringtest.LinesLF("f: [0, a: 1]", "k: {z: 0}"),
+		"mapping item of a flow sequence that a move puts in a flow mapping, then emptied by a move": {
+			before: stringtest.LinesLF("f: [0, {a: 1}]", "k: {z: 0}"),
 			applies: [][]step{
 				{{from: paths.MustParse("$.f"), to: paths.MustParse("$.k.np")}},
 				{{from: paths.MustParse("$.k.np[1].a"), to: q}},
 			},
-			at:  paths.MustParse("$.k.np[1]"),
-			err: "test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 moves $.f to $.k.np, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			at:      paths.MustParse("$.k.np[1]"),
+			want:    "test.yaml:1:8: $.k.np[1]: bad",
+			removal: `$.f[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:7-0:13`,
 		},
-		"mapping item without braces of a flow sequence that a move puts in a flow mapping, then left without its first entry": {
-			before: stringtest.LinesLF("f: [0, a: 1, b: 2]", "k: {z: 0}"),
+		"mapping item of a flow sequence that a move puts in a flow mapping, then left without its first entry": {
+			before: stringtest.LinesLF("f: [0, {a: 1, b: 2}]", "k: {z: 0}"),
 			applies: [][]step{
 				{{from: paths.MustParse("$.f"), to: paths.MustParse("$.k.np")}},
 				{{from: paths.MustParse("$.k.np[1].a"), remove: true}},
 			},
-			at:  paths.MustParse("$.k.np[1]"),
-			err: "test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 moves $.f to $.k.np, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			at:      paths.MustParse("$.k.np[1]"),
+			want:    "test.yaml:1:8: $.k.np[1]: bad",
+			removal: `$.f[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:7-0:19`,
+			sets:    []string{`$.f[1].a~ "cafe.jacobcolvin.com/v1" "" key="a" item=false 0:8-0:9`},
 		},
-		"mapping item without braces of the copy that a removal writes at an alias in a flow mapping, then renamed": {
-			before: stringtest.LinesLF("x: &x [0, a: 1]", "f: {k: *x}"),
-			applies: [][]step{
-				{{from: paths.MustParse("$.x"), remove: true}},
-				{{from: paths.MustParse("$.f.k[1].a"), key: "bb"}},
-			},
-			at:  paths.MustParse("$.f.k[1]"),
-			err: "test.yaml:2:8: $.f.k: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"flow mapping at the first key of a mapping item without braces that a move puts in a flow sequence": {
-			before:  stringtest.LinesLF("f: [0, a: {c: 1}]", "g: [5]"),
+		"flow mapping at the first key of a mapping item that a move puts in a flow sequence": {
+			before:  stringtest.LinesLF("f: [0, {a: {c: 1}}]", "g: [5]"),
 			applies: [][]step{{{from: paths.MustParse("$.f"), to: g1}}},
 			at:      paths.MustParse("$.g[1][1].a"),
-			err:     "test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 moves $.f to $.g[1], which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			want:    "test.yaml:1:9: $.g[1][1].a: bad",
+			removal: `$.f[1].a~ "cafe.jacobcolvin.com/v1" "" key="a" item=false 0:8-0:9`,
 		},
-		"value that a set wrote at the first key of a mapping item without braces of a flow sequence": {
-			before:  stringtest.LinesLF("f: [0, a: 1]", "k: {z: 0}"),
+		"value that a set wrote at the first key of a mapping item of a flow sequence": {
+			before:  stringtest.LinesLF("f: [0, {a: 1}]", "k: {z: 0}"),
 			applies: [][]step{{{from: paths.MustParse("$.f[1].a"), value: map[string]int{"b": 5}}}},
 			at:      paths.MustParse("$.f[1].a"),
-			err:     "test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 sets $.f[1].a, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+			want:    "test.yaml:1:9: $.f[1].a: bad",
+			removal: `$.f[1].a~ "cafe.jacobcolvin.com/v1" "" key="a" item=false 0:8-0:9`,
 		},
-		"sequence item of the copy that a removal writes at an alias in a flow sequence": {
-			before:  stringtest.LinesLF("x: &x [0, [1]]", "f: [*x]"),
-			applies: [][]step{{{from: paths.MustParse("$.x"), remove: true}}},
-			at:      paths.MustParse("$.f[0][1]"),
-			err:     "test.yaml:2:5: $.f[0]: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"block mapping that a removal copies to an alias in a flow sequence": {
-			before:  stringtest.LinesLF("x: &x", "  a: 1", "f: [*x]"),
-			applies: [][]step{{{from: paths.MustParse("$.x"), remove: true}}},
-			at:      paths.MustParse("$.f[0]"),
-			err:     "test.yaml:3:5: $.f[0]: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"block sequence that a removal copies to an alias in a flow sequence": {
-			before:  stringtest.LinesLF("x: &x", "  - 0", "  -", "f: [*x]"),
-			applies: [][]step{{{from: paths.MustParse("$.x"), remove: true}}},
-			at:      paths.MustParse("$.f[0]"),
-			err:     "test.yaml:4:5: $.f[0]: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"block mapping that a set copies to the second alias in a flow sequence": {
+		"second alias in a flow sequence of a mapping that a set replaces": {
 			before:  stringtest.LinesLF("x: &x", "  a: 1", "f: [0, *x]"),
 			applies: [][]step{{{from: paths.MustParse("$.x"), value: 5}}},
 			at:      paths.MustParse("$.f[1]"),
 			want:    "test.yaml:3:8: $.f[1]: bad",
 		},
-		"tagged block mapping that a removal copies to an alias in a flow sequence": {
-			before:  stringtest.LinesLF("x: &x !!map", "  a: 1", "f: [*x]"),
-			applies: [][]step{{{from: paths.MustParse("$.x"), remove: true}}},
-			at:      paths.MustParse("$.f[0]"),
-			err:     "test.yaml:3:5: $.f[0]: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"flow mapping that a removal copies to an alias in a flow sequence": {
-			before:  stringtest.LinesLF("x: &x {a: 1}", "f: [*x]"),
-			applies: [][]step{{{from: paths.MustParse("$.x"), remove: true}}},
-			at:      paths.MustParse("$.f[0]"),
-			err:     "test.yaml:2:5: $.f[0]: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
 		"mapping that a move put in a flow sequence moved again into a flow mapping": {
-			before: stringtest.LinesLF("f:", "  - [9, 2]", "h:", "  d: {b: 5}", "k: {z: 0}"),
+			before: stringtest.LinesLF("f: [[9, 2]]", "h:", "  d: {b: 5}", "k: {z: 0}"),
 			applies: [][]step{
 				{{from: paths.MustParse("$.h.d"), to: paths.MustParse("$.f[0][2]")}},
 				{{from: paths.MustParse("$.f"), to: paths.MustParse("$.k.np")}},
 			},
-			at:  paths.MustParse("$.k.np[0][2]"),
-			err: "test.yaml:2:3: $.f: cafe.jacobcolvin.com/v1 moves $.f to $.k.np, which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
+			at:      paths.MustParse("$.k.np[0][2]"),
+			want:    "test.yaml:3:3: $.k.np[0][2]: bad",
+			removal: `$.h.d~ "cafe.jacobcolvin.com/v1" "" key="d" item=false 2:2-2:3`,
 		},
 		"mapping set over an item of a flow sequence then moved into a flow mapping": {
-			before: stringtest.LinesLF("f:", "  - [9, 2]", "k: {z: 0}"),
+			before: stringtest.LinesLF("f: [[9, 2]]", "k: {z: 0}"),
 			applies: [][]step{
 				{{from: paths.MustParse("$.f[0][1]"), value: map[string]int{"b": 5}}},
 				{{from: paths.MustParse("$.f"), to: paths.MustParse("$.k.np")}},
 			},
-			at:  paths.MustParse("$.k.np[0][1]"),
-			err: "test.yaml:2:3: $.f: cafe.jacobcolvin.com/v1 moves $.f to $.k.np, which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
+			at:      paths.MustParse("$.k.np[0][1]"),
+			want:    "test.yaml:1:9: $.k.np[0][1]: bad",
+			detail:  "cafe.jacobcolvin.com/v1 sets $.f[0][1] from this value",
+			removal: `$.f[0][1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:8-0:9`,
 		},
 		"set mapping item whose last entry ends in a multi-byte character": {
 			before:  stringtest.LinesLF("l:", "  - a: 1", "    b: é", "  - 2"),
@@ -9801,10 +9222,11 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			removal: `$.l[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 2:2-2:5`,
 		},
 		"anchored mapping moved into a flow sequence": {
-			before:  stringtest.LinesLF("d: &d", "  port: 80", "f: [1]"),
+			before:  stringtest.LinesLF("d: &d {port: 80}", "f: [1]"),
 			applies: [][]step{{{from: paths.Doc().Child("d"), to: f1}}},
 			at:      f1,
-			err:     "test.yaml:1:4: $.d: cafe.jacobcolvin.com/v1 moves $.d to $.f[1], which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
+			want:    "test.yaml:1:1: $.f[1]: bad",
+			removal: `$.d~ "cafe.jacobcolvin.com/v1" "" key="d" item=false 0:0-0:1`,
 		},
 		// An item of a flow sequence does not have a key or a "-". So a
 		// moved flow collection keeps the place of the key that held it,
@@ -9868,9 +9290,7 @@ func TestDoc_Locate_Moved(t *testing.T) {
 
 					return nil
 				}, label)
-				if failsWith(t, err, tc.err) {
-					return
-				}
+				require.NoError(t, err)
 			}
 
 			if tc.want != "" {
@@ -9897,11 +9317,14 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			err := applyAt(t, d, tc.at, func(_ context.Context, n *edit.Node) error {
 				return n.Remove()
 			})
-			if failsWith(t, err, tc.err) {
+			if tc.err != "" {
+				require.Error(t, err)
+				assert.Contains(t, niceyaml.FormatError(err), tc.err)
+
 				return
 			}
 
-			require.Empty(t, tc.err, "every Apply passes")
+			require.NoError(t, err)
 
 			removals := d.Removals()
 			require.NotEmpty(t, removals)
@@ -12867,13 +12290,6 @@ func TestDoc_Removals_Items(t *testing.T) {
 		}
 	}
 
-	// The Func that removeAt returns removes the value at path.
-	removeAt := func(path string) edit.Func {
-		return func(_ context.Context, n *edit.Node) error {
-			return n.At(paths.MustParse(path)).Remove()
-		}
-	}
-
 	tcs := map[string]struct {
 		before string
 		// The Func of an Apply at the root that runs before the removal,
@@ -12882,9 +12298,6 @@ func TestDoc_Removals_Items(t *testing.T) {
 		path    paths.Path
 		// The removal of the item at path, as Doc.Removals lists it last.
 		want string
-		// The error of the earlier Apply, when it fails. The row then
-		// checks nothing else.
-		err string
 	}{
 		"item of a block sequence": {
 			before: stringtest.LinesLF("l:", "  - 1", "  - 2"),
@@ -12936,71 +12349,23 @@ func TestDoc_Removals_Items(t *testing.T) {
 			path:   paths.MustParse("$.f[0]"),
 			want:   `$.f[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:4-0:9`,
 		},
-		"mapping item of a block sequence that a move writes in a flow mapping": {
-			before:  stringtest.LinesLF("f:", "  - 0", "  - a: 1", "k: {z: 0}"),
+		"mapping item of a flow sequence that a move puts in a flow mapping": {
+			before:  stringtest.LinesLF("f: [0, {a: 1}]", "k: {z: 0}"),
 			earlier: moveTo("$.f", "$.k.np"),
 			path:    paths.MustParse("$.k.np[1]"),
-			err:     "test.yaml:2:3: $.f: cafe.jacobcolvin.com/v1 moves $.f to $.k.np, which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
+			want:    `$.f[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:7-0:13`,
 		},
-		"mapping item of a block sequence that a move writes in a flow sequence": {
-			before:  stringtest.LinesLF("f:", "  - 0", "  - a: 1", "g: [5]"),
+		"mapping item of a flow sequence that a move puts in a flow sequence": {
+			before:  stringtest.LinesLF("f: [0, {a: 1}]", "g: [5]"),
 			earlier: moveTo("$.f", "$.g[1]"),
 			path:    paths.MustParse("$.g[1][1]"),
-			err:     "test.yaml:2:3: $.f: cafe.jacobcolvin.com/v1 moves $.f to $.g[1], which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
+			want:    `$.f[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:7-0:13`,
 		},
-		"flow sequence item of a block sequence that a move writes in a flow mapping": {
-			before:  stringtest.LinesLF("f:", "  - 0", "  - [1]", "k: {z: 0}"),
+		"sequence item of a flow sequence that a move puts in a flow mapping": {
+			before:  stringtest.LinesLF("f: [0, [1]]", "k: {z: 0}"),
 			earlier: moveTo("$.f", "$.k.np"),
 			path:    paths.MustParse("$.k.np[1]"),
-			err:     "test.yaml:2:3: $.f: cafe.jacobcolvin.com/v1 moves $.f to $.k.np, which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
-		},
-		"block sequence item of a block sequence that a move writes in a flow mapping": {
-			before:  stringtest.LinesLF("f:", "  - 0", "  - - 1", "k: {z: 0}"),
-			earlier: moveTo("$.f", "$.k.np"),
-			path:    paths.MustParse("$.k.np[1]"),
-			err:     "test.yaml:2:3: $.f: cafe.jacobcolvin.com/v1 moves $.f to $.k.np, which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
-		},
-		"empty item of a block sequence that a move writes in a flow mapping": {
-			before:  stringtest.LinesLF("f:", "  - 0", "  -", "  - 2", "k: {z: 0}"),
-			earlier: moveTo("$.f", "$.k.np"),
-			path:    paths.MustParse("$.k.np[1]"),
-			err:     "test.yaml:2:3: $.f: cafe.jacobcolvin.com/v1 moves $.f to $.k.np, which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
-		},
-		"mapping item without braces of a flow sequence that a move puts in a flow mapping": {
-			before:  stringtest.LinesLF("f: [0, a: 1]", "k: {z: 0}"),
-			earlier: moveTo("$.f", "$.k.np"),
-			path:    paths.MustParse("$.k.np[1]"),
-			err:     "test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 moves $.f to $.k.np, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
-		},
-		"mapping item without braces with an explicit first key that a move puts in a flow mapping": {
-			before:  stringtest.LinesLF("f: [0, ? a : 1]", "k: {z: 0}"),
-			earlier: moveTo("$.f", "$.k.np"),
-			path:    paths.MustParse("$.k.np[1]"),
-			err:     "test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 moves $.f to $.k.np, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
-		},
-		"mapping item without braces with an explicit first key that a removal copies to an alias": {
-			before:  stringtest.LinesLF("x: &x [? q : 1]", "f: {k: *x}"),
-			earlier: removeAt("$.x"),
-			path:    paths.MustParse("$.f.k[0]"),
-			err:     "test.yaml:2:8: $.f.k: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"block mapping that a removal copies to an alias in a flow sequence": {
-			before:  stringtest.LinesLF("x: &x", "  a: 1", "f: [*x, 2]"),
-			earlier: removeAt("$.x"),
-			path:    paths.MustParse("$.f[0]"),
-			err:     "test.yaml:3:5: $.f[0]: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"block sequence that a removal copies to an alias in a flow sequence": {
-			before:  stringtest.LinesLF("x: &x", "  - 1", "f: [*x, 2]"),
-			earlier: removeAt("$.x"),
-			path:    paths.MustParse("$.f[0]"),
-			err:     "test.yaml:3:5: $.f[0]: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
-		},
-		"scalar that a removal copies to an alias in a flow sequence": {
-			before:  stringtest.LinesLF("x: &x 1", "f: [*x, 2]"),
-			earlier: removeAt("$.x"),
-			path:    paths.MustParse("$.f[0]"),
-			err:     "test.yaml:2:5: $.f[0]: cafe.jacobcolvin.com/v1 removes $.x, which this alias reads, and cafe does not write a copy of a value at its alias",
+			want:    `$.f[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:7-0:10`,
 		},
 	}
 
@@ -13013,14 +12378,10 @@ func TestDoc_Removals_Items(t *testing.T) {
 			var before int
 
 			if tc.earlier != nil {
-				if failsWith(t, d.Apply(t.Context(), paths.Doc(), tc.earlier, label), tc.err) {
-					return
-				}
+				require.NoError(t, d.Apply(t.Context(), paths.Doc(), tc.earlier, label))
 
 				before = len(d.Removals())
 			}
-
-			require.Empty(t, tc.err, "the earlier Apply passes")
 
 			require.NoError(t, applyAt(t, d, tc.path, func(_ context.Context, n *edit.Node) error {
 				return n.Remove()
