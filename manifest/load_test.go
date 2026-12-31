@@ -2184,6 +2184,59 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			),
 			matches: []error{manifest.ErrFieldAlias},
 		},
+		"no version and a merge key that brings in a key that does not decode": {
+			// A decode cannot read the key !!bool x, so it might read it
+			// as 16.
+			opts:  sixteenOptions(),
+			files: map[string]string{"cafe.yaml": stringtest.LinesLF("b: &b {? !!bool x : a}", "<<: *b", "seats: 9")},
+			err: stringtest.JoinLF(
+				"config/cafe.yaml:2:1: $.16: 16 might come from a merge key that brings in a key that does not decode",
+				"`-- write the 16 in the document itself",
+				"",
+				"   1 | b: &b {? !!bool x : a}",
+				"   2 | <<: *b",
+				"     | ^^",
+				"   3 | seats: 9",
+			),
+			matches: []error{manifest.ErrFieldAlias},
+		},
+		"no version and a merge key whose reference document merges an anchor that no document defines": {
+			opts: sixteenOptions(),
+			in: []input.Option{
+				input.WithSourceOptions(niceyaml.WithReferences(
+					niceyaml.NewSourceFromString("base: &b {<<: *missing}\n"),
+				)),
+			},
+			files: map[string]string{"cafe.yaml": stringtest.LinesLF("seats: 9", "<<: *b")},
+			err: stringtest.JoinLF(
+				"config/cafe.yaml:2:5: $: cafe.jacobcolvin.com/v1 sets $.kind, "+
+					"which goes through <<: *b at 2:1, a merge key that reads a reference document, so that document decides which names $ reads",
+				"|-- the document has no 16 and no kind, so cafe reads it as an unversioned Cafe",
+				"|-- move the file out of config if it is not a Cafe",
+				"`-- cafe.jacobcolvin.com/v1 sets $.kind",
+				"",
+				"   1 | seats: 9",
+				"   2 | <<: *b",
+				"     |     ^^",
+			),
+			matches: []error{manifest.ErrFieldAlias, paths.ErrReferenceAlias},
+		},
+		"version before a later key that the decode reads as it without duplicate keys": {
+			opts: sixteenOptions(),
+			files: map[string]string{"cafe.yaml": stringtest.LinesLF(
+				"16: cafe.jacobcolvin.com/v1", "kind: Cafe", "0x10: cafe.jacobcolvin.com/v9", "seats: 9",
+			)},
+			err: stringtest.JoinLF(
+				`config/cafe.yaml:3:1: mapping key "0x10" already defined at [1:1]`,
+				"",
+				"   1 | 16: cafe.jacobcolvin.com/v1",
+				"   2 | kind: Cafe",
+				"   3 | 0x10: cafe.jacobcolvin.com/v9",
+				"     | ^^^^",
+				"   4 | seats: 9",
+			),
+			matches: []error{niceyaml.ErrSyntax},
+		},
 		"version that a later key of the mapping replaces": {
 			// The decode reads the key 0x10 as 16, and a later entry wins,
 			// so the decode reads v9 as the version. The parse refuses the

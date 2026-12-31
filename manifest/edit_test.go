@@ -330,6 +330,40 @@ func TestRegistry_Load_Edits(t *testing.T) {
 			),
 			matches: []error{edit.ErrUnsupported},
 		},
+		"refusal of an edit after a rename of an earlier version": {
+			// The path of a problem that the edit package finds spells the
+			// names of the file, not those of the version before the edit.
+			opts: []manifest.RegistryOption{
+				manifest.WithAppName("cafe"),
+				manifest.WithKinds(manifest.NewKind[map[string]any]("Hours",
+					manifest.Version("v1"),
+					manifest.Version("v2", manifest.Migrate(paths.Doc().Child("old"), rename("spec"))),
+					manifest.Version("v3", manifest.Migrate(spec.Child("opens"),
+						func(_ context.Context, n *edit.Node) error {
+							return n.Remove()
+						})),
+				)),
+			},
+			files: map[string]string{"hours.yaml": stringtest.LinesLF(
+				"apiVersion: v1",
+				"kind: Hours",
+				"old:",
+				`  opens: &o "07:00"`,
+				"  doors: *o",
+			)},
+			err: stringtest.JoinLF(
+				"config/hours.yaml:5:10: $.old.doors: v3 removes $.spec.opens, which this alias reads, "+
+					"and cafe does not write a copy of a value at its alias",
+				"|-- set $.spec.doors to the value it reads first, or keep $.spec.opens",
+				"`-- v3 removes $.spec.opens",
+				"",
+				"   3 | old:",
+				`   4 |   opens: &o "07:00"`,
+				"   5 |   doors: *o",
+				"     |          ^^",
+			),
+			matches: []error{edit.ErrUnsupported},
+		},
 		"rename to a key that exists": {
 			opts: cafeOptions(),
 			files: map[string]string{

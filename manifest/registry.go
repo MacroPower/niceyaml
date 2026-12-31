@@ -20,18 +20,11 @@ import (
 // and the fields that name them. [Registry.Load] reads manifests into a
 // [Set], and [Registry.Verify] checks the schemas in a test.
 // [Registry.Check] returns the manifests that pass beside the problems of
-// a load. [Registry.Kinds] lists the kinds as data.
+// a load, and [Registry.PlanMigration] computes a rewrite of the files.
+// [Registry.Kinds] lists the kinds as data.
 //
-// A nil error from [Registry.Load] or [Registry.Check] means that the
-// documents pass the checks of a load. A nil error from
-// [Registry.PlanMigration] means that the documents pass the checks of a
-// plan. A plan skips the checks across the set, such as [Singleton]. A
-// program that gates on the whole set thus calls Load or Check.
-//
-// [Registry.Check] and [Registry.PlanMigration] return a non-nil report
-// beside a non-nil error when the documents hold a problem. The report
-// then holds what passed, and its Err method returns the same error. A nil
-// report means that the call did not run to the end.
+// The Problems section of the package documentation says what a nil error
+// and a nil report of Check and PlanMigration mean.
 //
 // The methods of a Registry are safe for concurrent use.
 //
@@ -165,12 +158,10 @@ func WithMigrateHint(hint string) RegistryOption {
 
 // WithDecodeOptions is a [RegistryOption] that adds options to each decode
 // of a manifest. They apply after the option that rejects unknown fields
-// and before the options of [DecodeOptions]. A [niceyaml.TypeDefaults] in
-// a [niceyaml.OverrideTypeRules] among the DecodeOptions of a kind thus
-// replaces one in WithDecodeOptions for the same type. Both apply over the
-// rules of [WithTypeRules]. With
-// niceyaml.WithUnknownFields(niceyaml.UnknownFieldsWarn) among them, the
-// unknown fields of each manifest become warnings of the load. Neither
+// and before the options of [DecodeOptions]. [WithTypeRules] gives the
+// order of the type rules among them. The option
+// niceyaml.WithUnknownFields(niceyaml.UnknownFieldsWarn) makes the unknown
+// fields of each manifest warnings of the load. Neither
 // [niceyaml.UnknownFieldsWarn] nor [niceyaml.UnknownFieldsReject] reports
 // the type fields that the registry reads.
 func WithDecodeOptions(opts ...niceyaml.DecodeOption) RegistryOption {
@@ -185,18 +176,11 @@ func WithDecodeOptions(opts ...niceyaml.DecodeOption) RegistryOption {
 //
 //	manifest.WithTypeRules(niceyaml.CustomUnmarshaler(decodeCIDR))
 //
-// A load passes the rules to each [niceyaml.Source] that it builds,
-// through [niceyaml.WithTypeRules]. Every decode that the load runs on a
-// document applies them ahead of the rules of its Source, even a Source
-// that [input.Sources] reads. The decode of a manifest, the decode inside
-// a validator, and [go.jacobcolvin.com/niceyaml/edit.Node.Decode] and
+// Every decode that a load runs on a document applies the rules. The
+// decode of a manifest, the decode inside a validator, and
+// [go.jacobcolvin.com/niceyaml/edit.Node.Decode] and
 // [go.jacobcolvin.com/niceyaml/edit.Node.DecodeInto] in an edit thus apply
-// them. So does a decode of [Object.Current]. [Object.Original] from a
-// Source that Sources reads keeps the rules of that Source alone. The load
-// thus parses each document of such a Source again, into a copy that holds
-// both lists, and [Object.Current] holds that copy. A Source that the load
-// builds itself holds the rules already, so its documents do not get that
-// copy.
+// them. So does a decode of [Object.Current].
 //
 // The defaults of a [niceyaml.TypeDefaults] among the rules reach the
 // decode inside each edit too. An edit that decodes a value and sets
@@ -204,12 +188,17 @@ func WithDecodeOptions(opts ...niceyaml.DecodeOption) RegistryOption {
 // kind to [niceyaml.OverrideTypeRules] in [WithDecodeOptions] or
 // [DecodeOptions] instead, so they reach the decode of a manifest alone.
 //
-// The rules of the Source of a document apply over them. Those come from
-// [input.WithSourceOptions], or from the program that built a Source that
-// [input.Sources] reads. A [niceyaml.OverrideTypeRules] in
-// [WithDecodeOptions] or [DecodeOptions] applies over both in the decode
-// of a manifest. Each WithTypeRules adds to the ones before it, so a later
-// function for a type replaces an earlier one.
+// A decode applies the type rules in this order, and a later function for
+// a type replaces an earlier one:
+//
+//  1. The rules of each WithTypeRules, in the order given.
+//  2. The rules of the [niceyaml.Source] of the document. They come from
+//     [input.WithSourceOptions], or from the program that built a Source
+//     that [input.Sources] reads.
+//  3. In the decode of a manifest, the rules of each
+//     [niceyaml.OverrideTypeRules] in [WithDecodeOptions].
+//  4. In the decode of a manifest, the rules of each OverrideTypeRules in
+//     [DecodeOptions].
 func WithTypeRules(rules ...niceyaml.TypeRule) RegistryOption {
 	return func(c *registryConfig) {
 		c.typeRules = append(c.typeRules, rules...)
@@ -275,12 +264,10 @@ func WithVersionOnly(p paths.Path) RegistryOption {
 // it keeps. It drops them for a document that it skips. [NewRegistry]
 // rejects a nil matcher.
 //
-// For each document that [Registry.PlanMigration] migrates, the plan asks
-// the matchers twice. The second match reads the document in the layout of
-// the written version, inside the new text of its file, as a load of the
-// rewritten file does. When a matcher returns an error for the document in
-// the new layout, the document blocks its file. The plan leaves out the
-// second match for a file that another problem already blocks.
+// [Registry.PlanMigration] can ask the matchers twice about a document
+// that it migrates, first in the old layout and then in the layout of the
+// written version. A matcher that returns an error for the new layout
+// blocks the file.
 func WithIgnore(m matcher.Matcher) RegistryOption {
 	return func(c *registryConfig) {
 		c.ignores = append(c.ignores, m)
@@ -292,15 +279,13 @@ func WithIgnore(m matcher.Matcher) RegistryOption {
 // with details rather than with "unknown version". The kind is the name
 // that the documents of the version write. An empty version names the
 // unversioned layout of the kind, which a document without a version field
-// declares. The error about that layout sits at the kind field of a
-// document that writes the field.
+// declares.
 //
 // The registry does not need to hold the kind. A document that names a
 // kind that the app has removed, with a version that WithRemoved names for
-// that kind, fails with the details rather than with "unknown kind". When
-// the registry holds kinds and none of them lists a [Version], an empty
-// version retires a kind of a format without versions. The error then
-// reads `removed kind "legacy"`.
+// that kind, fails with the details rather than with "unknown kind". An
+// empty version thus retires a kind of a format without versions, as the
+// Routing section of the package documentation shows.
 func WithRemoved(version, kind string, details ...string) RegistryOption {
 	return func(c *registryConfig) {
 		c.removed = append(c.removed, &removal{version: version, kind: kind, details: details})

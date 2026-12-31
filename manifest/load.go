@@ -159,10 +159,9 @@ func WithSetChecks(enabled bool) LoadOption {
 // pass beside the problems.
 //
 // Load also hands each warning that it keeps to the [niceyaml.Warnings]
-// collector on ctx, whether the load passes or fails. A warning that
-// [WithWarningsAsErrors] turns into an error does not reach the collector.
-// The Warnings section of the package documentation describes the form of
-// each warning.
+// collector on ctx, whether the load passes or fails. The Warnings section
+// of the package documentation describes which warnings reach the
+// collector.
 //
 // The heading of the error starts with the name of the input. The name is
 // the path of a lone [input.Path] or [input.FS] input, or the name of a
@@ -191,12 +190,10 @@ func (r *Registry) Load(ctx context.Context, in input.Input, opts ...LoadOption)
 //
 // The error that Check returns is the error that Load returns for the same
 // input. When the documents hold a problem, Check returns a non-nil
-// [*Checked] beside that error, and [Checked.Err] returns the same error.
-// An editor that wants the manifests that pass thus tests the result for
-// nil, not the error. Check returns a nil result only when it cannot
-// finish. One such case is a ctx that ends. The other is an input that
-// fails before Check reads a file, such as a pattern that Load rejects or
-// an input path that does not exist.
+// [*Checked] beside that error. An editor that wants the manifests that
+// pass thus tests the result for nil, not the error. Check returns a nil
+// result only when ctx ends or when Load fails for the input before it
+// reads a file.
 //
 // Check hands its warnings to the [niceyaml.Warnings] collector on ctx, as
 // Load does.
@@ -258,25 +255,15 @@ type Checked struct {
 }
 
 // Set returns the manifests of the documents that do not hold an error, in
-// load order. A document holds an error when one of its own checks fails,
-// or when a later error binds in it.
-//
-// The checks across the set bind an error in each manifest of a
-// [Singleton] kind after the first. They also bind one in each manifest
-// that repeats the name of an earlier manifest of its kind. An error that
-// a function of [WithCheck] binds with [Object.Bind] binds in the document
-// of the [Object]. [WithWarningsAsErrors] binds each error that it makes
-// from a warning in the document of the warning. An error of a whole file
-// or of the whole set does not bind in a document and does not remove a
-// manifest. A [Required] kind that the set lacks causes such an error.
+// load order. It leaves out each document that an error of the load binds
+// in. Such errors include those of the checks of the document, a repeated
+// name, and a second manifest of a [Singleton] kind. They also include an
+// error that a function of [WithCheck] binds in the document, and a
+// warning that [WithWarningsAsErrors] turns into an error.
 //
 // When [Checked.Err] returns nil, the set is the one that [Registry.Load]
-// returns. When Err returns an error, the set might lack a Required kind.
-// It might also hold a manifest with a problem that only a function of
-// WithCheck finds, such as a reference that dangles. Those functions run
-// only when the load does not find an error in the files, the documents,
-// or the checks of names and counts. They run before WithWarningsAsErrors
-// turns warnings into errors.
+// returns. When Err returns an error, the set might lack a [Required]
+// kind, and the functions of WithCheck might not have run.
 func (c *Checked) Set() *Set {
 	return c.set
 }

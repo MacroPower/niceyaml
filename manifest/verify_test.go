@@ -485,6 +485,12 @@ func TestRegistry_Verify_Deprecations(t *testing.T) {
 				"`-- tag the field jsonschema:\"deprecated=false\" until manifest.Written leaves v1",
 			),
 		},
+		"deprecated under another name than the written version requires": {
+			// The check matches the properties of the two versions by
+			// path, so it misses a property that an edit renames.
+			written: `{"properties": {"spec": {"required": ["notes"]}}}`,
+			current: `{"properties": {"spec": {"properties": {"remarks": {"deprecated": true}}}}}`,
+		},
 		"deprecated where the written version leaves it optional": {
 			written: `{"properties": {"spec": {"properties": {"notes": {"type": "string"}}}}}`,
 			current: `{"properties": {"spec": {"properties": {"notes": {"deprecated": true}}}}}`,

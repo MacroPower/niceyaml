@@ -50,9 +50,8 @@ import (
 // These files fail with an error that matches ErrReadOnly:
 //
 //   - A file that is not a regular file, such as a named pipe or a device.
-//   - A file without a write permission bit. On unix systems, the access
-//     check of the process also decides, as faccessat does with the
-//     effective IDs.
+//   - A file without a write permission bit. On unix systems, also a file
+//     that the process cannot write.
 //   - On unix systems, a file in a directory that the process cannot
 //     write, even when the file itself is writable.
 //   - On unix systems, a file with more than one hard link. A rename
@@ -60,9 +59,7 @@ import (
 //   - A file that a directory input reached through a link that leads
 //     outside the input directory, as [input.WithOutsideLinks] allows.
 //
-// Platforms other than unix skip the access check, the check of the
-// directory, and the check of hard links. The write permission bits alone
-// decide there. On those platforms, a file whose directory refuses the new
+// On platforms other than unix, a file in a directory that refuses the new
 // file fails with the error of the system, which does not match
 // ErrReadOnly.
 func WriteAtomic(ctx context.Context, f *PlanFile) error {

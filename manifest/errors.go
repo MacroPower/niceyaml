@@ -84,24 +84,17 @@ var (
 	ErrEncoding = niceyaml.ErrEncoding
 
 	// ErrMissingTypeField indicates a document without a type field that
-	// the load reads to pick its kind or its version, as the Routing
-	// section of the package documentation describes. It also indicates a
-	// type field that is not text, or a scalar that go-yaml's decoder
-	// reads as another string than the text that the document writes, such
-	// as 1.10 as "1.1".
+	// the load reads to pick its kind or its version. It also indicates a
+	// type field that is not text, or that needs quotes, such as the
+	// version 1.10. The Routing section of the package documentation
+	// describes both.
 	ErrMissingTypeField = errors.New("missing type field")
 
-	// ErrFieldAlias indicates a type field or a name whose path passes
-	// through an alias or a `<<` merge key. It also indicates a path
-	// through one of these keys:
-	//
-	//   - A key that a merge key might bring in from a reference document.
-	//   - A key in whose place a decode reads another key of the mapping,
-	//     such as 0x10 for 16.
-	//   - A key before a later key, such as "!!bool x", that does not
-	//     decode. The decode might read the later key in its place.
-	//   - A key that the mapping does not write itself, when a merge key
-	//     brings in 0x10 for 16 or a key that does not decode.
+	// ErrFieldAlias indicates a type field or a name that comes from an
+	// alias or a `<<` merge key. It also indicates a field in whose place
+	// a decode might read another key of the mapping, such as 0x10 for 16.
+	// The document must write the field itself, without another spelling
+	// of its key beside it.
 	ErrFieldAlias = errors.New("field comes from an alias")
 
 	// ErrMixedLayers indicates the layers of a merged document that write
@@ -110,25 +103,16 @@ var (
 
 	// ErrSchemaTypeField indicates a schema that might read a type field
 	// in a branch or behind a $ref to another document, on a version
-	// without [SchemaTypeFields]. A load cannot tell whether the check of
-	// such a schema sees the field. It fails each document that declares
-	// the version, and each one that passes through the version on the way
-	// to the current version. The author of the registry is at fault for
-	// the problem, and [Registry.Verify] reports it too.
-	//
-	// The schema of the layout of [Unversioned] fails only the documents
-	// that write the field with this error. A document of that layout does
-	// not write the version field, so only its kind field fails it. A
-	// document of that layout still fails at a later version with such a
-	// schema.
+	// without [SchemaTypeFields]. A load fails each document that it
+	// checks against such a schema, as SchemaTypeFields describes. The
+	// author of the registry is at fault for the problem, and
+	// [Registry.Verify] reports it too.
 	ErrSchemaTypeField = errors.New("schema might read a type field")
 
 	// ErrUndeclaredTypeField indicates a type field that the schema of a
-	// version requires and that the check of the schema does not see. No
-	// properties keyword of the schema declares the field, or
-	// [SchemaTypeFields] with false hides it. Such a schema fails every
-	// document. Only [Registry.Verify] reports the problem, as its Type
-	// Fields section describes.
+	// version requires and that the check of the schema does not see, as
+	// [SchemaTypeFields] describes. Such a schema fails every document.
+	// Only [Registry.Verify] reports the problem.
 	ErrUndeclaredTypeField = errors.New("schema requires a type field that it does not see")
 
 	// ErrUnfollowableDeprecation indicates a deprecated keyword in the
@@ -180,16 +164,11 @@ var (
 	// [Singleton] marks.
 	ErrExtraManifest = errors.New("more than one manifest")
 
-	// ErrReadOnly indicates a file that [WriteAtomic] cannot rewrite, or
-	// cannot replace whole. On unix systems, WriteAtomic cannot replace a
-	// file whole when the file has more than one hard link. It also cannot
-	// replace a file whole when the system refuses to give the replacement
-	// the owner, the group, the access control list, or the SELinux label
-	// of the file. The problem of such a refusal also keeps the error that
-	// the system returned. The doc comment of WriteAtomic lists its rules
-	// on each platform. [Plan.Apply] also fails each document that merges
+	// ErrReadOnly indicates a file that [WriteAtomic] cannot rewrite or
+	// cannot replace whole. The doc comment of WriteAtomic lists those
+	// files. [Plan.Apply] also refuses each file whose Source merges
 	// layers with an error that matches ErrReadOnly. A [WriteFunc] can
-	// thus store a file another way when the error of WriteAtomic matches
+	// store a file another way when the error of WriteAtomic matches
 	// ErrReadOnly.
 	ErrReadOnly = errors.New("read-only file")
 
@@ -318,12 +297,12 @@ type Problem struct { //nolint:errname // A Problem describes a row, and wraps t
 	Version string
 	// Path is the path that the message shows when HasPath is true, such
 	// as `$.spec.legacyPricing~`. It is the zero Path when HasPath is
-	// false. A `~` at its end marks a problem about a key. The warning of
-	// a decode or a schema names the value by its path in the current
-	// version, in a load and in a plan. The warning of a value that an
-	// edit removes names the value as the text that the load or the plan
-	// read spells it. An edit that renames a key above such a value thus
-	// changes the path that a load after [Plan.Apply] shows.
+	// false. A `~` at its end marks a problem about a key. For a migrated
+	// document, the path can use the names of a later version, as the
+	// Versions section of the package documentation describes. The warning
+	// of a value that an edit removes names the value as the file spells
+	// it. An edit that renames a key above such a value thus changes the
+	// path that a load after [Plan.Apply] shows.
 	Path paths.Path
 	// HasPath reports whether the row names a path. The zero Path is also
 	// the `@` path, so Path alone does not tell a row about a value from a
@@ -404,13 +383,7 @@ func (e *LoadError) AsErrors() error {
 }
 
 // DetachErrors returns a LoadError over the problems of e, with each
-// binding detached by detach. Detach also reaches the [*Problem] of each
-// row and each binding below it that it can rebuild. Such a binding can be
-// a detail in another document, or the error that a check or an edit
-// panicked with. [niceyaml.Detach] keeps each error that it cannot rebuild
-// as it is, such as an error type of the program without a DetachErrors
-// method. Such an error keeps the [niceyaml.Source] of each binding below
-// it in the result. [niceyaml.Detach] calls it.
+// binding detached by detach. [niceyaml.Detach] calls it.
 func (e *LoadError) DetachErrors(detach func(error) error) error {
 	return &LoadError{err: detach(e.err)}
 }

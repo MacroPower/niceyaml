@@ -32,23 +32,13 @@ type setObject struct {
 
 // Object is one manifest of a [Set], where T is the Go type of its kind.
 //
-// A load decodes each document in the layout of the current version.
-// Original holds the document of the file, and Current holds the document
-// that Value decoded from. For a file that declares an older version, the
-// edits of the later versions change a copy of the document, not the file.
-// Current then holds the copy. For a file that declares the current
-// version, Current is Original, except for a Source that [input.Sources]
-// reads under [WithTypeRules]. Value, Name, Current, and [Object.Bind]
-// follow the layout of the current version, whatever version the file
-// declares. A `$` path of that version thus resolves in Current and in
-// Bind. Only Original follows the layout of Version.
+// Value, Name, Current, and [Object.Bind] follow the layout of the current
+// version, whatever version the file declares. A `$` path of that version
+// thus resolves in Current and in Bind. Only Original follows the layout
+// of Version.
 //
 // Current, Original, and Bind keep the [niceyaml.Source] of the file in
-// memory. Current and Bind keep a second copy of a migrated document, and
-// of a document of a Source that [input.Sources] reads under
-// [WithTypeRules]. For a migrated document, they keep the edits of the
-// migration too. They read the edits to bind each error at the line that
-// the user wrote. Copy Value to keep the value alone.
+// memory. Copy Value to keep the value alone.
 //
 // Receive instances from [Set.One], [Set.All], [Set.Get], or
 // [Set.Objects].
@@ -63,24 +53,16 @@ type Object[T any] struct {
 	// [niceyaml.Validator], or to resolve a path of the current version.
 	// Its decodes apply the rules of [WithTypeRules].
 	//
-	// Current is a copy of the document in a [niceyaml.Source] of its own,
-	// as [niceyaml.NewSourceFromDerived] builds one, in two cases. The
-	// first is a migrated document. The second is a document of a Source
-	// that [input.Sources] reads under [WithTypeRules], because only the
-	// copy holds the rules of the registry. Current is Original for every
-	// other document. The copy holds the lines of this document alone.
-	// Each error that binds through Current lands on the line that the
-	// user wrote in the file. Such errors include those of
-	// [niceyaml.Node.Bind], [niceyaml.Node.Validate],
-	// [niceyaml.Node.DecodeAt], and [niceyaml.Node.At].
+	// Current is Original, except for two kinds of documents that a load
+	// copies. The first is a migrated document. The second is a document
+	// of a Source that [input.Sources] reads under [WithTypeRules]. Each
+	// error that binds through a copy lands on the line that the user
+	// wrote in the file.
 	//
-	// Each position that a method of a copy takes or returns is a position
-	// in the copy, not in the file. Such methods include
-	// [niceyaml.Node.Range], [niceyaml.Node.Span], [niceyaml.Node.View],
-	// and [niceyaml.Node.DocumentIndex]. The text of the Source of a copy
-	// is the text of the copy. For a position in the file, bind an error
-	// through Current and read [niceyaml.ErrorTree.Range] of the binding,
-	// or read Original.
+	// The text and the positions of a copy are not those of the file, such
+	// as a [niceyaml.Node.Range] or a [niceyaml.Node.DocumentIndex]. For a
+	// position in the file, bind an error through Current and read
+	// [niceyaml.ErrorTree.Range] of the binding, or read Original.
 	Current *niceyaml.Node
 	// Original holds the document as the file writes it, in the layout of
 	// Version. Its [niceyaml.Source] is the Source of the file. Original
@@ -250,8 +232,7 @@ func (s *Set) Warnings() error {
 // Sources returns the [niceyaml.Source] of each file that the load read,
 // in load order, including a file without manifests.
 //
-// Every call returns the same Sources in a new slice, so a caller that
-// reorders or filters the slice does not change the set.
+// Every call returns the same Sources in a new slice.
 func (s *Set) Sources() []*niceyaml.Source {
 	return slices.Clone(s.sources)
 }

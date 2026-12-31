@@ -419,6 +419,31 @@ func TestRegistry_PlanMigration(t *testing.T) {
 			summary: "1 file not migrated, nothing written",
 			err:     `config/drink.yaml:6:9: $.spec.size: no cafe.jacobcolvin.com/v1 size for "XL"`,
 		},
+		"defaults of the type rules in the decode of an edit": {
+			// The defaults of WithTypeRules reach the decode in the edit,
+			// and those of the decode options do not.
+			opts: append(seatOptions(func(ctx context.Context, n *edit.Node) error {
+				v, err := n.Decode[greeted](ctx)
+				if err != nil {
+					return err
+				}
+
+				return n.Set(ctx, v)
+			}),
+				manifest.WithTypeRules(niceyaml.TypeDefaults(func(g *greeted) { g.Seats = 20 })),
+				manifest.WithDecodeOptions(niceyaml.OverrideTypeRules(
+					niceyaml.TypeDefaults(func(g *greeted) { g.Seats = 30 }),
+				)),
+			),
+			files: map[string]string{
+				"cafe.yaml": stringtest.LinesLF("apiVersion: v1", "kind: Cafe", "spec:", "  motto: hej"),
+			},
+			headers: []string{"config/cafe.yaml: Cafe from v1 to v2"},
+			afters: []string{stringtest.LinesLF(
+				"apiVersion: v2", "kind: Cafe", "spec:", "  motto: hej", "  seats: 20",
+			)},
+			summary: "1 file to migrate, nothing written",
+		},
 		"routing failure keeps its document": {
 			opts: cafeOptions(),
 			files: map[string]string{

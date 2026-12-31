@@ -32,13 +32,11 @@ import (
 //
 // The error that PlanMigration returns is the one that [Plan.Err] returns.
 // When a document holds a problem, PlanMigration returns a non-nil plan
-// beside that error. [Plan.Apply] still writes the files that the problem
-// does not block. A program that migrates the other files thus tests the
-// plan for nil, not the error. PlanMigration returns a nil plan only when
-// it cannot finish. One such case is a ctx that ends. The other is a load
-// of the same input that fails before it reads a file. A pattern that
-// [Registry.Load] rejects and an input path that does not exist each fail
-// a load that way.
+// beside that error, and [Plan.Apply] still writes the files that the
+// problem does not block. A program that migrates the other files thus
+// tests the plan for nil, not the error. PlanMigration returns a nil plan
+// only when ctx ends or when [Registry.Load] fails for the input before it
+// reads a file.
 func (r *Registry) PlanMigration(ctx context.Context, in input.Input, opts ...LoadOption) (*Plan, error) {
 	cfg := newLoadConfig(opts)
 	cfg.plan = true
@@ -217,8 +215,7 @@ func (l *loader) newPlan() *Plan {
 // returns each file that [WriteAtomic] cannot write, so a dry run shows
 // its diff and a [WriteFunc] can write it.
 //
-// Every call returns the same files in a new slice, so a caller that
-// reorders or filters the slice does not change the plan.
+// Every call returns the same files in a new slice.
 func (p *Plan) Files() []*PlanFile {
 	return slices.Clone(p.files)
 }
@@ -229,8 +226,7 @@ func (p *Plan) Files() []*PlanFile {
 // [Plan.Sources]. A name can hold control characters, so a renderer passes
 // each through [escape.Line] before it prints the name.
 //
-// Every call returns the same names in a new slice, so a caller that
-// reorders or filters the slice does not change the plan.
+// Every call returns the same names in a new slice.
 func (p *Plan) Blocked() []string {
 	return slices.Clone(p.blocked)
 }
@@ -238,8 +234,7 @@ func (p *Plan) Blocked() []string {
 // Sources returns the [niceyaml.Source] of each file that the plan read,
 // in load order, as [Set.Sources] does.
 //
-// Every call returns the same Sources in a new slice, so a caller that
-// reorders or filters the slice does not change the plan.
+// Every call returns the same Sources in a new slice.
 func (p *Plan) Sources() []*niceyaml.Source {
 	return slices.Clone(p.sources)
 }
@@ -361,9 +356,8 @@ func (f *PlanFile) Removals() error {
 // of the file. A document that is up to date or that fails to route does
 // not appear.
 //
-// Every call returns the same documents in a new slice. So a caller that
-// changes the slice or the removals of a document does not change the
-// plan.
+// Every call returns the same documents in a new slice, each with its
+// removals in a new slice.
 func (f *PlanFile) Documents() []PlanDocument {
 	docs := slices.Clone(f.docs)
 	for i := range docs {

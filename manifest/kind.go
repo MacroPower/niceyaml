@@ -246,17 +246,23 @@ func Schema(ref schema.Ref) VersionOption {
 // sees every type field as the document writes it, with the names of the
 // version. With false, the check does not see any type field.
 //
-// Without the option, the registry reads the answer for each type field
-// from the schema, as the Checks section of the package documentation
-// describes. When the schema does not give the answer, a load fails each
-// document that it checks against the schema, with an error that matches
-// [ErrSchemaTypeField]. The option replaces that reading for the version.
-// It suits a schema that reads a type field only inside a branch or behind
-// a $ref to another document. It also suits a schema that the author
-// cannot edit.
+// Without the option, the check sees each type field that the schema
+// document itself declares under properties, outside every branch. A
+// branch is a schema under a keyword such as oneOf or if. The check does
+// not see any other type field, so a schema must not require one that it
+// does not declare.
 //
-// On the layout of [Unversioned], the option states the answer for the
-// kind field of each document that writes one.
+// A schema might read a type field that it does not declare that way,
+// inside a branch or behind a $ref to another document. A load cannot tell
+// whether the check of such a schema sees the field. So it fails each
+// document that it checks against the schema with an error that matches
+// [ErrSchemaTypeField]. To fix such a schema, declare each type field
+// under properties outside every branch and every such $ref, or pass the
+// option. The option also suits a schema that the author cannot edit.
+// [Registry.Verify] finds such a schema in a test.
+//
+// On the layout of [Unversioned], the option and that error concern only
+// the documents that write the kind field.
 //
 // [NewRegistry] rejects the option on a version without [Schema].
 func SchemaTypeFields(visible bool) VersionOption {
@@ -302,25 +308,18 @@ type versionEdit struct {
 // cannot change them. A path that selects more than one value, such as
 // `.*` or `..name`, passes over each type field. [NewRegistry] refuses an
 // edit whose path of names and indexes names a type field or a place
-// inside one. Such a path can still reach a type field through an alias or
-// a `<<` merge key of a document. The edit then runs there, and each
-// change that fn makes there fails with an error that matches
-// [edit.ErrProtected]. An edit that returns that error fails the document.
+// inside one. When such a path reaches a type field through an alias or a
+// `<<` merge key, each change that fn makes there fails with an error that
+// matches [edit.ErrProtected].
 //
 // A call of fn through an alias or a `<<` merge key changes the anchored
-// value, for every place of the document that reads it.
-// [edit.Node.Own] returns the path of the place in that value. It differs
-// from [edit.Node.Path] when the path of the node leads through an alias
-// or a merge key. The two paths are equal at a place in the anchored value
-// itself, where every reader still reads the change.
+// value, for every place of the document that reads it. [edit.Node.Own]
+// returns the path of the place in that value.
 //
 // The edit runs as one [edit.Doc.Apply], whose messages name the version.
 // [edit.Node.Decode] and [edit.Node.DecodeInto] in fn apply the rules of
-// [WithTypeRules], the defaults among them included. Those defaults reach
-// the value that Decode returns and each value that DecodeInto creates
-// inside its v. The v of DecodeInto keeps what it holds, as
-// [edit.Node.DecodeInto] describes. Both decodes leave out the decode
-// options of the registry and the kind, which describe the current
+// [WithTypeRules], the defaults among them included. Both leave out the
+// decode options of the registry and the kind, which describe the current
 // version. Fn should pass the ctx that it got to each decode, so the
 // warnings of the decode join the warnings of the load.
 func Migrate(p paths.Path, fn edit.Func) VersionOption {

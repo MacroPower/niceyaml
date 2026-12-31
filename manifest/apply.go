@@ -136,8 +136,7 @@ type failure struct {
 
 // Files returns the files that [Plan.Apply] wrote, in load order.
 //
-// Every call returns the same files in a new slice, so a caller that
-// reorders or filters the slice does not change the result.
+// Every call returns the same files in a new slice.
 func (r *Result) Files() []*PlanFile {
 	return slices.Clone(r.files)
 }
