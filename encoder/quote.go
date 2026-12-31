@@ -718,6 +718,8 @@ func printedYAML(node ast.Node) ([]byte, error) {
 		return nil, err
 	}
 
+	linkHeaders(bare)
+
 	return []byte(printable(bare).String() + "\n"), nil
 }
 
@@ -1206,7 +1208,9 @@ func blockIndent(origin, value string) (int, bool) {
 // holds a digit and does not start its line. An example is "|2-\n  x" on
 // the line of a document marker. It counts the digit from the wrong column
 // for some parents, as [miscounts] describes. So it reads "|1\n     x\n"
-// below "&x a:" as " x\n" and not as "    x\n".
+// below "&x a:" as " x\n" and not as "    x\n". Below an empty key with a
+// tag at the start of the line, it also reads one space of the indentation
+// as text, as in "!!str : |2\n  x".
 //
 // The origin of the token still holds the source of such a block. When the
 // value of lit is the one that go-yaml reads from the origin, blockValue
@@ -1260,19 +1264,24 @@ func blockValue(lit *ast.LiteralNode) string {
 		return blankBlockValue(lit)
 	}
 
+	// The parser can count the digit from the wrong column below a parent.
+	miscounted := digitAt >= 0 && tk.Prev != nil && !atRoot(blockHolder(lit.Start)) && miscounts(lit.Start)
+
 	misreadKey := strings.Repeat(" ", max(indent-digit, 0)) + "k: "
-	if indent == 0 || indent < digit && readsIndentation(lit.Start) {
+	if indent == 0 || indent < digit && (miscounted || readsIndentation(lit.Start)) {
 		// Only a block at the root of a document can have lines without
 		// indentation, and a key cannot hold such a block. When go-yaml
 		// reads a space of the indentation as text, the indent is one less
-		// than the digit. It does not read that space below a key.
+		// than the digit. It reads that space below a key only when it
+		// miscounts the digit, as below an empty key with a tag at the start
+		// of the line in "!!str : |2".
 		misreadKey = "--- "
 	}
 
 	// The go-yaml parser reads the value from the origin below misreadKey.
 	// When it can miscount the digit, the parent can have another column.
 	key := misreadKey
-	if digitAt >= 0 && tk.Prev != nil && !atRoot(blockHolder(lit.Start)) && miscounts(lit.Start) {
+	if miscounted {
 		if spaces, ok := parentIndent(lit.Start); ok {
 			key = strings.Repeat(" ", spaces) + "k: "
 		}
@@ -1478,12 +1487,13 @@ func misreadBlank(lines, header string, indent int) string {
 // such a key is the parent, but the parser counts from the key. An alias and
 // a flow collection are not scalar keys, and neither is the ":" of an
 // explicit key. For a block at the root of a document, the parser can count
-// from one column left of the line.
+// from one column left of the line. It also counts from the wrong column
+// below a tag on an empty key.
 //
 // Miscounts reports false when [hidesLine] reports that an empty node hides
 // the start of the line, because parentIndent then uses a column that a
-// program can change. It also reports false below an empty key with a tag,
-// because the token of that key does not link to the tag.
+// program can change. It also reports false below an empty key whose token
+// hides the tag of the key, as [linkHeaders] describes.
 func miscounts(header *token.Token) bool {
 	holder := blockHolder(header)
 	if atRoot(holder) {
@@ -1498,7 +1508,7 @@ func miscounts(header *token.Token) bool {
 	case parent == holder:
 		return holder.Type == token.MappingValueType
 	default:
-		return parent != holder.Prev
+		return parent != holder.Prev || parent.Type == token.TagType
 	}
 }
 
@@ -1628,13 +1638,126 @@ func blockParent(holder *token.Token) (*token.Token, *token.Token) {
 	return parent, first
 }
 
+// linkHeaders gives each block in node below an empty key a header that
+// links to the tokens before the ":" of the key, when a parser cut that link.
+// Node must be a copy that [uncommented] returns, because linkHeaders changes
+// its blocks.
+//
+// The parsers put a token of their own between the tag and the ":" of an
+// empty key, as in "- !!str : |2". That token does not link to the tag. So
+// [blockParent] finds neither the tag nor the "-" from the header. The null
+// token that niceyaml makes for an empty key or for an explicit key without a
+// value can also hide a "?", a "-", or a ":" before it, as in "? : |2" and
+// "? !!str : |2". The tag, the "?", the "-", and the ":" still link forward
+// to the token after them, and so does the name of an anchor on the key. The
+// nodes of the tree hold these tokens.
+func linkHeaders(node ast.Node) {
+	var blocks []*ast.LiteralNode
+
+	before := map[*token.Token]*token.Token{}
+	add := func(tk *token.Token) {
+		if tk != nil && tk.Next != nil && tk.Next.Prev != tk {
+			before[tk.Next] = tk
+		}
+	}
+
+	astnode.Inspect(node, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.LiteralNode:
+			blocks = append(blocks, n)
+		case *ast.TagNode:
+			add(n.Start)
+		case *ast.AnchorNode:
+			if !astnode.IsNil(n.Name) {
+				add(n.Name.GetToken())
+			}
+
+		case *ast.MappingKeyNode:
+			add(n.Start)
+		case *ast.MappingValueNode:
+			add(n.Start)
+		case *ast.SequenceNode:
+			for _, e := range n.Entries {
+				if e != nil {
+					add(e.Start)
+				}
+			}
+		}
+
+		return true
+	})
+
+	if len(before) == 0 {
+		return
+	}
+
+	for _, lit := range blocks {
+		if lit.Start != nil {
+			lit.Start = linkedHeader(lit.Start, before)
+		}
+	}
+}
+
+// linkedHeader returns a copy of header, the header of a block, that links to
+// copies of the tokens before it on the line of its key. Before maps a token
+// to the token before it in the source when the two do not link, as
+// [linkHeaders] describes. LinkedHeader returns header when the token before
+// the ":" of the block links to the ":". It also returns header when
+// [hidesLine] reports that an empty node still hides the start of the line.
+// An empty node still does so after a program takes the mapping of the key
+// out of an explicit key without a value.
+func linkedHeader(header *token.Token, before map[*token.Token]*token.Token) *token.Token {
+	holder := blockHolder(header)
+	if holder == nil || holder.Type != token.MappingValueType || holder.Position == nil {
+		return header
+	}
+
+	prev, ok := before[holder]
+	if !ok {
+		return header
+	}
+
+	colon := *holder
+	first := &colon
+
+	for prev != nil && prev.Position != nil && prev.Position.Line == holder.Position.Line {
+		// The null token of an explicit key without a value on a line above
+		// has the position of the token after it, so it hides nothing.
+		if prev.Type == token.ImplicitNullType && first.Position != nil &&
+			prev.Position.Offset == first.Position.Offset {
+			prev = nil
+
+			break
+		}
+
+		tk := *prev
+		first.Prev = &tk
+		first = &tk
+
+		if prev, ok = before[prev]; !ok {
+			prev = tk.Prev
+		}
+	}
+
+	first.Prev = prev
+
+	if hidesLine(first) {
+		return header
+	}
+
+	linked := *header
+	linked.Prev = &colon
+
+	return &linked
+}
+
 // blankBlockText reports whether tk is the text of a literal or folded block
-// that is empty or holds only spaces and line breaks. The parsers can give
-// such a token the position of the next token, as in "? |-\n: a: |1", where
-// it has the position of the first ":". The token that go-yaml makes for an
-// empty node under a tag does not link to the token before it.
+// that is empty or holds only spaces, tabs, and line breaks. The parsers can
+// give such a token the position of the next token, as in "? |-\n: a: |1",
+// where it has the position of the first ":". The token that go-yaml makes
+// for an empty node under a tag does not link to the token before it.
 func blankBlockText(tk *token.Token) bool {
-	return tk.Prev != nil && tk.Type == token.StringType && strings.Trim(tk.Value, " \n") == ""
+	return tk.Prev != nil && tk.Type == token.StringType && strings.Trim(tk.Value, " \t\n") == ""
 }
 
 // blockHolder returns the last token before the block with the given

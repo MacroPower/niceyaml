@@ -5399,6 +5399,30 @@ func TestMarshal_blockSpaceLineAST(t *testing.T) {
 			input: "c: |3-\n \na\t: |1-\n   \n",
 			want:  "c: \"\"\na: \"  \"\n",
 		},
+		"only spaces below an empty key with a tag": {
+			input: "!!str : |1\n    \n",
+			want:  "!!str \"\": \"   \\n\"\n",
+		},
+		"only spaces below an empty key with a tag in a sequence entry": {
+			input: "- !!str : |2\n     \n",
+			want:  "- !!str \"\": \" \\n\"\n",
+		},
+		"only spaces below an empty key with a tag with the strip indicator": {
+			input: "- !!str : |1-\n    \n",
+			want:  "- !!str \"\": \" \"\n",
+		},
+		"only spaces below an empty key with a null tag": {
+			input: "- !!null : |1-\n    \n",
+			want:  "- !!null null: \" \"\n",
+		},
+		"only spaces below an empty key with an anchor and a tag": {
+			input: "- &x !!str : >1+\n    \n",
+			want:  "- &x\n  !!str \"\": \" \\n\"\n",
+		},
+		"only spaces with a tag below an empty key with a tag": {
+			input: "- !!str : !t |2 # c\n     \n",
+			want:  "- !!str \"\": !t \" \\n\"\n",
+		},
 		"only spaces below a plain key with a tab with the strip indicator": {
 			input: "a\t: |1-\n   \n",
 			want:  "a: \"  \"\n",
@@ -5671,6 +5695,77 @@ func TestMarshal_blankBlockKeyChangedAST(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, string(got))
+		})
+	}
+}
+
+// TestMarshal_blockSpaceLineTaggedKeyAST checks an encode of a mapping that
+// niceyaml parsed and that holds a block of only spaces below an empty key
+// with a tag. The output holds the value that niceyaml decodes. The encoder
+// corrects values that go-yaml reads wrong from such a block, and the tree
+// does not show which parser read the block. So the encoder must not add
+// spaces of the indentation to a value that is already right.
+func TestMarshal_blockSpaceLineTaggedKeyAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"sequence entry": {
+			input: "-  !!str : |2-\n    \n",
+			want:  "- !!str \"\": \"\"\n",
+		},
+		"sequence entry with spaces past the indentation": {
+			input: "-  !!str : |2-\n      \n",
+			want:  "- !!str \"\": \" \"\n",
+		},
+		"anchor below the tag": {
+			input: "- !!str &x : |2-\n    \n",
+			want:  "- !!str &x \"\": \"\"\n",
+		},
+		"verbatim tag": {
+			input: "- !<tag:yaml.org,2002:str> : |2-\n    \n",
+			want:  "- !<tag:yaml.org,2002:str> \"\": \"\"\n",
+		},
+		"explicit key without a value": {
+			input: "? !!str : |1-\n   \n",
+			want:  "? \n  !!str \"\": \"\"\n:\n",
+		},
+		"sequence entry in an explicit key without a value": {
+			input: "? - !!str : |1-\n     \n",
+			want:  "? \n  - !!str \"\": \"\"\n:\n",
+		},
+		"value in an explicit key without a value": {
+			input: "? ? a\n  : !!str : |1-\n    \n",
+			want:  "? \n  a:\n    !!str \"\": \"\"\n:\n",
+		},
+		"value of an explicit key that is a block with a tab": {
+			input: "? |\n \t\n: !!str : |1\n  \n",
+			want:  "\"\\t\\n\":\n  !!str \"\": \"\"\n",
+		},
+		"value with spaces of an explicit key that is a block with a tab": {
+			input: "? |\n \t\n: !!str : |1\n      \n",
+			want:  "\"\\t\\n\":\n  !!str \"\": \"   \\n\"\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := niceyaml.NewSourceFromString(tc.input).File()
+			require.NoError(t, err)
+
+			got := mustEncode(t, f.Docs[0].Body)
+			assert.Equal(t, tc.want, got)
+
+			want, err := yamltest.FirstDocument(t, tc.input).Decode[any](t.Context())
+			require.NoError(t, err)
+
+			read, err := yamltest.FirstDocument(t, got).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, read)
 		})
 	}
 }
@@ -6296,6 +6391,18 @@ func TestMarshal_blockMisreadAST(t *testing.T) {
 			input: "- !!str a: |1\n         y\n",
 			want:  "- !!str a: \"      y\\n\"\n",
 		},
+		"indentation indicator below an empty key with a tag": {
+			input: "- !!str : |1\n    x\n",
+			want:  "- !!str \"\": \" x\\n\"\n",
+		},
+		"indentation indicator below a root empty key with a tag": {
+			input: "!!str : |3\n   x\n",
+			want:  "!!str \"\": |\n  x\n",
+		},
+		"indentation indicator with leading spaces below a root empty key with a tag": {
+			input: "!!str : |2\n    x\n",
+			want:  "!!str \"\": \"  x\\n\"\n",
+		},
 		"indentation indicator below an explicit quoted key": {
 			input: "? \"a\"\n: |1\n    y\n",
 			want:  "\"a\": \"   y\\n\"\n",
@@ -6572,6 +6679,15 @@ func TestMarshal_blockMovedSpaceLineAST(t *testing.T) {
 			input: "k:\n  ? !t \"q\tz\": |+1\n   \n",
 			want:  "k:\n  !t \"q\\tz\": \"\\n\"\n",
 		},
+		"empty key with a tag in a sequence entry": {
+			input: "- !!str : |1\n    \n",
+			want:  "- !!str \"\": \" \\n\"\n",
+		},
+		"empty key with a tag in an explicit key without a value": {
+			input:    "? !!str : |1-\n   \n",
+			want:     "? \n  !!str \"\": \"\"\n:\n",
+			niceyaml: true,
+		},
 		"plain key with tabs in it and after it": {
 			input: "é\tb \t\t: |2-\n     \n",
 			want:  "éb: \"   \"\n",
@@ -6652,6 +6768,61 @@ func TestMarshal_blockMergedExplicitKeyAST(t *testing.T) {
 			require.True(t, ok)
 
 			src, ok := outer.Values[0].Value.(*ast.MappingNode)
+			require.True(t, ok)
+
+			dst.Merge(src)
+			assert.Equal(t, tc.want, mustEncode(t, dst))
+		})
+	}
+}
+
+// TestMarshal_blockMergedEmptyKeyAST checks an encode of a block of only
+// spaces of the indentation below an empty key, after a program merges the
+// mapping of the key into a mapping further left. The output holds the empty
+// value that niceyaml parsed.
+func TestMarshal_blockMergedEmptyKeyAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// Holds the index of the merged mapping among the mappings of the input.
+		mapping int
+		want    string
+	}{
+		"tag below an explicit key without a value": {
+			input: "- ? - |\n  !!str : |3-\n    \n",
+			want:  "x: 1\ny: 2\n? \n  - \"\"\n:\n!!str \"\": \"\"\n",
+		},
+		"tag in the entry below an explicit key without a value": {
+			input:   "- ? : |\n- !!str : |3-\n    \n",
+			mapping: 2,
+			want:    "x: 1\ny: 2\n!!str \"\": \"\"\n",
+		},
+		"tag taken out of an explicit key without a value": {
+			input:   "? ? [a]\n  : !!str : |2-\n   \n",
+			mapping: 2,
+			want:    "x: 1\ny: 2\n!!str \"\": \"\"\n",
+		},
+		"explicit key without a value and without a tag": {
+			input: "- ?  : |2-\n       \n- z\n",
+			want:  "x: 1\ny: 2\n? \n   null: \"\"\n:\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dst, ok := goYAMLBody(t, "x: 1\ny: 2\n").(*ast.MappingNode)
+			require.True(t, ok)
+
+			f, err := niceyaml.NewSourceFromString(tc.input).File()
+			require.NoError(t, err)
+
+			mappings := ast.Filter(ast.MappingType, f.Docs[0].Body)
+			require.Greater(t, len(mappings), tc.mapping)
+
+			src, ok := mappings[tc.mapping].(*ast.MappingNode)
 			require.True(t, ok)
 
 			dst.Merge(src)
