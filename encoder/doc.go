@@ -32,12 +32,10 @@
 // The value must hold a pointer to each Node, as [Encoder.Encode]
 // describes.
 //
-// [Marshal], [New], and [Encoder.Encode] take the same options. The
-// options of an Encode call apply to its document only, after those of
-// [New]. Each encoder setting that this package supports has an option of
-// its own, such as [WithIndent] or [WithFlow]. The encoder rewrites parts
-// of the go-yaml output so that the YAML reads back as the value it encoded.
-// So it takes only settings whose effect on that output it knows.
+// [Marshal], [New], and [Encoder.Encode] take the same options. The options
+// of an Encode call apply to its document only, after those of [New]. Each
+// encoder setting that this package supports has an option of its own, such
+// as [WithIndent] or [WithFlow].
 //
 // [Pretty] selects the layout that prettier writes. That layout indents by two
 // spaces and indents each sequence below its parent key. A sequence at the root
@@ -52,21 +50,15 @@
 // the manifest package take the same marshalers. An encode does not call a
 // function that [github.com/goccy/go-yaml.RegisterCustomMarshaler] registers.
 //
-// The encoder reads the YAML that a marshaler returns as a decode of
-// niceyaml reads YAML, so the encode refuses YAML that a decode refuses. A
-// value is one node, so the encode also refuses YAML of more than one
-// document that holds a node, and YAML with a directive. The YAML can use a
-// tag with a named handle such as "!e!" without a %TAG directive. The document
-// that gets the value can declare the handle. The encoder decodes the text of
-// each document before it writes the text. So it refuses a document that a
-// decode of niceyaml refuses, as [ErrEncode] describes. The YAML of a
-// marshaler can make such a document with the text around it, as
-// [Encoder.Encode] describes.
+// A value is one node, so the YAML that a marshaler returns must hold one
+// document and no directive. The encoder lays out that YAML again, as
+// [Encoder.Encode] describes. It also decodes each document before it writes
+// the text, and it refuses one that a decode of niceyaml refuses, as
+// [ErrEncode] describes.
 //
 // [WithYAMLComments] adds comments to each document by YAML path. It skips a
-// path of keys and indexes that does not select a node in a document. It still
-// checks the texts of that path. Documents that each have their own comments
-// pass each map to the Encode call of its document:
+// path that does not select a node in a document. Documents that each have
+// their own comments pass each map to the Encode call of its document:
 //
 //	enc := encoder.New(os.Stdout, encoder.Pretty())
 //	for _, doc := range src.Documents() {

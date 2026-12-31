@@ -2830,12 +2830,20 @@ func TestMarshal(t *testing.T) {
 		Value int    `yaml:"value"`
 	}
 
+	type omittedKey struct {
+		W int `yaml:"w,omitempty"`
+	}
+
 	emptyMap := map[string]int{}
+	merged := &omittedKey{W: 1}
 
 	mappingRef := niceyaml.NewSourceFromString("base: &base {port: 80}\n")
 	scalarRef := niceyaml.NewSourceFromString("base: &base x\n")
 
 	namedTag, ok := yamltest.FirstDocument(t, "%TAG !e! tag:x,2000:\n---\na: !e!x 1\n").AST().(*ast.MappingNode)
+	require.True(t, ok)
+
+	reused, ok := yamltest.FirstDocument(t, "a: {k: &p 80}\nb: &p 90\nc: {k: *p}\n").AST().(*ast.MappingNode)
 	require.True(t, ok)
 
 	// The encoder checks the YAML of a custom marshaler on its own. So an
@@ -2860,6 +2868,22 @@ func TestMarshal(t *testing.T) {
 				X int            `yaml:"v"`
 			}{V: map[string]int{"v": 1, "w": 2}, X: 1},
 			want: "w: 2\nv: 1\n",
+		},
+		"struct with two inline fields, one of which omits their key": {
+			input: struct {
+				A omittedKey `yaml:",inline"`
+				B omittedKey `yaml:",inline"`
+			}{A: omittedKey{W: 1}},
+			want: "w: 1\n",
+		},
+		// A decode reads the w of the merge into the omitted field.
+		"struct that omits a key beside a merge that holds it": {
+			input: struct {
+				A *omittedKey `yaml:"a,anchor=x"`
+				B *omittedKey `yaml:",inline,alias"`
+				W int         `yaml:"w,omitempty"`
+			}{A: merged, B: merged},
+			want: stringtest.LinesLF("a: &x", "  w: 1", "<<: *x"),
 		},
 		"map with two keys that a decode reads as one": {
 			// The Source that reads the output decides whether it allows
@@ -3162,6 +3186,24 @@ func TestMarshal(t *testing.T) {
 		"marshaled YAML that merges an anchor with an alias of itself": {
 			input: rawYAML(stringtest.LinesLF("m: &m {k: *m}", "z: {<<: *m}")),
 			want:  stringtest.LinesLF("m: &m {k: *m}", "z: {<<: *m}"),
+		},
+		"marshaled YAML with a byte that is not UTF-8": {
+			input: rawYAML("a: x\xff"),
+			want:  "a: x\ufffd\n",
+		},
+		"marshaled YAML with an alias of an anchor that holds an alias of itself": {
+			input: rawYAML(stringtest.LinesLF("m: &m {k: *m}", "z: *m")),
+			want:  stringtest.LinesLF("m: &m {k: *m}", "z: *m"),
+		},
+		// The int does not hold the anchor of the document, so a decode reads
+		// 80 for the alias in place of 90.
+		"AST nodes with an alias whose anchor sits on a value between them": {
+			input: yaml.MapSlice{
+				{Key: "a", Value: reused.Values[0].Value},
+				{Key: "b", Value: 90},
+				{Key: "c", Value: reused.Values[2].Value},
+			},
+			want: stringtest.LinesLF("a: {k: &p 80}", "b: 90", "c: {k: *p}"),
 		},
 		"marshaled YAML that merges an anchor that merges another anchor": {
 			input: rawYAML(stringtest.LinesLF("a: &a {x: 1}", "b: &b {<<: *a}", "c: {<<: [*a, *b]}")),
@@ -11906,6 +11948,12 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:     []error{encoder.ErrComment},
 			msg:      `comment does not apply: "$": unsupported comment foot position for String`,
 		},
+		"foot comment on a root sequence with a tag": {
+			input:    rawYAML("!t\n- 1"),
+			comments: yaml.CommentMap{"$": {yaml.FootComment(" x")}},
+			errs:     []error{encoder.ErrComment},
+			msg:      `comment does not apply: "$": unsupported comment foot position for Tag`,
+		},
 		"head comment on a group under a root scalar": {
 			input:    "x",
 			comments: yaml.CommentMap{"$..a": {yaml.HeadComment(" x")}},
@@ -13032,6 +13080,7 @@ func TestWithLiteralBlocks(t *testing.T) {
 //   - a zero number
 //   - an empty slice that is not nil
 //   - an array of length zero
+//   - an array whose element is zero
 //   - a zero time
 //   - a struct whose fields are all zero
 //   - a struct with one field that is not zero, an unexported one
@@ -13041,6 +13090,7 @@ type omitted struct {
 	N int           `yaml:"num"`
 	L []int         `yaml:"l"`
 	R [0]int        `yaml:"r"`
+	W [1]int        `yaml:"w"`
 	E omittedPart   `yaml:"e"`
 	H omittedHidden `yaml:"h"`
 	S string        `yaml:"s"`
@@ -13063,7 +13113,7 @@ func TestWithOmitEmpty(t *testing.T) {
 
 	input := omitted{L: []int{}, H: omittedHidden{b: 1}, S: "x"}
 	all := stringtest.LinesLF(
-		"t: 0001-01-01T00:00:00Z", "num: 0", "l: []", "r: []", "e:", "  a: 0", "h:", "  a: 0", "s: x",
+		"t: 0001-01-01T00:00:00Z", "num: 0", "l: []", "r: []", "w:", "- 0", "e:", "  a: 0", "h:", "  a: 0", "s: x",
 	)
 
 	tcs := map[string]struct {
@@ -13075,7 +13125,7 @@ func TestWithOmitEmpty(t *testing.T) {
 		},
 		"omit empty": {
 			opts: []encoder.Option{encoder.WithOmitEmpty(true)},
-			want: stringtest.LinesLF("t: 0001-01-01T00:00:00Z", "r: []", "e: {}", "h: {}", "s: x"),
+			want: stringtest.LinesLF("t: 0001-01-01T00:00:00Z", "r: []", "w:", "- 0", "e: {}", "h: {}", "s: x"),
 		},
 		"default after omit empty": {
 			opts: []encoder.Option{encoder.WithOmitEmpty(true), encoder.WithOmitEmpty(false)},
@@ -13098,7 +13148,7 @@ func TestWithOmitZero(t *testing.T) {
 
 	input := omitted{L: []int{}, H: omittedHidden{b: 1}, S: "x"}
 	all := stringtest.LinesLF(
-		"t: 0001-01-01T00:00:00Z", "num: 0", "l: []", "r: []", "e:", "  a: 0", "h:", "  a: 0", "s: x",
+		"t: 0001-01-01T00:00:00Z", "num: 0", "l: []", "r: []", "w:", "- 0", "e:", "  a: 0", "h:", "  a: 0", "s: x",
 	)
 
 	tcs := map[string]struct {
@@ -13110,7 +13160,7 @@ func TestWithOmitZero(t *testing.T) {
 		},
 		"omit zero": {
 			opts: []encoder.Option{encoder.WithOmitZero(true)},
-			want: stringtest.LinesLF("l: []", "r: []", "s: x"),
+			want: stringtest.LinesLF("l: []", "r: []", "w:", "- 0", "s: x"),
 		},
 		"default after omit zero": {
 			opts: []encoder.Option{encoder.WithOmitZero(true), encoder.WithOmitZero(false)},
