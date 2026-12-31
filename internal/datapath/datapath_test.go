@@ -542,6 +542,12 @@ func TestIndex_MemberNode(t *testing.T) {
 			name:  "16",
 			want:  "a",
 		},
+		"earlier of two merge keys": {
+			input:   stringtest.LinesLF("<<: {0x10: a}", "<<: {16: b}"),
+			name:    "16",
+			want:    "a",
+			dupKeys: true,
+		},
 		"source spelling": {input: "0x10: x\n", name: "0x10", want: "<nil>"},
 		"sequence":        {input: "- x\n", name: "0", want: "<nil>"},
 	}

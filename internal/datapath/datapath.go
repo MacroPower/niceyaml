@@ -32,24 +32,9 @@
 // the one that a decode keeps. With [KeyOf] and [MapGroups], a walk of a
 // decoded map names each key as the document spells it.
 //
-// [MemberName] copies the rule by which go-yaml's decoder names a key. It
-// names a key that a decode read as a Go value, such as the key of a
-// [github.com/goccy/go-yaml.MapItem]. The decoder does not offer a call
-// that names a Go value. The encoder of go-yaml cannot take the place of
-// such a call, because [github.com/goccy/go-yaml.ValueToNode] gives some
-// keys a node that the decoder reads as another value. The float 2e+06
-// gets a node that reads as 0, and a [time.Time] gets a string.
-//
-// [Members] and the member tables of an [Index] copy the order in which a
-// decode weighs the entries of a mapping with `<<` merge keys. That order
-// is the order of YAML's merge spec. An entry of the mapping wins over
-// every merge key, and the later of two such entries wins. An earlier
-// merge key wins over a later one, and so does an earlier source of one
-// merge key. The decoder gives the values that it keeps, but not the
-// entries of the document that set them.
-//
-// The tests compare the names of MemberName and the order of Members with
-// those of the decoder.
+// [MemberName] copies the rule by which a decode names a key. [Members]
+// copies the order in which a decode weighs the entries of a mapping with
+// `<<` merge keys. The tests compare both with the decoder.
 package datapath
 
 import (
@@ -361,10 +346,9 @@ func MergeSources(r *paths.Resolver, entry *ast.MappingValueNode) ([]*ast.Mappin
 
 // Members returns the entries of mapping and of the mappings that its `<<`
 // merge keys bring in. The entries come in the order of their precedence
-// in a decode, as the package documentation describes. The first entry
-// that Members yields for a key is therefore the one that the decode
-// keeps. Members skips each entry without a key and each entry with a
-// merge key.
+// in a decode. The first entry that Members yields for a key is therefore
+// the one that the decode keeps. Members skips each entry without a key and
+// each entry with a merge key.
 //
 // It yields the entries of mapping first, from the last one back. An entry
 // of the mapping wins over every merge key, and the later of two entries
@@ -390,6 +374,9 @@ func Members(r *paths.Resolver, mapping *ast.MappingNode) iter.Seq[*ast.MappingV
 // members yields the entries that [Members] yields for mapping. It reports
 // false when the walk ends early. The walk ends at a merge key whose
 // sources do not resolve, and when yield returns false.
+//
+// The walk copies the order of the decoder, because a decode gives the
+// values that it keeps but not the entries that set them.
 func members(
 	r *paths.Resolver, mapping *ast.MappingNode, seen map[*ast.MappingNode]bool,
 	yield func(*ast.MappingValueNode) bool,
@@ -655,10 +642,8 @@ func (idx *Index) addMerged(found map[string]memberNode, member *ast.MappingValu
 // whose Go value is key, such as the key of a
 // [github.com/goccy/go-yaml.MapItem]. A string key gives its text, and any
 // other key gives its printed Go value. A nil key gives null rather than
-// the <nil> that [fmt.Sprint] prints for it. The go-yaml decoder names a
-// key value that way, but it does not offer a call that names a Go value.
-// An [Index] names each key node of a document through [mapkey.Keys]
-// instead.
+// the <nil> that [fmt.Sprint] prints for it. An [Index] names each key node
+// of a document through [mapkey.Keys] instead.
 //
 // A decode with [github.com/goccy/go-yaml.UseOrderedMap] reads a mapping
 // in a key as a [github.com/goccy/go-yaml.MapSlice]. A decode into a map
@@ -671,6 +656,11 @@ func (idx *Index) addMerged(found map[string]memberNode, member *ast.MappingValu
 // a key of such a MapSlice prints as in "[{a 1}]", but a decode into a map
 // gives "map[a:1]".
 func MemberName(key any) string {
+	// This function copies the rule of go-yaml's decoder, which does not
+	// offer a call that names a Go value. A node from [yaml.ValueToNode]
+	// cannot name the key either, because the decoder reads some of those
+	// nodes as another value. It reads the node of the float 2e+06 as 0,
+	// and the node of a [time.Time] as a string.
 	switch k := key.(type) {
 	case nil:
 		return "null"
