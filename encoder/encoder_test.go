@@ -5117,7 +5117,9 @@ func TestMarshal_blockInSequenceAST(t *testing.T) {
 // TestMarshal_blockSpaceLineAST checks an encode of a literal or folded
 // block that go-yaml parsed and whose last line holds only spaces. The
 // go-yaml parser drops the spaces of that line from the value of a block
-// with the "-" indicator. The output reads back as the input does.
+// with the "-" indicator. It can also count an indentation indicator from
+// another column than that of the parent of the block. The output reads back
+// as the input does.
 func TestMarshal_blockSpaceLineAST(t *testing.T) {
 	t.Parallel()
 
@@ -5308,6 +5310,94 @@ func TestMarshal_blockSpaceLineAST(t *testing.T) {
 		"only spaces below a key with an anchor": {
 			input: "- &x a: |1-\n    \n     \n  b: 1\n",
 			want:  "- &x a: \" \\n  \"\n  b: 1\n",
+		},
+		"only spaces below a key with an anchor without a chomping indicator": {
+			input: "- &x a: |1\n    \n     \n  b: 1\n",
+			want:  "- &x a: \" \\n  \\n\"\n  b: 1\n",
+		},
+		"only spaces below a key with an anchor with every final line break": {
+			input: "- &x a: |1+\n    \n\n  b: 1\n",
+			want:  "- &x a: \" \\n\\n\"\n\n  b: 1\n",
+		},
+		"only spaces below a key with an anchor that go-yaml reads in part": {
+			input: "&x a: >1\n     \n",
+			want:  "&x a: \"    \\n\"\n",
+		},
+		"only spaces below a key with an anchor with CRLF line breaks": {
+			input: "&x a: |1\r\n   \r\nb: 1\r\n",
+			want:  "&x a: \"  \\n\"\nb: 1\n",
+		},
+		"only spaces below a key with a tag": {
+			input: "!!str a: |1\n   \nb: 1\n",
+			want:  "!!str a: \"  \\n\"\nb: 1\n",
+		},
+		"only spaces below an alias key": {
+			input: "- &x 1\n- *x : |1\n    \n",
+			want:  "- &x 1\n- *x : \" \\n\"\n",
+		},
+		"only spaces below an explicit quoted key": {
+			input: "? \"a\"\n: |1\n   \n",
+			want:  "\"a\": \"  \\n\"\n",
+		},
+		"only spaces below an explicit block key": {
+			input: "? | # c\n    a\n: |1\n   \nb: 1\n",
+			want:  "\"a\\n\": \"  \\n\"\nb: 1\n",
+		},
+		"only spaces of the indentation without a final line break": {
+			input: "--- |2+\n  ",
+			want:  "\"\\n\"\n",
+		},
+		"only spaces below a quoted key after a tab in a sequence entry": {
+			input: "- &x \t\"b\": |1\n       \n",
+			want:  "- &x \"b\": \"    \\n\"\n",
+		},
+		"only spaces below an explicit key with a hyphen without a chomping indicator": {
+			input: "? x\n    -y\n: |1\n      \n",
+			want:  "x -y: \"     \\n\"\n",
+		},
+		"only spaces below an alias key after an empty nested entry": {
+			input: "r: &x 1\nb:\n    c:\n*x : |1\n     \n       \n",
+			want:  "r: &x 1\nb:\n    c:\n*x : \"    \\n      \\n\"\n",
+		},
+		"only spaces on one line with two chomping indicators": {
+			input: "|+1-\n   \n",
+			want:  "\"  \"\n",
+		},
+		"only spaces on one line with two chomping indicators after the digit": {
+			input: "|1+-\n   \n",
+			want:  "\"  \"\n",
+		},
+		"only spaces on one line with two chomping indicators around the digit": {
+			input: "|-1+\n   \n",
+			want:  "\"  \"\n",
+		},
+		"only spaces with two chomping indicators and an ignored digit": {
+			input: "|+-1\n  \n",
+			want:  "\"\\n\"\n",
+		},
+		"only spaces with two chomping indicators": {
+			input: "|+1-\n  \n    \n",
+			want:  "\" \\n   \"\n",
+		},
+		"only spaces below a key with an anchor without a final line break": {
+			input: "&x a: |1\n     ",
+			want:  "&x a: \"    \"\n",
+		},
+		"only spaces below a plain key with a tab": {
+			input: "a\t: |1\n   \n",
+			want:  "a: \"  \\n\"\n",
+		},
+		"only spaces below a key after an empty block key": {
+			input: "? |-\n: a: |1\n     \n",
+			want:  "\"\":\n  a: \"  \\n\"\n",
+		},
+		"only spaces below a key after an empty block key with the strip indicator": {
+			input: "? |-\n: a: |1-\n     \n",
+			want:  "\"\":\n  a: \"  \"\n",
+		},
+		"only spaces below a key with a tab after an empty block": {
+			input: "c: |3-\n \na\t: |1-\n   \n",
+			want:  "c: \"\"\na: \"  \"\n",
 		},
 		"only spaces in an explicit key": {
 			input: "? |2-\n    \n",
@@ -5565,6 +5655,41 @@ func TestMarshal_blankBlockKeyChangedAST(t *testing.T) {
 	}
 }
 
+// TestMarshal_blockSpaceLineEmptyKeyAST checks an encode of a block of only
+// spaces that niceyaml parsed below an empty key with a tag. The token of
+// that key does not link to the tokens before it. The encode keeps the value,
+// because niceyaml reads such a block without a fault.
+func TestMarshal_blockSpaceLineEmptyKeyAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"integer tag": {
+			input: "!!int : |2\n    \n",
+			want:  "\"  \\n\"\n",
+		},
+		"string tag in a sequence entry": {
+			input: "- !!str : |2\n     \n",
+			want:  "\" \\n\"\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := niceyaml.NewSourceFromString(tc.input).File()
+			require.NoError(t, err)
+
+			blocks := ast.Filter(ast.LiteralType, f.Docs[0].Body)
+			require.Len(t, blocks, 1)
+			assert.Equal(t, tc.want, mustEncode(t, blocks[0]))
+		})
+	}
+}
+
 // TestMarshal_blockReplacedValueAST checks an encode of a literal or folded
 // block that go-yaml parsed and that a program then gave another value. The
 // spaces of the origin belong to the text that go-yaml read. So the output
@@ -5705,6 +5830,38 @@ func TestMarshal_blockReplacedValueAST(t *testing.T) {
 			value:  "   \n",
 			origin: "    \n",
 			want:   "a: \"   \\n\"\n",
+		},
+		"fewer spaces on a line of spaces": {
+			input:  "a: |2\n     \n",
+			value:  "  \n",
+			origin: "     \n",
+			want:   "a: \"  \\n\"\n",
+		},
+		"fewer spaces below a tag after an empty line": {
+			input:  "\n!!str |1\n    \n",
+			value:  "  \n",
+			origin: "    \n",
+			want:   "!!str \"  \\n\"\n",
+		},
+		"another space below a key with an anchor": {
+			input:  "&x a: |1\n     \n",
+			value:  "  \n",
+			origin: "     \n",
+			want:   "&x a: \"  \\n\"\n",
+		},
+		"linked text with fewer spaces below a sequence entry": {
+			input:  "- |2\n     \n",
+			value:  "  \n",
+			origin: "     \n",
+			linked: true,
+			want:   "- \"  \\n\"\n",
+		},
+		"linked text with fewer spaces below a key": {
+			input:  "a: |2\n     \n",
+			value:  "  \n",
+			origin: "     \n",
+			linked: true,
+			want:   "a: \"  \\n\"\n",
 		},
 		"line break in place of spaces below an empty line": {
 			input:  "a: |2-\n\n    \n",
@@ -6179,6 +6336,140 @@ func TestMarshal_blockMovedAST(t *testing.T) {
 			require.True(t, ok)
 
 			assert.Equal(t, tc.want, mustEncode(t, tc.move(root, inner)))
+		})
+	}
+}
+
+// TestMarshal_blockMovedSpaceLineAST checks an encode of a block of only
+// spaces in a tree that a program moves to another column. The go-yaml parser
+// read the block before the move, so the encoder finds the indentation from
+// the columns of the source.
+func TestMarshal_blockMovedSpaceLineAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+		// Reports whether niceyaml parses the input, and not go-yaml.
+		niceyaml bool
+	}{
+		"root block": {
+			input: "|1-\n   \n \n",
+			want:  "\"  \"\n",
+		},
+		"root block after a block in the first column": {
+			input: "---\n|1\n  \n...\n!!str |1-\n   \n    \n",
+			want:  "!!str \"  \\n   \"\n",
+		},
+		"root block after an end marker": {
+			input: "x\n...\n!!str |1\n   \n",
+			want:  "!!str \"  \\n\"\n",
+		},
+		"alias key after an explicit key": {
+			input: "r: &x 1\n? a\n: b\n*x : |1-\n    \n     \n",
+			want:  "r: &x 1\na: b\n*x : \"   \\n    \"\n",
+		},
+		"quoted key with a tab": {
+			input: "'\t': |2-\n   \n    \n",
+			want:  "'\t': \" \\n  \"\n",
+		},
+		"key after a line with a tab": {
+			input:    "? !t |\n \t\n: |3\n      \n",
+			want:     "!t \"\\t\\n\": \"   \\n\"\n",
+			niceyaml: true,
+		},
+		"key with a tag": {
+			input: "!!str a: >1\n        \n",
+			want:  "!!str a: \"       \\n\"\n",
+		},
+		"key with an anchor in a sequence entry": {
+			input: "- &x a: |1\n    \n     \n  b: 1\n",
+			want:  "- &x a: \" \\n  \\n\"\n  b: 1\n",
+		},
+		"quoted key with a tag and a tab in an explicit key": {
+			input: "k:\n  ? !t \"q\tz\": |+1\n   \n",
+			want:  "k:\n  !t \"q\\tz\": \"\\n\"\n",
+		},
+		"key after an empty block key": {
+			input:    "? |1\n\n: a: |1\n     \n",
+			want:     "\"\":\n  a: \"  \\n\"\n",
+			niceyaml: true,
+		},
+		"key after a sequence that ends in a block of only spaces": {
+			input:    "? - |1\n     \n: a: |1\n     \n",
+			want:     "? \n  - \"  \\n\"\n:\n  a: \"  \\n\"\n",
+			niceyaml: true,
+		},
+		"alias key in an explicit key without a value": {
+			input:    "r: &x 1\n? *x : |1\n     \n",
+			want:     "r: &x 1\n? \n  *x : \"  \\n\"\n:\n",
+			niceyaml: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := parser.ParseBytes([]byte(tc.input), 0)
+			if tc.niceyaml {
+				f, err = niceyaml.NewSourceFromString(tc.input).File()
+			}
+
+			require.NoError(t, err)
+			require.NotEmpty(t, f.Docs)
+
+			for _, doc := range f.Docs {
+				doc.Body.AddColumn(2)
+			}
+
+			assert.Equal(t, tc.want, mustEncode(t, f.Docs[len(f.Docs)-1].Body))
+		})
+	}
+}
+
+// TestMarshal_blockMergedExplicitKeyAST checks an encode of a block of only
+// spaces in an explicit key without a value, after a program merges the
+// mapping of the key into a mapping further left. The null token that the
+// niceyaml parser makes for the value hides the start of the line of the key.
+func TestMarshal_blockMergedExplicitKeyAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"anchor as wide as the move": {
+			input: "w:\n   ? &x a: |1\n         \n",
+			want:  "x: 1\ny: 2\n? \n  &x a: \"   \\n\"\n:\n",
+		},
+		"tag as wide as the move": {
+			input: "w:\n   ? !t a: >1+\n         \n",
+			want:  "x: 1\ny: 2\n? \n  !t a: \"   \\n\"\n:\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root, err := parser.ParseBytes([]byte("x: 1\ny: 2\n"), 0)
+			require.NoError(t, err)
+
+			f, err := niceyaml.NewSourceFromString(tc.input).File()
+			require.NoError(t, err)
+
+			dst, ok := root.Docs[0].Body.(*ast.MappingNode)
+			require.True(t, ok)
+
+			outer, ok := f.Docs[0].Body.(*ast.MappingNode)
+			require.True(t, ok)
+
+			src, ok := outer.Values[0].Value.(*ast.MappingNode)
+			require.True(t, ok)
+
+			dst.Merge(src)
+			assert.Equal(t, tc.want, mustEncode(t, dst))
 		})
 	}
 }

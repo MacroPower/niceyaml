@@ -1,6 +1,7 @@
 package encoder
 
 import (
+	"cmp"
 	"fmt"
 	"reflect"
 	"regexp"
@@ -1211,10 +1212,7 @@ func blockIndent(origin, value string) (int, bool) {
 //
 // The origin of a block without a line, or of one that holds only spaces
 // and line breaks, does not show its indentation. So blockValue takes the
-// value of such a block from [blankBlockValue]. It compares the value with
-// the origin only when go-yaml read a space of the indentation as text and
-// kept the spaces of the last line. An example is "|2\n    " on the line of
-// a document marker.
+// value of such a block from [blankBlockValue].
 //
 // In a root block whose header does not start its line, the go-yaml parser
 // also reads a line as text when it has one space less than the digit. An
@@ -1240,20 +1238,17 @@ func blockValue(lit *ast.LiteralNode) string {
 	// parent of the block, so the block needs a key at that column.
 	digit, header := 1, lit.Start.Value
 
-	i := strings.IndexAny(header, "123456789")
-	if i >= 0 {
+	if i := strings.IndexAny(header, "123456789"); i >= 0 {
 		digit = int(header[i] - '0')
 	}
 
-	spaced := readsIndentation(lit.Start)
-
 	indent, ok := blockIndent(tk.Origin, value)
-	if !ok && (!spaced || i < 0 || tk.Origin == "" || strings.Contains(header, "-")) {
+	if !ok {
 		return blankBlockValue(lit)
 	}
 
 	key := strings.Repeat(" ", max(indent-digit, 0)) + "k: "
-	if indent == 0 || spaced && indent < digit {
+	if indent == 0 || indent < digit && readsIndentation(lit.Start) {
 		// Only a block at the root of a document can have lines without
 		// indentation, and a key cannot hold such a block. When go-yaml
 		// reads a space of the indentation as text, the indent is one less
@@ -1308,24 +1303,28 @@ func blockValue(lit *ast.LiteralNode) string {
 // a program writes "\n" to the node of a block that the parser misread,
 // blankBlockValue cannot tell the two values apart and returns "".
 //
-// The go-yaml parser also drops the spaces at the end of the last line of a
-// block with the "-" indicator, so it reads "|2-\n    " as "" and not as
-// "  ". BlankBlockValue returns the value of such a block with those spaces.
-// The origin does not show the indentation of the block, which is the digit
-// of the header plus the spaces that [parentIndent] counts. Without a digit,
-// every space of the block is indentation, so blankBlockValue returns the
-// value as it is.
+// The go-yaml parser also misreads some blocks whose header holds a digit.
+// It drops the spaces at the end of the last line of a block with the "-"
+// indicator, so it reads "|2-\n    " as "" and not as "  ". It counts the
+// digit from the wrong column for some parents, as [miscounts] describes. So
+// it reads "|1\n     \n" below "&x a:" as " \n" and not as "    \n".
+// BlankBlockValue returns the text that such a block has when the digit
+// counts from [parentIndent]. Without a digit, every space of the block is
+// indentation, so blankBlockValue returns the value as it is.
 //
-// The origin of a block with the "-" indicator is empty when another token
-// follows the block on a line below. The origin of that token then starts
-// with the lines of the block.
+// The origin of a block that the parser reads as "" is empty when another
+// token follows the block on a line below. The origin of that token then
+// starts with the lines of the block.
 //
 // The value of lit must be the value of its token, as [blockValue] checks. A
 // program can replace the token. When [readsBlank] reports that the go-yaml
 // parser does not read the value from those lines, blankBlockValue returns
-// the value as it is. When the parser read "", blankBlockValue cannot tell
-// that value from a "" that a program wrote to the node. It then adds the
-// spaces to both.
+// the value as it is. Without the "-" indicator, it also does so for a token
+// that does not link to the token before it. When the parser read "" from a
+// block with the "-" indicator, blankBlockValue cannot tell that value from a
+// "" that a program wrote to the node. It then adds the spaces to both. When
+// the parser miscounts the digit, blankBlockValue also cannot tell a value
+// that the parser read from one that a program wrote to the linked token.
 func blankBlockValue(lit *ast.LiteralNode) string {
 	value, header := lit.Value.Value, lit.Start.Value
 	tk := lit.Value.GetToken()
@@ -1334,8 +1333,10 @@ func blankBlockValue(lit *ast.LiteralNode) string {
 		return ""
 	}
 
+	// The parsers read the "-1" of a header such as "|+-1" as a negative
+	// number, and they then ignore it.
 	digit := strings.IndexAny(header, "123456789")
-	if digit < 0 || !strings.Contains(header, "-") {
+	if digit < 0 || strings.HasPrefix(header[1:], "+-") {
 		return value
 	}
 
@@ -1348,8 +1349,13 @@ func blankBlockValue(lit *ast.LiteralNode) string {
 		origin = blank[:strings.LastIndexByte(blank, '\n')+1]
 	}
 
-	lines := strings.Split(origin, "\n")
-	if !readsBlank(lines, value) {
+	if !readsBlank(origin, header, value) {
+		return value
+	}
+
+	// The parser reads a block without the "-" indicator wrong only when it
+	// miscounts the digit.
+	if !strings.Contains(header, "-") && (tk.Prev == nil || !miscounts(lit.Start)) {
 		return value
 	}
 
@@ -1358,72 +1364,119 @@ func blankBlockValue(lit *ast.LiteralNode) string {
 		return value
 	}
 
-	return blankText(lines, indent+int(header[digit]-'0'))
+	return blankText(origin, header, indent+int(header[digit]-'0'))
 }
 
-// blankText returns the text of a block with the "-" indicator whose lines
-// hold only spaces, of which the first indent spaces are indentation.
-func blankText(lines []string, indent int) string {
-	text := make([]string, len(lines))
-	for i, l := range lines {
+// blankText returns the text of a block with the given header whose lines
+// hold only spaces, of which the first indent spaces are indentation. A
+// block with the "+" indicator whose one line does not end in a line break,
+// as in "|2+\n  " at the end of a source, reads as "\n".
+func blankText(lines, header string, indent int) string {
+	text := strings.Split(lines, "\n")
+	for i, l := range text {
 		text[i] = l[min(indent, len(l)):]
 	}
 
-	return strings.TrimRight(strings.Join(text, "\n"), "\n")
+	joined := strings.Join(text, "\n")
+	if strings.Contains(header, "+") && !strings.Contains(header, "-") {
+		return cmp.Or(joined, "\n")
+	}
+
+	stripped := strings.TrimRight(joined, "\n")
+	if stripped == "" || stripped == joined || strings.Contains(header, "-") {
+		return stripped
+	}
+
+	return stripped + "\n"
 }
 
 // readsBlank reports whether the go-yaml parser can read value from lines,
-// the lines of a block with the "-" indicator that hold only spaces. The
-// parser drops the spaces of the last line of the text, and it reads a text
-// of one line break as "". Every such block can read as "", because its
-// indentation can cover every space.
-//
-// The parser can count the indentation from the wrong column, as below the
-// key of "&x a: |1-". So readsBlank takes the indentation from the lines
-// that keep their spaces in value, and from the lines below the text.
-func readsBlank(lines []string, value string) bool {
-	if value == "" {
-		return true
-	}
-
+// the lines of a block with the given header that hold only spaces. The
+// parser can count the indentation from the wrong column. So readsBlank
+// takes the indentation from the spaces that each line has in lines but not
+// in value.
+func readsBlank(lines, header, value string) bool {
 	read := strings.Split(value, "\n")
-	last := len(read) - 1
-
-	if value == "\n" || len(read) > len(lines) {
-		return false
-	}
-
 	indent := 0
 
-	for i, l := range lines {
+	for i, l := range strings.Split(lines, "\n") {
 		switch {
-		case i < last:
-			indent = max(indent, len(l)-len(read[i]))
-		case i > last:
+		case i >= len(read):
 			indent = max(indent, len(l))
+		case i < len(read)-1 || !strings.Contains(header, "-"):
+			// The parser drops the spaces of the last line of a text with the
+			// "-" indicator, so that line does not show the indentation.
+			indent = max(indent, len(l)-len(read[i]))
 		}
 	}
 
-	return value == strings.TrimRight(blankText(lines, indent), " ")
+	return value == misreadBlank(lines, header, indent)
+}
+
+// misreadBlank returns the value that the go-yaml parser reads from a block
+// as [blankText] takes it. The parser drops the spaces at the end of a block
+// with the "-" indicator, and it then reads a text of one line break as "".
+// When the header also starts or ends its indicators with "+", as in "|+1-",
+// the parser reads an empty text as "\n".
+func misreadBlank(lines, header string, indent int) string {
+	text := blankText(lines, header, indent)
+	if !strings.Contains(header, "-") {
+		return text
+	}
+
+	text = strings.TrimRight(text, " ")
+	if text == "\n" {
+		text = ""
+	}
+
+	if strings.HasPrefix(header[1:], "+") || strings.HasSuffix(header, "+") {
+		return cmp.Or(text, "\n")
+	}
+
+	return text
+}
+
+// miscounts reports whether the go-yaml parser can count the indentation
+// indicator of the given header from another column than that of the parent
+// of the block, as [parentIndent] describes it. The parser counts from the
+// last "-", "?", or scalar key before the header. A tag or an anchor before
+// such a key is the parent, but the parser counts from the key. An alias and
+// a flow collection are not scalar keys, and neither is the ":" of an
+// explicit key. For a block at the root of a document, the parser can count
+// from one column left of the line.
+//
+// Miscounts reports false when [hidesLine] reports that an empty node hides
+// the start of the line, because parentIndent then uses a column that a
+// program can change. It also reports false below an empty key with a tag,
+// because the token of that key does not link to the tag.
+func miscounts(header *token.Token) bool {
+	holder := blockHolder(header)
+	if holder == nil || holder.Type == token.DocumentHeaderType || holder.Type == token.DocumentEndType {
+		return true
+	}
+
+	parent, first := blockParent(holder)
+
+	switch {
+	case parent == nil || hidesLine(first):
+		return false
+	case parent == holder:
+		return holder.Type == token.MappingValueType
+	default:
+		return parent != holder.Prev
+	}
 }
 
 // parentIndent returns the number of spaces before the parent of the block
 // with the given header. The indentation indicator of the header counts
-// from there. The parent is the "-" or the "?" that holds the block, or the
-// first token of the key that holds it. A tag or an anchor can be that
-// first token. For a block after the ":" of an explicit key, the parent is
-// that ":". The indent of a block at the root of a document is 0.
+// from there. The parent is the token that [blockParent] returns. The indent
+// of a block at the root of a document is 0.
 //
-// ParentIndent follows the links between the tokens, because a program can
-// put the block below another parent. It counts by the offsets of the
-// tokens, because a program can change their columns.
-//
-// A parser can put the token of an empty node between two tokens of the
-// source. The second token then does not link to the first one. When such a
-// token hides the start of the line of the parent, parentIndent uses the
+// ParentIndent counts by the offsets of the tokens, because a program can
+// change their columns. When the token of an empty node hides the start of
+// the line of the parent, as [hidesLine] describes, parentIndent uses the
 // column of the parent. When such a token hides the parent, it reports
-// false. The null token of an entry on a line above the parent, such as "x:"
-// above "b: |2-", hides nothing.
+// false.
 func parentIndent(header *token.Token) (int, bool) {
 	holder := blockHolder(header)
 	if holder == nil {
@@ -1434,14 +1487,58 @@ func parentIndent(header *token.Token) (int, bool) {
 		return 0, false
 	}
 
-	inKey := holder.Type == token.MappingValueType
-	if !inKey && holder.Type != token.SequenceEntryType && holder.Type != token.MappingKeyType {
+	parent, first := blockParent(holder)
+	if parent == nil {
 		return 0, true
+	}
+
+	if hidesLine(first) {
+		return parent.Position.Column - 1, true
+	}
+
+	// The go-yaml scanner also counts a tab in a plain key in the indentation
+	// number of the key. When the line has the text token of an empty block,
+	// the number of that token does not include the tab.
+	spaces := first.Position.IndentNum
+	if prev := first.Prev; prev != nil && prev.Position != nil && prev.Position.Line == first.Position.Line {
+		spaces = prev.Position.IndentNum
+	}
+
+	return spaces + parent.Position.Offset - first.Position.Offset, true
+}
+
+// hidesLine reports whether the token of an empty node hides the start of
+// the line of first, the first token that [blockParent] finds on the line. A
+// parser can put such a token between two tokens of the source. The second
+// token then does not link to the first one. The null token of an entry on a
+// line above, such as "x:" above "b: |2-", hides nothing.
+func hidesLine(first *token.Token) bool {
+	prev := first.Prev
+
+	return prev != nil && prev.Type == token.ImplicitNullType &&
+		(prev.Position == nil || prev.Position.Line >= first.Position.Line)
+}
+
+// blockParent returns the parent of a block and the first token on the line
+// of the parent. Holder is the token that [blockHolder] returns for the
+// block. The parent is the "-" or the "?" that holds the block, or the first
+// token of the key that holds it. A tag or an anchor can be that first
+// token. For a block after the ":" of an explicit key, the parent is that
+// ":". BlockParent returns nil for both tokens when holder is not a "-", a
+// "?", or a ":", or does not have a position.
+//
+// BlockParent follows the links between the tokens, because a program can
+// put the block below another parent.
+func blockParent(holder *token.Token) (*token.Token, *token.Token) {
+	inKey := holder.Type == token.MappingValueType
+	if holder.Position == nil ||
+		!inKey && holder.Type != token.SequenceEntryType && holder.Type != token.MappingKeyType {
+		return nil, nil
 	}
 
 	onLine := func(tk *token.Token) bool {
 		return tk != nil && tk.Position != nil && tk.Position.Line == holder.Position.Line &&
-			tk.Type != token.ImplicitNullType
+			tk.Type != token.ImplicitNullType && !blankBlockText(tk)
 	}
 
 	// An indicator before the key on its line, such as the "-" of "- a:",
@@ -1458,12 +1555,16 @@ func parentIndent(header *token.Token) (int, bool) {
 		}
 	}
 
-	if hidden := first.Prev; hidden != nil && hidden.Type == token.ImplicitNullType &&
-		(hidden.Position == nil || hidden.Position.Line >= holder.Position.Line) {
-		return parent.Position.Column - 1, true
-	}
+	return parent, first
+}
 
-	return first.Position.IndentNum + parent.Position.Offset - first.Position.Offset, true
+// blankBlockText reports whether tk is the text of a literal or folded block
+// that is empty or holds only spaces and line breaks. The parsers can give
+// such a token the position of the next token, as in "? |-\n: a: |1", where
+// it has the position of the first ":". The token that go-yaml makes for an
+// empty node under a tag does not link to the token before it.
+func blankBlockText(tk *token.Token) bool {
+	return tk.Prev != nil && tk.Type == token.StringType && strings.Trim(tk.Value, " \n") == ""
 }
 
 // blockHolder returns the last token before the block with the given
