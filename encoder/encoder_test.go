@@ -5340,6 +5340,231 @@ func TestMarshal_blockSpaceLineAST(t *testing.T) {
 	}
 }
 
+// TestMarshal_blankBlockKeyAST checks an encode of a literal or folded block
+// of only blank lines that go-yaml parsed as an explicit key. The go-yaml
+// parser reads such an entry as two entries. The output holds the one entry
+// of the input, and the encode does not change the node.
+func TestMarshal_blankBlockKeyAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"literal with an empty line": {
+			input: "? |\n\n: 1\n",
+			want:  "\"\": 1\n",
+		},
+		"folded with two empty lines": {
+			input: "? >\n\n\n: 1\n",
+			want:  "\"\": 1\n",
+		},
+		"without a line": {
+			input: "? |-\n: 1\n",
+			want:  "\"\": 1\n",
+		},
+		"spaces past the indentation": {
+			input: "? |2-\n    \n: 1\n",
+			want:  "\"  \": 1\n",
+		},
+		"spaces past the indentation without a chomping indicator": {
+			input: "? |2\n    \n: 1\n",
+			want:  "\"  \\n\": 1\n",
+		},
+		"spaces of the indentation": {
+			input: "? |-\n  \n    \n: 1\n",
+			want:  "\"\": 1\n",
+		},
+		"CRLF line breaks": {
+			input: "? |\r\n\r\n: 1\r\n",
+			want:  "\"\": 1\n",
+		},
+		"comment on the header": {
+			input: "? | # c\n\n: 1\n",
+			want:  "\"\": 1\n",
+		},
+		"comment below the block": {
+			input: "? |\n\n# c\n: 1\n",
+			want:  "\"\": 1\n",
+		},
+		"tag and anchor": {
+			input: "? !!str &x |\n\n: 1\nz: *x\n",
+			want:  "!!str &x \"\": 1\nz: *x\n",
+		},
+		"empty value": {
+			input: "? |\n\n:\nz: 1\n",
+			want:  "\"\":\nz: 1\n",
+		},
+		"without a value": {
+			input: "? |\n\n",
+			want:  "\"\":\n",
+		},
+		"block mapping as the value": {
+			input: "? |\n\n:\n  a: 1\n  b: 2\n",
+			want:  "\"\":\n  a: 1\n  b: 2\n",
+		},
+		"blank block as the value": {
+			input: "? |\n\n: |\n\n",
+			want:  "\"\": \"\"\n",
+		},
+		"between other entries": {
+			input: "a: 1\n? |\n\n: 2\nb: 3\n",
+			want:  "a: 1\n\"\": 2\nb: 3\n",
+		},
+		"two blank blocks": {
+			input: "? |\n\n: 1\n? >2-\n    \n: 2\n",
+			want:  "\"\": 1\n\"  \": 2\n",
+		},
+		"mapping in a sequence": {
+			input: "- ? |\n\n  : 1\n- 2\n",
+			want:  "- \"\": 1\n- 2\n",
+		},
+		"nested mapping": {
+			input: "a:\n  ? |\n\n  : 1\n",
+			want:  "a:\n  \"\": 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			node := goYAMLBody(t, tc.input)
+			before := node.String()
+
+			got := mustEncode(t, node)
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, before, node.String())
+
+			want, err := yamltest.FirstDocument(t, tc.input).Decode[any](t.Context())
+			require.NoError(t, err)
+
+			read, err := yamltest.FirstDocument(t, got).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, read)
+		})
+	}
+}
+
+// TestMarshal_blankBlockKeyChangedAST checks an encode of the two entries
+// that go-yaml parses from an explicit key that is a block of only blank
+// lines, after a program changed them. The encode fails when it cannot tell
+// the value of the key. It also checks that the encode keeps a key of blank
+// text that is not the rest of such a block.
+func TestMarshal_blankBlockKeyChangedAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input  string
+		change func(m *ast.MappingNode)
+		want   string
+		err    error
+	}{
+		"value of the second entry": {
+			input:  "? |\n\n: 1\nz: 2\n",
+			change: func(m *ast.MappingNode) { m.Values[1].Value = m.Values[2].Value },
+			want:   "\"\": 2\nz: 2\n",
+		},
+		"entries in another order": {
+			input:  "? |\n\n: 1\nz: 2\n",
+			change: func(m *ast.MappingNode) { slices.Reverse(m.Values) },
+			want:   "z: 2\n\"\": 1\n",
+		},
+		"another key for the second entry": {
+			input: "? |\n\n: 1\n",
+			change: func(m *ast.MappingNode) {
+				m.Values[1].Key = ast.String(token.New("b", "b", m.Values[1].Key.GetToken().Position))
+			},
+			want: "\"\":\nb: 1\n",
+		},
+		"another text for the second key": {
+			input: "? |\n\n: 1\n",
+			change: func(m *ast.MappingNode) {
+				key, ok := m.Values[1].Key.(*ast.StringNode)
+				if ok {
+					key.Value = "b"
+				}
+			},
+			want: "\"\":\nb: 1\n",
+		},
+		"built key of a line break": {
+			input: "a: 1\n",
+			change: func(m *ast.MappingNode) {
+				m.Values[0].Key = ast.String(token.New("\n", "\n", m.Values[0].Key.GetToken().Position))
+			},
+			want: "\"\\n\": 1\n",
+		},
+		"quoted key of a line break": {
+			input:  "a: 1\n\"\\n\": 2\n",
+			change: func(*ast.MappingNode) {},
+			want:   "a: 1\n\"\\n\": 2\n",
+		},
+		"empty text for a plain key": {
+			input: "a: 1\nb: 2\n",
+			change: func(m *ast.MappingNode) {
+				key, ok := m.Values[1].Key.(*ast.StringNode)
+				if ok {
+					key.Value, key.Token.Value = "", ""
+				}
+			},
+			want: "a: 1\n\"\": 2\n",
+		},
+		"written null for the first entry": {
+			input:  "? |\n\n: 1\nz: null\n",
+			change: func(m *ast.MappingNode) { m.Values[0].Value = m.Values[2].Value },
+			err:    encoder.ErrEncode,
+		},
+		"first entries of two blank blocks swapped": {
+			input:  "? |2-\n    \n: 1\n? |\n\n: 2\n",
+			change: func(m *ast.MappingNode) { m.Values[0], m.Values[2] = m.Values[2], m.Values[0] },
+			want:   "\"\": 2\n\"  \": 1\n",
+		},
+		"without the second entry": {
+			input:  "? |\n\n: 1\n",
+			change: func(m *ast.MappingNode) { m.Values = m.Values[:1] },
+			want:   "\"\":\n",
+		},
+		"without the first entry": {
+			input:  "? |\n\n: 1\n",
+			change: func(m *ast.MappingNode) { m.Values = m.Values[1:] },
+			err:    encoder.ErrEncode,
+		},
+		"value of the first entry": {
+			input:  "? |\n\n: 1\nz: 2\n",
+			change: func(m *ast.MappingNode) { m.Values[0].Value = m.Values[2].Value },
+			err:    encoder.ErrEncode,
+		},
+		"empty key below a blank block as a value": {
+			input:  "a: |\n\n: 1\n",
+			change: func(*ast.MappingNode) {},
+			err:    encoder.ErrEncode,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			mapping, ok := goYAMLBody(t, tc.input).(*ast.MappingNode)
+			require.True(t, ok)
+
+			tc.change(mapping)
+
+			got, err := encoder.Marshal(t.Context(), mapping)
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+				require.ErrorContains(t, err, `mapping key "\n" holds the blank lines of a block scalar`)
+				assert.Empty(t, got)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+		})
+	}
+}
+
 // TestMarshal_blockReplacedValueAST checks an encode of a literal or folded
 // block that go-yaml parsed and that a program then gave another value. The
 // spaces of the origin belong to the text that go-yaml read. So the output

@@ -698,7 +698,9 @@ func astMarshaler(t reflect.Type) (func(node ast.Node) ([]byte, error), bool) {
 // [printable] and the go-yaml printer never return for it. For a node with
 // a string that is not UTF-8, it returns the error that [notUTF8] returns.
 // The encoder parses the text of the node, and every string of that parse
-// is UTF-8. So [utf8Finder] does not find the byte in the parsed tree.
+// is UTF-8. So [utf8Finder] does not find the byte in the parsed tree. For a
+// node with a mapping key that holds the blank lines of a block, it returns
+// the error that [splitKeyRest] returns.
 func printedYAML(node ast.Node) ([]byte, error) {
 	if n := astnode.SelfContaining(node); n != nil {
 		return nil, fmt.Errorf("%w through a %T", yamlencode.ErrSelfReference, n)
@@ -708,7 +710,14 @@ func printedYAML(node ast.Node) ([]byte, error) {
 		return nil, notUTF8(b)
 	}
 
-	return []byte(printable(uncommented(node, false)).String() + "\n"), nil
+	bare := uncommented(node, false)
+
+	err := splitKeyRest(bare)
+	if err != nil {
+		return nil, err
+	}
+
+	return []byte(printable(bare).String() + "\n"), nil
 }
 
 // invalidString returns the first byte that is not UTF-8 in the strings of
@@ -778,6 +787,10 @@ func invalidString(node ast.Node) (byte, bool) {
 // line of the key, as in "? A: 1". A decode reads that line in a block
 // collection as a key that holds the mapping {A: 1}.
 //
+// The go-yaml parser reads an entry as two entries when its explicit key is a
+// block of only blank lines. The copy holds one entry in their place, as
+// [joinSplitKeys] returns it.
+//
 // Flow reports whether node sits in a flow collection. Uncommented does not
 // change node.
 func uncommented[T ast.Node](node T, flow bool) T {
@@ -800,7 +813,7 @@ func uncommented[T ast.Node](node T, flow bool) T {
 	case *ast.DocumentNode:
 		n.Body = uncommented(n.Body, flow)
 	case *ast.MappingNode:
-		entries := n.Values
+		entries := joinSplitKeys(n.Values)
 		n.Values = uncommentedAll(entries, flow || n.IsFlowStyle)
 
 		if n.IsFlowStyle {
@@ -874,6 +887,118 @@ func uncommentedAll[T ast.Node](nodes []T, flow bool) []T {
 	}
 
 	return all
+}
+
+// joinSplitKeys returns entries, the entries of a mapping, with each two
+// entries that the go-yaml parser read from one entry as that one entry. The
+// go-yaml scanner gives two tokens to a literal or folded block of only
+// blank lines above a ":", as in "? |\n\n: 1". The first token is the text of
+// the block, and the second one is a plain string of the blank lines. So the
+// parser reads an entry that has the block as its key and an empty value. It
+// reads a second entry that has the plain string as its key and the value of
+// the source.
+//
+// The joined entry has the key of the first entry and the value of the
+// second one. JoinSplitKeys joins the entries only when the value of the
+// first one is empty, as the parser left it. A program can change that value
+// or remove the first entry. JoinSplitKeys then keeps the second entry, and
+// [splitKeyRest] finds it. JoinSplitKeys does not change entries or its
+// nodes.
+func joinSplitKeys(entries []*ast.MappingValueNode) []*ast.MappingValueNode {
+	joined, copied := entries, false
+
+	for _, rest := range entries {
+		if !splitRest(rest) {
+			continue
+		}
+
+		i := slices.IndexFunc(joined, func(mv *ast.MappingValueNode) bool {
+			return emptyBlockEntry(mv, rest.Key.GetToken())
+		})
+		if i < 0 {
+			continue
+		}
+
+		if !copied {
+			joined, copied = slices.Clone(entries), true
+		}
+
+		entry := *joined[i]
+		entry.Start = rest.Start
+		entry.Value = rest.Value
+		entry.FootComment = rest.FootComment
+
+		joined[i] = &entry
+		joined = slices.DeleteFunc(joined, func(mv *ast.MappingValueNode) bool { return mv == rest })
+	}
+
+	return joined
+}
+
+// emptyBlockEntry reports whether mv has an empty value and an explicit key
+// that is a literal or folded block with next right after its text token.
+// Tags and anchors can stand on the block.
+func emptyBlockEntry(mv *ast.MappingValueNode, next *token.Token) bool {
+	if mv == nil {
+		return false
+	}
+
+	key, ok := mv.Key.(*ast.MappingKeyNode)
+	if !ok {
+		return false
+	}
+
+	lit, ok := propsValue(key.Value).(*ast.LiteralNode)
+	if !ok || lit.Value.GetToken().Next != next {
+		return false
+	}
+
+	null, ok := mv.Value.(*ast.NullNode)
+
+	return ok && null.Token.Type == token.ImplicitNullType
+}
+
+// splitRest reports whether the key of mv is a plain string of the blank
+// lines of a block, as [joinSplitKeys] describes. In a source, a plain string
+// cannot hold only blank lines. Each token of the parser links to the token
+// before it, and a token that a program built for its own string does not.
+// SplitRest reports false for a key that a program gave another value.
+func splitRest(mv *ast.MappingValueNode) bool {
+	if mv == nil {
+		return false
+	}
+
+	key, ok := mv.Key.(*ast.StringNode)
+	if !ok {
+		return false
+	}
+
+	tk := key.Token
+
+	return tk.Type == token.StringType && tk.Prev != nil && key.Value == tk.Value &&
+		tk.Value != "" && strings.Trim(tk.Value, " \n") == ""
+}
+
+// splitKeyRest returns an error that matches [ErrEncode] when node holds an
+// entry that [splitRest] reports, and nil otherwise. Node is a copy that
+// holds the entries that [joinSplitKeys] joined. The source does not hold the
+// key of an entry that remains. A program can leave such an entry when it
+// changes or removes the entry of the block. The parser leaves one for an
+// empty key below a block that is a value, as in "a: |\n\n: 1".
+func splitKeyRest(node ast.Node) error {
+	var err error
+
+	astnode.Inspect(node, func(n ast.Node) bool {
+		mv, ok := n.(*ast.MappingValueNode)
+		if ok && err == nil && splitRest(mv) {
+			err = fmt.Errorf("%w: mapping key %q holds the blank lines of a block scalar above it",
+				ErrEncode, mv.Key.GetToken().Value)
+		}
+
+		return err == nil
+	})
+
+	return err
 }
 
 // documentValue returns the value of node when node is a document, and node

@@ -42,6 +42,8 @@ var (
 	//   - A value that contains itself, as [Encoder.Encode] describes.
 	//   - A string that is not UTF-8, as a value or as a key. An AST node
 	//     that holds such a string matches too.
+	//   - An AST node from the go-yaml parser with a mapping key that holds
+	//     the blank lines of a block scalar, as [Encoder.Encode] describes.
 	//   - A marshaler's YAML of more than one document that holds a node,
 	//     or with a directive.
 	//   - The JSON of a MarshalJSON method under [JSONMarshalers] that the
@@ -930,6 +932,14 @@ func newDocEncoder(c config) *docEncoder {
 //
 // Encode drops every comment of an AST node in v, as it drops the comments
 // of a marshaler's YAML. So the node of "[a # c\n, b]" writes as "[a, b]".
+//
+// Go-yaml's parser reads an explicit key that is a literal or folded block of
+// only blank lines as two entries. For "? |\n\n: 1", it gives the key "" an
+// empty value and adds the key "\n" with the value 1. Encode writes the one
+// entry of the source for such a pair, as in "\"\": 1". It fails when a
+// program changed the value of the first entry or removed that entry, because
+// the source does not hold the key "\n". It also fails for a node that
+// go-yaml's parser read from "a: |\n\n: 1", an empty key below such a block.
 //
 // An AST node fails when a decode refuses its printed text. A program can
 // build such a node, as when it puts the plain string "b: c" under the key
