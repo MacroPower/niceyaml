@@ -971,6 +971,11 @@ func newDocEncoder(c config) *docEncoder {
 // the "?" of another explicit key. So the entry "? A\n: 1" writes as
 // "- A: 1" in a block sequence.
 //
+// A program can also remove every entry of a block mapping or a block
+// sequence. Encode writes the empty collection on the line of its key, as in
+// "a: {}" and "a: []". It writes a block sequence that holds only nil
+// entries as "[]" too.
+//
 // A program can also put a block scalar in a flow collection, which cannot
 // hold one. Encode writes the text of the block there as a string in
 // double quotes, as in "{a: \"p\\nq\"}". A flow collection cannot hold a

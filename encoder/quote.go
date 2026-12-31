@@ -791,6 +791,15 @@ func invalidString(node ast.Node) (byte, bool) {
 // block of only blank lines. The copy holds one entry in their place, as
 // [joinSplitKeys] returns it.
 //
+// A program can remove every entry of a block collection. The copy holds a
+// flow collection without entries in its place. The printer writes the "[]"
+// of an empty block sequence at the first column of the line below its key,
+// as in "a:\n[]". A block sequence around the key then removes the "[]",
+// and a decode refuses the text elsewhere. The printer writes the flow
+// collection on the line of the key, as in "a: []". It writes nothing for a
+// block sequence that holds only nil entries, so the copy holds a flow
+// sequence without entries in place of that one too.
+//
 // Flow reports whether node sits in a flow collection. Uncommented does not
 // change node.
 func uncommented[T ast.Node](node T, flow bool) T {
@@ -815,6 +824,14 @@ func uncommented[T ast.Node](node T, flow bool) T {
 	case *ast.MappingNode:
 		entries := joinSplitKeys(n.Values)
 		n.Values = uncommentedAll(entries, flow || n.IsFlowStyle)
+
+		if !n.IsFlowStyle && len(n.Values) == 0 {
+			// The printer starts a flow collection on the line below its key
+			// when the token of the collection has a deeper indent level than
+			// the key. The new token has the indent level 0.
+			n.IsFlowStyle = true
+			n.Start = token.MappingStart("{", &token.Position{})
+		}
 
 		if n.IsFlowStyle {
 			for i := 1; i < len(entries); i++ {
@@ -845,6 +862,14 @@ func uncommented[T ast.Node](node T, flow bool) T {
 		n.Values = uncommentedAll(n.Values, flow || n.IsFlowStyle)
 		for i, v := range n.Values {
 			n.Values[i] = documentValue(v)
+		}
+
+		if !n.IsFlowStyle && !slices.ContainsFunc(n.Values, func(v ast.Node) bool { return v != nil }) {
+			// The new token has the indent level 0, as that of an empty mapping
+			// does.
+			n.IsFlowStyle = true
+			n.Start = token.SequenceStart("[", &token.Position{})
+			n.Values = nil
 		}
 
 	case *ast.AnchorNode:
@@ -1700,8 +1725,7 @@ func rightOfKey(key, value ast.Node) (ast.Node, bool) {
 
 	default:
 		// A block scalar has lines below its first, and so does a flow
-		// collection with a comment before an entry. The printer also writes
-		// an empty block collection on the line below its tag or anchor.
+		// collection with a comment before an entry.
 		indent = leftmost(value.String(), least)
 
 		// The printer starts a flow collection without a tag or an anchor
@@ -2444,15 +2468,13 @@ func printableEntry(mv *ast.MappingValueNode, keep *bool, flow bool) (*ast.Mappi
 
 // markedKey returns key after a "?" when key is a tag or an anchor on a
 // block collection, or on a flow collection that prints on more than one
-// line. The printer also writes a block collection without entries on the
-// line below its tag or anchor, so such a key gets a "?" too. The parser
-// does not read such a key without a "?", but a program can put such a
-// collection under the tag of a key. The go-yaml printer then writes the ":"
-// after the last line of the collection. The text "!t\n- a\n- b: c" reads
-// back as a sequence whose last entry holds the value. A decode refuses a
-// flow collection of more than one line as a key. The "?" sits at the place
-// of the key, and it links to the token before the key. MarkedKey returns
-// every other key as it is.
+// line. The parser does not read such a key without a "?", but a program can
+// put such a collection under the tag of a key. The go-yaml printer then
+// writes the ":" after the last line of the collection. The text
+// "!t\n- a\n- b: c" reads back as a sequence whose last entry holds the
+// value. A decode refuses a flow collection of more than one line as a key.
+// The "?" sits at the place of the key, and it links to the token before the
+// key. MarkedKey returns every other key as it is.
 func markedKey(key ast.MapKeyNode) ast.MapKeyNode {
 	inner := propsValue(key)
 	if !collection(inner) || !blockCollection(inner) && !strings.Contains(key.String(), "\n") {

@@ -6807,6 +6807,112 @@ func TestMarshal_valueLeftOfKeyAST(t *testing.T) {
 	}
 }
 
+// TestMarshal_emptiedCollectionAST checks an encode of a block collection
+// whose entries a program removed. The encode writes the empty collection in
+// flow style on the line of its key and does not change the node.
+func TestMarshal_emptiedCollectionAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		// Holds the key a, whose value loses its entries.
+		input string
+		// Replaces the entries of a sequence. A mapping keeps none.
+		entries []ast.Node
+		want    string
+	}{
+		"sequence in a sequence": {
+			input: "- a:\n    - 1\n  c: 2\n",
+			want:  "- a: []\n  c: 2\n",
+		},
+		"mapping in a sequence": {
+			input: "- a:\n    b: 1\n  c: 2\n",
+			want:  "- a: {}\n  c: 2\n",
+		},
+		"sequence at the root": {
+			input: "a:\n  - 1\nc: 2\n",
+			want:  "a: []\nc: 2\n",
+		},
+		"mapping at the root": {
+			input: "a:\n  b: 1\nc: 2\n",
+			want:  "a: {}\nc: 2\n",
+		},
+		"sequence at the column of its key": {
+			input: "- a:\n  - 1\n  c: 2\n",
+			want:  "- a: []\n  c: 2\n",
+		},
+		"sequence in a nested mapping": {
+			input: "- k:\n    a:\n      - 1\n    c: 2\n",
+			want:  "- k:\n    a: []\n    c: 2\n",
+		},
+		"anchored sequence": {
+			input: "- a: &x\n    - 1\n  c: *x\n",
+			want:  "- a: &x []\n  c: *x\n",
+		},
+		"tagged mapping": {
+			input: "- a: !t\n    b: 1\n  c: 2\n",
+			want:  "- a: !t {}\n  c: 2\n",
+		},
+		"sequence with comments": {
+			input: "- a: # l\n    # h\n    - 1\n    # f\n  c: 2\n",
+			want:  "- a: []\n  c: 2\n",
+		},
+		"sequence of nil entries in a sequence": {
+			input:   "- a:\n    - 1\n    - 2\n  c: 2\n",
+			entries: []ast.Node{nil, nil},
+			want:    "- a: []\n  c: 2\n",
+		},
+		"sequence of nil entries at the root": {
+			input:   "a:\n  - 1\nc: 2\n",
+			entries: []ast.Node{nil},
+			want:    "a: []\nc: 2\n",
+		},
+		"anchored sequence of nil entries": {
+			input:   "a: &x\n  - 1\nc: *x\n",
+			entries: []ast.Node{nil},
+			want:    "a: &x []\nc: *x\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root := yamltest.FirstDocument(t, tc.input).AST()
+
+			var held ast.Node
+
+			astnode.Inspect(root, func(n ast.Node) bool {
+				if mv, ok := n.(*ast.MappingValueNode); ok && mv.Key.GetToken().Value == "a" {
+					held = mv.Value
+				}
+
+				return true
+			})
+
+			switch n := held.(type) {
+			case *ast.AnchorNode:
+				held = n.Value
+			case *ast.TagNode:
+				held = n.Value
+			}
+
+			switch n := held.(type) {
+			case *ast.SequenceNode:
+				n.Values = tc.entries
+			case *ast.MappingNode:
+				n.Values = nil
+			default:
+				require.Failf(t, "unexpected value", "%T", held)
+			}
+
+			before := root.String()
+
+			assert.Equal(t, tc.want, mustEncode(t, root))
+			assert.Equal(t, before, root.String())
+		})
+	}
+}
+
 // TestMarshal_documentInSequenceAST checks an encode of a document that a
 // program made an entry of a sequence. The encode writes the value of the
 // document without its markers and does not change the node.
