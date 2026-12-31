@@ -36,14 +36,7 @@ type anyMatcher struct {
 //
 // The Matcher describes itself through [Describer] by joining the
 // descriptions of its matchers with "or". The example reads `$.kind is
-// "Deployment" or $.kind is "StatefulSet" or $.kind is "DaemonSet"`. When
-// Any gets two or more matchers, it puts a description that itself joins
-// two or more others in parentheses, such as that of an [All] of two
-// matchers.
-//
-// The description is "" when matchers is empty, or when one of them does
-// not have a description, such as a [Func]. [Described] gives such a
-// matcher a description.
+// "Deployment" or $.kind is "StatefulSet" or $.kind is "DaemonSet"`.
 func Any(matchers ...Matcher) Matcher {
 	for i, m := range matchers {
 		if nilness.IsNil(m) {

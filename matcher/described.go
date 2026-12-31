@@ -24,10 +24,9 @@ type describedMatcher struct {
 //	isPod := matcher.Described(podMatcher, "the file holds a pod")
 //
 // Described gives a [Func] a description, which it does not have of its
-// own. An [All] or an [Any] with such a matcher among its matchers then
-// has a description too. Described also replaces the description of a
-// matcher of this package, such as a [FilePath] whose absolute pattern
-// names a directory that the reader of the error must not see.
+// own. It also replaces the description of a matcher of this package, such
+// as a [FilePath] whose absolute pattern names a directory that the reader
+// of the error must not see.
 //
 // Described panics if m is nil, including a nil pointer or a nil [Func],
 // or if description is empty.

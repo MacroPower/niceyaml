@@ -18,45 +18,27 @@ type textMatcher struct {
 // holds text that match accepts.
 //
 // Match calls match with the string that the scalar holds, quoted or
-// plain. A plain number or bool keeps its spelling, so swagger: 2.0 gives
-// "2.0" and python: 3.10 gives "3.10". A decode into a string gives "2"
-// and "3.1" instead. A quoted scalar gives the characters that its escapes
-// name, so "a\tb" gives a tab between its letters. A block scalar gives
-// its lines with the line breaks that its header keeps, so a `|` scalar
-// that holds 1.10 gives "1.10\n".
+// plain. A plain number or bool keeps its spelling, so python: 3.10 gives
+// "3.10", but a decode into a string gives "3.1". [Content] compares a
+// string with the same text.
+//
+// Match reads the scalar after its tag converts it, so !!binary aGk= gives
+// "hi". To test the text as the document writes it, use
+// [niceyaml.Node.Scalar] in a [Func].
 //
 // Nulls, mappings, and sequences do not hold text, so they do not match,
-// and Match does not call match for them. The exception is a mapping or a
-// sequence that a rule of [niceyaml.WithTypeRules] decodes into a string.
-// Match does not call match for a document without the path either. The
-// path resolves as it does for [Content]. Match returns the errors of a
-// path and of a context that [Content] returns, and it refuses the
+// and neither does a document without the path. Match does not call match
+// for them. When a rule of [niceyaml.WithTypeRules] decodes the string
+// type, Match calls match with the string that the rule gives, also for a
+// mapping or a sequence.
+//
+// The path resolves as it does for [Content]. Match returns the errors of
+// a path and of a context that [Content] returns, and it refuses the
 // documents that [Content] refuses for their aliases.
 //
-// Match reads the text that [Content] compares a string with, so the two
-// matchers read one text. [niceyaml.Node.Scalar] returns the text of a
-// scalar as the document writes it, and that text can differ from the text
-// that Match passes:
-//
-//   - Match reads a scalar after a tag converts it. A tag that makes a
-//     quoted scalar a number or a bool respells it, so !!float "1.10"
-//     gives "1.1" here and "1.10" from Scalar. The scalar !!binary aGk=
-//     gives "hi" here and "aGk=" from Scalar.
-//   - A tag can keep a scalar from matching, as in !!timestamp 2001-12-14,
-//     but Scalar returns "2001-12-14".
-//   - A written null such as ~ does not match, but Scalar returns its
-//     text.
-//   - A !!str or !!binary tag without a value under it, as in
-//     `key: !!str`, gives "" here, but Scalar does not return a text for
-//     it.
-//
-// When a rule of [niceyaml.WithTypeRules] decodes the string type, Match
-// calls match with the string that the rule gives.
-//
-// The Matcher describes itself as `$.apiVersion passes a text test`,
-// through [Describer]. That description is the reason that
-// [go.jacobcolvin.com/niceyaml/schema.When] gives when it declines. It
-// does not say what match tests, so use [Described] to name the test.
+// The Matcher describes itself through [Describer] as `$.apiVersion passes
+// a text test`. The description does not say what match tests, so use
+// [Described] to name the test.
 //
 // Text panics if match is nil.
 //

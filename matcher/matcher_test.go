@@ -180,10 +180,34 @@ func testCannotDecide(t *testing.T, newMatcher func(path paths.Path) matcher.Mat
 		err   error
 		path  paths.Path
 		input string
+		// The text of a reference document, or empty for none.
+		refs string
 	}{
 		"alias without an anchor":           {path: kindPath, input: `kind: *missing`, err: paths.ErrAlias},
 		"tagged alias without an anchor":    {path: kindPath, input: `kind: !!str *missing`, err: paths.ErrAlias},
 		"alias without an anchor on a path": {path: metadataName, input: `metadata: *missing`, err: paths.ErrAlias},
+		"path into an alias inside its own anchor": {
+			path:  paths.MustParse("$.a.b.z"),
+			input: `a: &x {b: *x, c: 1}`,
+			err:   paths.ErrAliasCycle,
+		},
+		"path into an alias to a reference": {
+			path:  metadataName,
+			input: `metadata: *m`,
+			refs:  `m: &m {name: my-app}`,
+			err:   paths.ErrReferenceAlias,
+		},
+		"key lookup past the merge limit": {
+			// The mapping d merges 1000 inline mappings that each merge
+			// the sequence s of 1000 aliases.
+			path: paths.MustParse("$.d.nope"),
+			input: stringtest.LinesLF(
+				"a: &a {z: 0}",
+				"s: &s "+yamltest.FlowSequence("*a", 1000),
+				"d: {<<: "+yamltest.FlowSequence("{<<: *s}", 1000)+"}",
+			),
+			err: paths.ErrExcessiveMerging,
+		},
 		"wildcard index": {
 			path:  paths.Current().Child("items").IndexAll(),
 			input: `items: [x]`,
@@ -211,7 +235,13 @@ func testCannotDecide(t *testing.T, newMatcher func(path paths.Path) matcher.Mat
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 
-				doc := yamltest.FirstDocument(t, tc.input)
+				var opts []niceyaml.SourceOption
+
+				if tc.refs != "" {
+					opts = append(opts, yamltest.References(tc.refs))
+				}
+
+				doc := yamltest.FirstDocument(t, tc.input, opts...)
 
 				ok, err := newMatcher(tc.path).Match(t.Context(), doc)
 				require.ErrorIs(t, err, tc.err)

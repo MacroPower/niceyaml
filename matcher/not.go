@@ -16,10 +16,7 @@ type notMatcher struct {
 // When m cannot decide, Match returns false and the error of m unchanged,
 // so a registry stops at the document rather than routing it.
 //
-// [Content] and [Text] decline a document without the path, a null, and a
-// different value alike. They also decline a mapping or a sequence, except
-// when the type of the want of Content reads one through its own
-// UnmarshalYAML method. Not accepts each document that they decline, so
+// [Content] and [Text] decline a null and a document without the path, so
 // Not(Content(kind, "Service")) accepts a document that does not have a
 // kind. Pair Not with [Exists] in an [All] to accept only a document that
 // has the field with another value:
@@ -39,10 +36,7 @@ type notMatcher struct {
 //
 // The Matcher describes itself through [Describer] as "not" and the
 // description of m in parentheses, so Not(Exists(kind)) reads `not ($.kind
-// exists)`. The parentheses keep the scope of "not" clear when an [All] or
-// an [Any] joins the description with others. The description is "" when m
-// does not have one, such as a [Func]. [Described] gives the Matcher other
-// words.
+// exists)`.
 //
 // Not panics if m is nil, including a nil pointer or a nil [Func].
 func Not(m Matcher) Matcher {

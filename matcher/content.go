@@ -61,23 +61,11 @@ type contentMatcher[T Scalar] struct {
 // number.
 //
 // A type that decodes itself through an UnmarshalYAML or UnmarshalText
-// method matches the value that its own decode gives.
-//
-// A type that a rule of [niceyaml.WithTypeRules] decodes matches the value
-// that the rule gives, which is the value of a decode into that type. Such
-// a rule is a [niceyaml.CustomUnmarshaler] for the type of want. For a type
-// with an UnmarshalJSON method and no UnmarshalYAML or UnmarshalText
-// method, it is also [niceyaml.JSONUnmarshalers].
-//
-// For a type that such a method or rule decodes, Match compares want with
-// the decoded value alone. So the spelling of the scalar, its quotes, and
-// its fraction do not decide the result. An integer type whose method reads
-// seconds into milliseconds matches 2500 for version: 2.5.
-//
-// The decode of a type through such a rule or through a method starts from
-// the value that a [niceyaml.TypeDefaults] rule of the source gives the
-// type. A want equal to that value thus matches when the rule or the method
-// keeps it.
+// method matches the value that its own decode gives. So an integer type
+// whose method reads seconds into milliseconds matches 2500 for
+// version: 2.5. When a rule of [niceyaml.WithTypeRules] decodes the type,
+// such as a [niceyaml.CustomUnmarshaler], the type matches the value that
+// the rule gives.
 //
 // When the type of want has a Validate or ValidateContext method, Match
 // validates the value that it reads, as a decode into that type does. It
@@ -96,23 +84,18 @@ type contentMatcher[T Scalar] struct {
 //
 // Match returns the error of a path that cannot resolve, so a registry
 // stops at the document rather than routing it elsewhere. Such a path can
-// hold a wildcard selector or reach an alias that does not resolve. An
-// alias does not resolve when neither the document before it nor a
-// reference document defines its anchor. A path also cannot enter an alias
-// that lies inside the value of its own anchor. A path whose key lookups
-// read far more nodes under `<<` merge keys than the document holds
-// returns an error that wraps [paths.ErrExcessiveMerging].
+// hold a wildcard selector or reach an alias that does not resolve. A path
+// whose key lookups read far more nodes under merge keys than the document
+// holds returns an error that wraps [paths.ErrExcessiveMerging].
+//
+// The path can end at an alias to a reference document of
+// [niceyaml.WithReferences]. A path through such an alias returns an error
+// that wraps [paths.ErrReferenceAlias].
 //
 // Match returns the error of a context that ended too. It also returns the
 // error of a panic in a rule for the type of want, or in an UnmarshalYAML,
 // UnmarshalText, Validate, or ValidateContext method of that type. That
 // error holds a [*niceyaml.PanicError].
-//
-// An alias at the end of the path can read a reference document of
-// [niceyaml.WithReferences]. Match then reads the scalar of its anchor,
-// with the spelling and the quotes that the reference document gives it. A
-// path through such an alias returns an error that wraps
-// [paths.ErrReferenceAlias].
 //
 // Match refuses a document whose aliases make the read cost far more than
 // the document holds, unless [niceyaml.WithAliasLimit] disabled the limit
@@ -129,17 +112,8 @@ type contentMatcher[T Scalar] struct {
 //	    matcher.Content(paths.Doc().Child("apiVersion"), "apps/v1"),
 //	)
 //
-// The Matcher describes itself as `$.kind is "Deployment"`, through
-// [Describer]. That description is the reason that
-// [go.jacobcolvin.com/niceyaml/schema.When] gives when it declines.
-//
-// The description gives want as a value of its basic type, so a String
-// method on the type of want does not change it. A string reads in quotes.
-// A number or a bool reads as Go formats it, such as 3 or true. When the
-// type of want decodes itself through an UnmarshalYAML or UnmarshalText
-// method, want reads as Go formats it. Such a want of a string kind also
-// reads in quotes. A [time.Duration] reads as Go formats it too, such as
-// 5s. The rules of a source do not change the description.
+// The Matcher describes itself through [Describer] as `$.kind is
+// "Deployment"`.
 func Content[T Scalar](path paths.Path, want T) Matcher {
 	return &contentMatcher[T]{path: path, want: want}
 }

@@ -65,15 +65,10 @@ func (f Func) Match(ctx context.Context, doc *niceyaml.Node) (bool, error) {
 
 // Describer describes the documents that a [Matcher] accepts.
 //
-// [All], [Any], and [Not] read the descriptions of their matchers to build
-// their own. Of the APIs outside this package that take a Matcher, only
-// [go.jacobcolvin.com/niceyaml/schema.When] reads its description.
-// [go.jacobcolvin.com/niceyaml/manifest.Claim] and
-// [go.jacobcolvin.com/niceyaml/manifest.WithIgnore] do not read it.
-//
-// When gives the description as the reason of each decline. So the error
-// of a [go.jacobcolvin.com/niceyaml/schema.Registry] that no resolver
-// applies to says what each guard expected.
+// [go.jacobcolvin.com/niceyaml/schema.When] gives the description as the
+// reason of each decline. The Descriptions section of the package
+// documentation shows the description of each matcher, and says what a
+// description reveals to the reader of an error.
 //
 // See [Content] for an implementation.
 type Describer interface {

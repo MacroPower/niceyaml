@@ -1143,6 +1143,12 @@ func TestContent_TypeRules(t *testing.T) {
 			input:   `version: x`,
 			rules:   []niceyaml.TypeRule{jsonOn},
 		},
+		"text method takes precedence over a json method": {
+			matcher: versionIs(jsonOrText("text:x")),
+			input:   `version: x`,
+			rules:   []niceyaml.TypeRule{jsonOn},
+			want:    true,
+		},
 		"json method that is off does not decode": {
 			matcher: versionIs(jsonString("1.10")),
 			input:   `version: 1.10`,
@@ -1466,6 +1472,22 @@ type jsonString string
 
 func (j *jsonString) UnmarshalJSON(data []byte) error {
 	*j = jsonString("json:" + string(data))
+
+	return nil
+}
+
+// jsonOrText decodes itself from JSON and from text. It puts the name of
+// the format in front of what it reads.
+type jsonOrText string
+
+func (j *jsonOrText) UnmarshalJSON(data []byte) error {
+	*j = jsonOrText("json:" + string(data))
+
+	return nil
+}
+
+func (j *jsonOrText) UnmarshalText(text []byte) error {
+	*j = jsonOrText("text:" + string(text))
 
 	return nil
 }

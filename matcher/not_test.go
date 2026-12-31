@@ -36,6 +36,11 @@ func TestNot(t *testing.T) {
 			input:   `name: app`,
 			want:    true,
 		},
+		"matches a null": {
+			matcher: notService,
+			input:   `kind: null`,
+			want:    true,
+		},
 		"matches a node that is not a scalar": {
 			matcher: notService,
 			input:   `kind: {name: Service}`,

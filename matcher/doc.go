@@ -48,23 +48,9 @@
 // or its kind.
 //
 // A relative pattern such as "configs/*.yaml" applies under a base
-// directory. Documents read from disk carry the absolute path of their
-// file, so the pattern matches them however the caller spelled that path:
-//
-//	m := matcher.MustFilePath("configs/*.yaml")
-//
-//	source, err := niceyaml.NewSourceFromFile("./configs/app.yaml")
-//
-// The base is the working directory at the time [FilePath] runs.
-// [WithBaseDir] names another base, such as the root of a project or the
-// directory of a configuration file. A pattern that starts with "**"
-// applies under the base too. So "**/values.yaml" matches that file at any
-// depth of the project and in no other project. A rooted pattern such as
-// "/**/k8s/*.yaml" does not use the base, so it matches a file in any
+// directory, which is the working directory unless [WithBaseDir] names
+// another. A rooted pattern such as "/**/k8s/*.yaml" matches a file in any
 // location.
-//
-// Documents that carry a relative path, such as those from an [io/fs.FS],
-// match by that path as written.
 //
 // # Composing Matchers
 //
@@ -87,10 +73,8 @@
 //	    matcher.Not(matcher.MustFilePath("k8s/vendor/**")),
 //	)
 //
-// Not accepts every document that its matcher declines. [Content] and
-// [Text] decline a document without the path, so a Not of either accepts
-// such a document. Pair the Not with [Exists] in an All to require the
-// field.
+// A Not of [Content] or [Text] also accepts a document without the path.
+// Pair it with [Exists] to require the field, as [Not] shows.
 //
 // # Schema Routing
 //
@@ -103,9 +87,8 @@
 //
 // When the matcher declines a document,
 // [go.jacobcolvin.com/niceyaml/schema.When] gives the description of the
-// matcher as its reason, as the Descriptions section explains. So the
-// error of a registry that no resolver applies to says what each guard
-// expected:
+// matcher as its reason. So the error of a registry that no resolver
+// applies to says what each guard expected:
 //
 //	app.yaml: no matching schema
 //	├── no schema directive
@@ -114,27 +97,18 @@
 // # Descriptions
 //
 // A matcher describes the documents that it accepts through [Describer].
-// Of the APIs outside this package that take a matcher, only
-// [go.jacobcolvin.com/niceyaml/schema.When] reads the description, as the
-// Schema Routing section shows.
-//
 // Each matcher of this package builds its description from its arguments:
 //
-//   - [Content] reads `$.kind is "Deployment"`, with a string want in
-//     quotes and any other want as Go formats it, such as 3, true, or 5s.
+//   - [Content] reads `$.kind is "Deployment"`.
 //   - [Text] reads `$.apiVersion passes a text test`.
 //   - [Exists] reads `$.metadata exists`.
-//   - [FilePath] reads `file path matches "menus/*.{yaml,yml}"`, with the
-//     pattern as written.
+//   - [FilePath] reads `file path matches "menus/*.{yaml,yml}"`.
 //   - [All] and [Any] join the descriptions of their matchers with "and"
-//     and "or". Beside another matcher, a description that itself joins
-//     two or more others reads in parentheses.
-//   - [Not] reads `not ($.metadata exists)`, with the description of its
-//     matcher in parentheses.
+//     and "or".
+//   - [Not] reads `not ($.metadata exists)`.
 //
-// A [Func] does not have a description. An All or an Any does not have one
-// either when it does not hold a matcher, or when one of its matchers does
-// not have one. A Not does not have one when its matcher does not.
+// A [Func] does not have a description. An All, an Any, or a Not that
+// holds a matcher without a description does not have one either.
 // [Described] gives any matcher a description in the words of the caller,
 // and it replaces the description of a matcher of this package. A custom
 // matcher describes itself by implementing Describer.
@@ -143,10 +117,10 @@
 // want, and the pattern. The base directory of [FilePath] does not appear,
 // but an absolute pattern names its own directory.
 //
-// When no resolver applies, the error of a registry declares the document
-// at fault. So a server can show it to the author of the document. Such a
-// server keeps absolute patterns out of its guards, or words them with
-// Described.
+// When no resolver applies, the error of a registry holds the description
+// of each guard, and it declares the document at fault. So a server can
+// show it to the author of the document. Such a server keeps absolute
+// patterns out of its guards, or words them with Described.
 //
 // # Custom Matching Logic
 //
@@ -159,13 +133,9 @@
 //	    return true, nil
 //	})
 //
-// Inside the function, select a node with [niceyaml.Node.At] and read it
-// with [niceyaml.Node.Decode], which converts the scalar to the Go type
-// that it fills. The decoded value can differ from the text and the YAML
-// value that [Content] and [Text] read. A decode into a string reads
-// version: 1.10 as "1.1". A decode into an int reads a quoted "2" as 2.
-// [niceyaml.Node.Scalar] returns the text of a scalar as the document
-// writes it. So it reads version: 1.10 as "1.10".
+// Inside the function, select a node with [niceyaml.Node.At]. Read its
+// value with [niceyaml.Node.Decode], or the text of a scalar as the
+// document writes it with [niceyaml.Node.Scalar].
 //
 // Implement the [Matcher] interface for a custom matcher that several
 // callers share, and the [Describer] interface to give it a description.

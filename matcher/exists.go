@@ -18,18 +18,10 @@ type existsMatcher struct {
 // present, so `kind:` and `kind: ""` both match. Documents without the
 // path do not match. To match a particular value, use [Content].
 //
-// The path resolves as [niceyaml.Node.At] resolves it. Match returns the
-// error of a path that cannot resolve. Such a path can hold a wildcard
-// selector, reach an alias that does not resolve, or read too many nodes
-// under merge keys, as [Content] describes.
+// The path resolves as it does for [Content], and Match returns the errors
+// of a path and of a context that [Content] returns.
 //
-// An alias at the end of the path can read a reference document of
-// [niceyaml.WithReferences], and the document then matches. A path through
-// such an alias returns an error that wraps [paths.ErrReferenceAlias].
-//
-// The Matcher describes itself as `$.kind exists`, through [Describer].
-// That description is the reason that
-// [go.jacobcolvin.com/niceyaml/schema.When] gives when it declines.
+// The Matcher describes itself through [Describer] as `$.kind exists`.
 //
 //	// Matches documents that have a kind field.
 //	matcher.Exists(paths.Doc().Child("kind"))

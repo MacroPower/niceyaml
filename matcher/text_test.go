@@ -170,6 +170,8 @@ func TestText_Reads(t *testing.T) {
 			input: `version: !!binary 1234`,
 			want:  "\xd7\x6d\xf8",
 		},
+		"str tag without a value":    {input: `version: !!str`, want: ""},
+		"binary tag without a value": {input: `version: !!binary`, want: ""},
 		"float behind an alias to a reference": {
 			input: `version: *v`,
 			refs:  `v: &v 1.10`,
