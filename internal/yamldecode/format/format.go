@@ -3959,8 +3959,8 @@ func customStringTag(tag *ast.TagNode) bool {
 
 // spelledStringTag reports whether tag is a tag that stringTag reports in
 // a spelling other than "!!str", such as "!<tag:yaml.org,2002:str>" or
-// "!e!str" under "%TAG !e! tag:yaml.org,2002:". The decoder reads a null
-// under such a tag as an empty string. Go-yaml reads such a tag without
+// "!e!str" under "%TAG !e! tag:yaml.org,2002:". The decoder reads such a
+// tag without content as an empty string. Go-yaml reads it without
 // content as a null, so it reads "? !<tag:yaml.org,2002:str>\n: 1" with
 // the key null. It reads "!!str" without content as "". The spelling is
 // that of the text that the formatter writes for the tag, as tagValue
@@ -4039,8 +4039,8 @@ func nullTag(n ast.Node, match func(*ast.TagNode) bool) *ast.TagNode {
 }
 
 // binaryTag reports whether tag is "!!binary", in any of its spellings,
-// such as "!<tag:yaml.org,2002:binary>". The decoder reads a null under
-// such a tag as empty bytes.
+// such as "!<tag:yaml.org,2002:binary>". The decoder reads such a tag
+// without content as empty bytes.
 func binaryTag(tag *ast.TagNode) bool {
 	return !customStringTag(tag) && yamlscan.NodeTag(tag) == token.BinaryTag
 }
@@ -4784,8 +4784,8 @@ func (f *Formatter) propComments(tk *token.Token, groups []*ast.CommentGroupNode
 }
 
 // stringTag reports whether tag is "!!str", in any of its spellings,
-// such as "!<tag:yaml.org,2002:str>". The decoder reads a null under such
-// a tag as an empty string.
+// such as "!<tag:yaml.org,2002:str>". The decoder reads such a tag
+// without content as an empty string.
 func stringTag(tag *ast.TagNode) bool {
 	return yamlscan.NodeTag(tag) == token.StringTag
 }
@@ -9561,8 +9561,8 @@ func (f *Formatter) formatFlowTagged(n ast.Node) string {
 	return f.formatFlow(tag.Value)
 }
 
-// emptyNullTag reports whether tag is a tag under which the decoder reads
-// a null as "", as stringTag and customStringTag report.
+// emptyNullTag reports whether tag is a tag that the decoder reads without
+// content as "", as stringTag and customStringTag report.
 func emptyNullTag(tag *ast.TagNode) bool {
 	return stringTag(tag) || customStringTag(tag)
 }

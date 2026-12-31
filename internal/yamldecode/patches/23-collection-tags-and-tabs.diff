@@ -1702,8 +1702,8 @@
 +	return f.formatFlow(tag.Value)
 +}
 +
- // emptyNullTag reports whether tag is a tag under which the decoder reads
- // a null as "", as stringTag and customStringTag report.
+ // emptyNullTag reports whether tag is a tag that the decoder reads without
+ // content as "", as stringTag and customStringTag report.
  func emptyNullTag(tag *ast.TagNode) bool {
 @@ -8346,27 +8971,9 @@
  }

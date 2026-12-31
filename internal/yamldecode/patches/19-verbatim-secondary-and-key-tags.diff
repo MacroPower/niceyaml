@@ -887,8 +887,8 @@
  			node = k.Value
  			continue
 @@ -1684,24 +2241,55 @@
- // "!e!str" under "%TAG !e! tag:yaml.org,2002:". The decoder reads a null
- // under such a tag as an empty string. Go-yaml reads such a tag without
+ // "!e!str" under "%TAG !e! tag:yaml.org,2002:". The decoder reads such a
+ // tag without content as an empty string. Go-yaml reads it without
  // content as a null, so it reads "? !<tag:yaml.org,2002:str>\n: 1" with
 -// the key null. It reads "!!str" without content as "".
 -func spelledStringTag(tag *ast.TagNode) bool {
@@ -3357,8 +3357,8 @@
  	return ""
  }
  
-+// emptyNullTag reports whether tag is a tag under which the decoder reads
-+// a null as "", as stringTag and customStringTag report.
++// emptyNullTag reports whether tag is a tag that the decoder reads without
++// content as "", as stringTag and customStringTag report.
 +func emptyNullTag(tag *ast.TagNode) bool {
 +	return stringTag(tag) || customStringTag(tag)
 +}
