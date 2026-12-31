@@ -14,8 +14,8 @@ import (
 )
 
 // URLError is the error of a URL that [Get] refuses before it sends a
-// request. Its message starts with "parse URL" and names the URL as [Get]
-// describes.
+// request. Its message starts with "parse URL". It names the URL only when
+// the URL starts with http:// or https://, as [Get] describes.
 type URLError struct {
 	// Err holds the message and the cause of the refusal.
 	Err error
@@ -31,41 +31,42 @@ func (e *URLError) Unwrap() error {
 	return e.Err
 }
 
-// Error is the error of a [Get] that tried to fetch its URL. It holds the
-// URL as [Redacted] spells it and the status of the response, and it wraps
-// the cause.
+// Error is the error of a [Get] that does not refuse its URL and does not
+// return a body. It wraps the cause.
 type Error struct {
-	// Err is why the fetch did not return a body.
+	// Err is why Get did not return a body.
 	Err error
 	// URL is the URL as [Redacted] spells it.
 	URL string
-	// StatusCode is the status of the response, or 0 when the fetch did
-	// not get a response.
+	// StatusCode is the status of the response. It is 0 when Get did not
+	// send a request or the client returned an error, such as for a
+	// refused connection or a refused redirect.
 	StatusCode int
 }
 
-// Error returns "fetch", the URL, and the message of the cause.
+// Error returns "fetch", the URL, and the message of Err.
 func (e *Error) Error() string {
 	return "fetch " + e.URL + ": " + e.Err.Error()
 }
 
-// Unwrap returns the cause.
+// Unwrap returns Err.
 func (e *Error) Unwrap() error {
 	return e.Err
 }
 
-// TooLarge returns the error of a text of more than limit bytes. For the
-// noun "response", its message reads as "response is larger than 10 MiB".
-// It wraps a [*niceyaml.LimitError] of [niceyaml.LimitLoad] with limit as
-// its Max, so it matches [niceyaml.ErrLimit], as the error of a Source
-// past its byte limit does. It does not declare a document at fault, so
-// [niceyaml.IsInvalid] does not report it.
+// TooLarge returns the error of a text of more than limit bytes. The noun
+// names the text in the message. For the noun "response" and a limit of
+// 10<<20, the message is "response is larger than 10 MiB".
+//
+// The error wraps a [*niceyaml.LimitError] of [niceyaml.LimitLoad] with
+// limit as its Max. So it matches [niceyaml.ErrLimit], as the error of a
+// Source past its byte limit does. The error does not declare a document
+// at fault, so [niceyaml.IsInvalid] reports false for it.
 func TooLarge(noun string, limit int) error {
 	return &sizeError{noun: noun, limit: &niceyaml.LimitError{Kind: niceyaml.LimitLoad, Max: limit}}
 }
 
-// sizeError is the error [TooLarge] returns. It names the text with its
-// noun and wraps the limit.
+// sizeError is the error that [TooLarge] returns. It wraps the limit.
 type sizeError struct {
 	limit *niceyaml.LimitError
 	noun  string
@@ -80,50 +81,50 @@ func (e *sizeError) Unwrap() error {
 	return e.limit
 }
 
-// Get performs an HTTP GET for rawURL with client and returns the body. It
-// rejects any status other than 200 OK and any body of more than limit
-// bytes. The error of a body past the limit wraps the error of [TooLarge].
-// A limit of [math.MaxInt] reads a body of any size.
+// Get sends an HTTP GET request for rawURL with client and returns the
+// body. It refuses any status other than 200 OK and any body of more than
+// limit bytes. The error of a body past the limit wraps the error of
+// [TooLarge]. A limit of [math.MaxInt] reads a body of any size.
 //
-// Get refuses a URL that does not parse, an http or https URL with an
-// empty host, and a URL whose host ends in a colon before an "@". It
-// refuses each one before it sends a request, with a [*URLError]. Every
-// other error is an [*Error]. The [*Error] holds the status of the
-// response, or 0 when Get did not get a response.
+// Get refuses these URLs with a [*URLError] before it sends a request:
 //
-// Errors name the URL as [Redacted] spells it. [Redacted] replaces any
-// password in the userinfo, so a password in a schema URL does not reach
-// logs. It keeps a username as written, so a token given as the username
-// does reach logs.
+//   - A URL that does not parse.
+//   - An http or https URL with an empty host. When a third slash follows
+//     the scheme, the parser reads any userinfo as part of the path.
+//   - A URL without a password whose host ends in a colon, when an "@"
+//     follows the host. A password that starts with "/", "?" or "#" parses
+//     that way. The parser reads the username as a host with an empty
+//     port, and the password as part of a path, query or fragment. A
+//     request for such a URL can send the password to a host named after
+//     the user.
 //
-// An error about a URL that does not parse quotes the URL only when it
-// starts with http:// or https://, because [Redacted] can miss a password
-// in other text that does not parse. When such a URL holds a span that
-// [Redacted] hides as a password, the error omits the reason too, because
-// the reason can quote part of the password.
+// Every other error is an [*Error].
 //
-// Get refuses an http or https URL with an empty host, and it does not
-// send a request for it. When a third slash follows the scheme, the parser
-// reads any userinfo as part of the path. So [Redacted] hides a password
-// in such a URL as it does in a URL that does not parse.
+// Errors name the URL as [Redacted] spells it, so a password that Redacted
+// finds does not reach logs. Redacted keeps a username as written, so a
+// token given as the username does reach logs.
 //
-// A password that starts with "/", "?" or "#" parses, but as a host with
-// an empty port and then a path, query or fragment. Get refuses a URL
-// without a password whose host ends in a colon when an "@" follows the
-// host. A request for such a URL carries that password to a host named
-// after the user, so Get does not send one. A password that starts with
-// digits and then one of those delimiters parses as a host with a valid
-// port. Get cannot tell such a URL from a URL with an "@" in its path, so
-// it names the URL as written.
+// A [*URLError] quotes the URL only when the URL starts with http:// or
+// https://, because Redacted can miss a password in other text. When a URL
+// that does not parse holds a span that Redacted hides as a password, the
+// error omits the reason. The reason can quote part of the password.
 //
-// A password that holds an "@" and later one of those delimiters parses as
-// a shorter password and a host named after the text between them. Get
-// cannot tell such a URL from a URL with a password and an "@" in its
-// path. So it sends the request to that host, and its errors name the URL
-// as [Redacted] spells it. When that request fails, the error omits the
-// reason, because the reason can name the host, as the error of a failed
-// DNS lookup does. When ctx has ended, the error wraps the context's error
-// in place of the reason.
+// A password that holds an unencoded "/", "?" or "#" can also parse as
+// part of a URL that Get does not refuse. Get then sends the request to
+// the host that the parser reads. Two forms of password parse that way:
+//
+//   - A password that starts with digits and then one of those delimiters
+//     parses as a host with a valid port. Get cannot tell such a URL from
+//     a URL with an "@" in its path, so its errors name the URL as
+//     written.
+//   - A password that holds an "@" and later one of those delimiters
+//     parses as a shorter password and a host named after the text between
+//     them. Get cannot tell such a URL from a URL with a password and an
+//     "@" in its path. Its errors name the URL as Redacted spells it, and
+//     Redacted hides the whole password. When the client returns an error,
+//     Get omits the reason, because the reason can name the host. The
+//     error of a failed DNS lookup names it, for example. When ctx has
+//     ended, the error wraps the error of ctx in place of the reason.
 func Get(ctx context.Context, client *http.Client, rawURL string, limit int) ([]byte, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -187,8 +188,8 @@ func Get(ctx context.Context, client *http.Client, rawURL string, limit int) ([]
 
 // parsePrefix returns the start of an error about a URL that [Get] refuses
 // before it sends a request. It quotes rawURL as [Redacted] spells it when
-// rawURL starts with http:// or https://, because then the first "://"
-// ends the scheme and [Redacted] finds any password after it.
+// rawURL starts with http:// or https://. The first "://" of such a URL
+// ends the scheme, so [Redacted] finds any password after it.
 func parsePrefix(rawURL string) string {
 	if !IsHTTPURL(rawURL) {
 		return "parse URL"
@@ -198,9 +199,10 @@ func parsePrefix(rawURL string) string {
 }
 
 // reason returns the reason that err reports, without the URL that a
-// [*url.Error] quotes around it. That URL carries the userinfo as the
-// caller wrote it. The reason names the part of the URL it rejected, and
-// not the whole URL.
+// [*url.Error] quotes before it. An error of [url.Parse] quotes the URL as
+// the caller wrote it, with any password. The reason of such an error can
+// quote the part of the URL that the parser rejects, but it does not quote
+// the whole URL.
 func reason(err error) error {
 	if urlErr, ok := errors.AsType[*url.Error](err); ok {
 		return urlErr.Err
@@ -210,10 +212,11 @@ func reason(err error) error {
 }
 
 // IsHTTPURL reports whether rawURL starts with http:// or https://, in any
-// letter case. The schema loaders fetch only such a URL. The SchemaStore
-// catalog keeps only entries whose URL passes, so every catalog URL passes
-// the loaders' scheme check. IsHTTPURL does not parse rawURL, so [Get] can
-// still refuse a URL that passes, such as one that does not parse.
+// letter case. A schema registry fetches only such a URL. The SchemaStore
+// catalog keeps only the entries whose URL passes, so the registry does
+// not refuse the URL of an entry for its scheme. IsHTTPURL does not parse
+// rawURL, so [Get] can still refuse a URL that passes, such as one that
+// does not parse.
 func IsHTTPURL(rawURL string) bool {
 	for _, prefix := range []string{"http://", "https://"} {
 		if len(rawURL) >= len(prefix) && strings.EqualFold(rawURL[:len(prefix)], prefix) {
@@ -226,21 +229,28 @@ func IsHTTPURL(rawURL string) bool {
 
 // Redacted returns rawURL with any password in its userinfo replaced by
 // "xxxxx", for use in messages. It keeps every other byte as written,
-// unlike [url.URL.Redacted], which re-encodes the URL. A string without a
-// password comes back unchanged, so a name that is not a URL keeps its
-// spelling.
+// unlike [url.URL.Redacted], which re-encodes the URL. When Redacted does
+// not find a password, it returns rawURL unchanged, so a name that is not
+// a URL keeps its spelling.
 //
-// Redacted replaces a wider span in a URL that does not parse and in an
-// http or https URL with an empty host. It does the same in a URL whose
-// host ends in a colon when an "@" follows the host, and in a URL with a
-// password and an "@" after its authority. The span runs from the first
-// colon after "://" or a leading "//" to the last "@". It covers a
-// password that holds a "/", "?" or "#", at its start or later, even after
-// an "@" in the password. It can also cover text that is not a password,
-// such as a port or a host and path before an "@" in the path. A password
-// that starts with digits and then one of those delimiters parses as a
-// host with a valid port. Redacted cannot tell such a URL from a URL with
-// an "@" in its path, so it returns the URL unchanged.
+// The parser can misread a password that holds an unencoded "/", "?" or
+// "#". So Redacted replaces a wider span in these URLs:
+//
+//   - A URL that does not parse.
+//   - An http or https URL with an empty host.
+//   - A URL without a password whose host ends in a colon, when an "@"
+//     follows the host.
+//   - A URL with a password and an "@" after its authority.
+//
+// The span runs from the first colon after "://" or a leading "//" to the
+// last "@". It covers a password that holds one of those delimiters, at
+// its start or later, even after an "@" in the password. It can also cover
+// text that is not a password, such as a port, or a host and path before
+// an "@" in the path.
+//
+// A password that starts with digits and then one of those delimiters
+// parses as a host with a valid port. Redacted cannot tell such a URL from
+// a URL with an "@" in its path, so it returns the URL unchanged.
 func Redacted(rawURL string) string {
 	u, err := url.Parse(rawURL)
 
@@ -248,7 +258,7 @@ func Redacted(rawURL string) string {
 }
 
 // redacted is [Redacted] for rawURL, given the u and err that [url.Parse]
-// returns for it, so [Get] can name the URL it already parsed.
+// returns for it. [Get] calls it to name the URL that it already parsed.
 func redacted(u *url.URL, err error, rawURL string) string {
 	if err == nil && !namesNoHost(u, rawURL) && !hidesPassword(u, rawURL) {
 		if _, ok := u.User.Password(); !ok {
@@ -262,10 +272,12 @@ func redacted(u *url.URL, err error, rawURL string) string {
 }
 
 // splitsPassword reports whether u, parsed from rawURL, can hold part of a
-// password in its host and path. The parser splits userinfo at the last
-// "@" before the first "/", "?" or "#". So a password with an "@" and then
-// one of those delimiters parses as a shorter password, and its tail lands
-// in the host and path. A password and a later "@" mark that case.
+// password after its userinfo. The parser ends the authority at the first
+// "/", "?" or "#", and it splits the userinfo at the last "@" before that
+// delimiter. So a password with an "@" and then one of those delimiters
+// parses as a shorter password. The rest of the password becomes the host
+// and part of the path, query or fragment. A URL with a password and an
+// "@" after its authority can be such a URL.
 func splitsPassword(u *url.URL, rawURL string) bool {
 	_, ok := u.User.Password()
 
@@ -275,8 +287,8 @@ func splitsPassword(u *url.URL, rawURL string) bool {
 // namesNoHost reports whether u, parsed from rawURL, is an http or https
 // URL with an empty host, as when a third slash follows the scheme. The
 // parser then reads any userinfo as part of the path, and a request cannot
-// reach the URL. A file URL also has an empty host, so the check skips any
-// URL that [IsHTTPURL] rejects.
+// reach a host. A file URL can also have an empty host, so the check skips
+// any URL that [IsHTTPURL] rejects.
 func namesNoHost(u *url.URL, rawURL string) bool {
 	return u.Host == "" && IsHTTPURL(rawURL)
 }
@@ -297,14 +309,16 @@ func atAfterAuthority(rawURL string) bool {
 }
 
 // hidesPassword reports whether u, parsed from rawURL, can hide a password
-// the parser did not read as one. The parser reads "user:/pass@host" as
-// the host "user:" with an empty port and then the path "/pass@host". It
-// reads a leading "?" or "#" in the password the same way. A username can
-// hold an unencoded "@", so "jane@corp.com:/pass@host" reads as the user
-// "jane" and the host "corp.com:". So a URL can hide a password when its
-// userinfo lacks a password, its host ends in a colon, and it holds an "@"
-// after "://" or a leading "//". An authority seldom ends in an empty
-// port, so the check seldom flags a URL without a password.
+// that the parser did not read as one. The parser reads "user:/pass@host"
+// after "://" as the host "user:" with an empty port and then the path
+// "/pass@host". It reads a leading "?" or "#" in the password the same
+// way. A username can hold an unencoded "@", so "jane@corp.com:/pass@host"
+// reads as the user "jane" and the host "corp.com:".
+//
+// So a URL can hide a password when its userinfo lacks a password, its
+// host ends in a colon, and an "@" follows the host. An authority seldom
+// ends in an empty port, so the check seldom flags a URL without a
+// password.
 func hidesPassword(u *url.URL, rawURL string) bool {
 	if _, ok := u.User.Password(); ok || !strings.HasSuffix(u.Host, ":") {
 		return false
@@ -319,9 +333,11 @@ func hidesPassword(u *url.URL, rawURL string) bool {
 // "://" or a leading "//" to the last "@" replaced by "xxxxx". It also
 // reports whether it found such a span. The span does not stop at the
 // first "/", "?" or "#", because a password can hold one of them.
-// [url.Parse] also splits the userinfo at the last "@" and the password at
-// the first colon. So in a URL that parses with a password and does not
-// hold an "@" after its authority, the span is the password alone.
+//
+// [url.Parse] also splits the userinfo at the last "@" of the authority,
+// and the password at the first colon. So in a URL that parses with a
+// password and does not hold an "@" after its authority, the span is the
+// password alone.
 func redactSpan(rawURL string) (string, bool) {
 	start, ok := authorityStart(rawURL)
 	if !ok {
@@ -343,11 +359,11 @@ func redactSpan(rawURL string) (string, bool) {
 	return rawURL[:start+colon+1] + "xxxxx" + rest[at:], true
 }
 
-// authorityStart returns the index at which the authority of rawURL
-// starts, and it reports whether rawURL has one. [url.Parse] reads an
-// authority after a leading "//" in a URL without a scheme, and after a
-// scheme and "://" otherwise. A scheme does not hold a colon, so the first
-// "://" ends it.
+// authorityStart returns the index after a leading "//" of rawURL, or
+// after its first "://". It reports false when rawURL does not hold either
+// mark. [url.Parse] reads an authority there, after a leading "//" in a
+// URL without a scheme and after "://" in a URL with one. A scheme does
+// not hold a colon, so the first "://" ends it.
 func authorityStart(rawURL string) (int, bool) {
 	if strings.HasPrefix(rawURL, "//") {
 		return len("//"), true

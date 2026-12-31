@@ -25,7 +25,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
 
-// The body limit of every Get in the tests.
+// The body limit of each Get in the tests, except in [TestGet_Unbounded].
 const limit = 16
 
 func TestGet(t *testing.T) {
@@ -138,16 +138,15 @@ func TestTooLarge(t *testing.T) {
 func TestGet_ParseError(t *testing.T) {
 	t.Parallel()
 
-	// Get does not send a request for a URL that does not parse. Its error
-	// is a URLError that names the URL as Redacted spells it. A password
-	// that starts with "/", "?" or "#" parses, but as an empty port and
-	// then a path, query or fragment, so Get refuses it too. A third slash
-	// after the scheme empties the host and turns the userinfo into a
-	// path, so Get refuses that URL as well.
+	// Get does not send a request for any of these URLs. Its error is a
+	// URLError. Some of the URLs do not parse. A password that starts with
+	// "/", "?" or "#" parses, but as an empty port and then a path, query
+	// or fragment. A third slash after the scheme empties the host and
+	// turns the userinfo into a path.
 	tcs := map[string]struct {
 		url string
-		// An empty want stands for the start of an error that names url as
-		// Redacted spells it.
+		// The start of the error. An empty want stands for the start of an
+		// error that names url as Redacted spells it.
 		want string
 	}{
 		"invalid port":                           {url: "https://user:secret@example.com:port/x"},
@@ -171,16 +170,16 @@ func TestGet_ParseError(t *testing.T) {
 			url:  "https://example.com/\x7f",
 			want: `parse URL "https://example.com/\x7f": `,
 		},
-		// Get names only an http or https URL in a parse error. Redacted
+		// Get quotes only an http or https URL in a URLError. Redacted
 		// finds a password after a leading "//" too, so Get withholds the
 		// reason, as it does for an https URL with a password.
 		"scheme-relative url is not named": {
 			url:  "//user:secret@example.com/%zz",
 			want: "parse URL: reason withheld",
 		},
-		// The parser reads an authority after a leading "//", so Get
-		// refuses a password in a scheme-relative URL wherever it refuses
-		// one after "://".
+		// The parser reads an authority after a leading "//" as it does
+		// after "://". So Get refuses a password with a "/" or "?" in a
+		// scheme-relative URL where it refuses that password after "://".
 		"scheme-relative password starting with a slash": {
 			url:  "//user:/secret@example.com/x",
 			want: `parse URL: empty port and a later "@" suggest`,
@@ -208,16 +207,16 @@ func TestGet_ParseError(t *testing.T) {
 			require.True(t, ok, "want a URLError, got %T", err)
 			assert.Equal(t, err.Error(), urlErr.Error())
 
-			// Each password holds "cret", and "s3/cret" also holds "s3",
-			// so no half of a password reaches the error.
+			// Every password holds "cret", and "s3/cret" also holds "s3".
+			// So these checks find either half of a password in the error.
 			assert.NotContains(t, err.Error(), "s3")
 			assert.NotContains(t, err.Error(), "cret")
 		})
 	}
 }
 
-// refusingClient returns a client that fails the test when a request goes
-// out through it.
+// refusingClient returns a client that fails the test when it sends a
+// request.
 func refusingClient(t *testing.T) *http.Client {
 	t.Helper()
 
@@ -233,8 +232,8 @@ func TestGet_RedactsPasswordWithAtSign(t *testing.T) {
 
 	// A password with an "@" and then "/", "?" or "#" parses as a shorter
 	// password and a host named after the text between them. Get sends the
-	// request as parsed. The transport error names that host, as a dialer
-	// or a DNS lookup does, so Get leaves the error out.
+	// request as parsed. The transport error names that host, as the error
+	// of a dialer or a DNS lookup does, so Get omits the reason.
 	tcs := map[string]string{
 		"slash":               "https://user:p@host.invalid/tail@example.com/s.json",
 		"question mark":       "https://user:p@host.invalid?tail@example.com/s.json",
@@ -279,8 +278,9 @@ func TestGet_RedactsPasswordOnTransport(t *testing.T) {
 
 	// The dialer refuses every connection in place of a closed server, so
 	// the test never dials a released port that another process might have
-	// bound. The client quotes the URL as written in its error, and Get
-	// names the URL once, redacted.
+	// bound. The error of the client quotes the URL with a mask of its own
+	// over the password. Get removes that URL and names the URL once, as
+	// Redacted spells it.
 	client := &http.Client{
 		Transport: &http.Transport{
 			DialContext: func(context.Context, string, string) (net.Conn, error) {
@@ -300,7 +300,7 @@ func TestGet_NamesURLAsRedacted(t *testing.T) {
 	t.Parallel()
 
 	// Callers name the URL with Redacted, so Get spells it the same way in
-	// its errors rather than re-encoding it.
+	// its errors and does not re-encode it.
 	server := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(server.Close)
 
