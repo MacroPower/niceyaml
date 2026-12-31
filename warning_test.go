@@ -40,6 +40,13 @@ func warnAtKey(name, msg string) niceyaml.Validator {
 	})
 }
 
+// contextValidator is a [niceyaml.Validator] that runs its function with the
+// context of the check. A [niceyaml.ValidatorFunc] binds the result of its
+// function at the document, but a contextValidator returns it as it is.
+type contextValidator func(ctx context.Context) error
+
+func (v contextValidator) Check(ctx context.Context, _ *niceyaml.Node) error { return v(ctx) }
+
 // warningSpec is a type whose Validate method warns about a low seat count
 // and fails on a negative one.
 type warningSpec struct {
@@ -1103,6 +1110,58 @@ func TestWarnValue(t *testing.T) {
 		got := warnings.Err()
 		require.Error(t, got)
 		assert.Equal(t, "cafe.yaml:1:8: warning: $.seats: too many seats", got.Error())
+	})
+
+	t.Run("a validator returns bound warnings below an Invalid", func(t *testing.T) {
+		t.Parallel()
+
+		warnings := niceyaml.NewWarnings()
+		bound := niceyaml.BindValue(errors.Join(errors.New("too many seats"), errors.New("open wifi")))
+		err := niceyaml.AsWarnings(niceyaml.Invalid(errors.Join(bound, errors.New("no menu"))))
+		assert.False(t, niceyaml.HasErrors(err))
+
+		require.NoError(t, doc.Validate(warnings.Context(t.Context()), &fieldValidator{err: err}))
+		assert.Len(t, slices.Collect(warnings.All()), 3)
+	})
+
+	t.Run("the document is at fault for the plain errors of a validator", func(t *testing.T) {
+		t.Parallel()
+
+		errSeats, errWifi := errors.New("too many seats"), errors.New("open wifi")
+
+		checks := map[string]contextValidator{
+			"one call with a join": func(ctx context.Context) error {
+				niceyaml.WarnValue(ctx, errors.Join(errSeats, errWifi))
+
+				return nil
+			},
+			"one call for each error": func(ctx context.Context) error {
+				niceyaml.WarnValue(ctx, errSeats)
+				niceyaml.WarnValue(ctx, errWifi)
+
+				return nil
+			},
+			"a returned BindValue": func(context.Context) error {
+				//nolint:wrapcheck // The document gets the bound warnings as they are.
+				return niceyaml.BindValue(niceyaml.AsWarnings(errors.Join(errSeats, errWifi)))
+			},
+		}
+
+		for name, check := range checks {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				warnings := niceyaml.NewWarnings()
+
+				require.NoError(t, doc.Validate(warnings.Context(t.Context()), check))
+
+				got := warnings.Err()
+				require.ErrorIs(t, got, errSeats)
+				require.ErrorIs(t, got, errWifi)
+				assert.False(t, niceyaml.HasErrors(got))
+				assert.True(t, niceyaml.IsInvalid(got))
+			})
+		}
 	})
 }
 

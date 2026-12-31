@@ -1200,10 +1200,10 @@ func rebase(err error, m move, d declaration) error {
 // An err whose own Error declares as much stays as it is, and so does an
 // err that d does not declare anything for. The mark of [Unchecked] does
 // not reach an err that holds one already or that declares a fault. A
-// binding gets the mark below it, as [SourceError.faulted] puts it there,
+// binding gets the mark below it, as [SourceError.withMark] puts it there,
 // so the binding stays on top. It wraps any other err in an Error that
-// adds only the mark. The result keeps the text, location, and children of
-// err, and [isBound] still reports it.
+// adds only the mark. The result keeps the text, location, severity, and
+// children of err, and [isBound] still reports it.
 func markFault(err error, d declaration) error {
 	if isNothing(err) {
 		return err
@@ -1225,7 +1225,7 @@ func markFault(err error, d declaration) error {
 		}
 
 	case *SourceError:
-		return x.faulted(d)
+		return x.withMark(d, func(err error) error { return markFault(err, d) })
 	}
 
 	return &Error{err: err, fault: d}
@@ -4129,33 +4129,51 @@ func (e *SourceError) headsAlone() bool {
 	return e.heads() && e.headline() == ""
 }
 
-// faulted returns a copy of e with d on each of its problems, as
-// [markFault] puts d on an error. A binding of one problem gets the mark
-// on the error it binds, so it keeps its location, its text, and its
-// children. A binding that heads several problems passes the mark to the
-// binding of each problem. The mark does not reach a problem that holds an
-// Error from [Unchecked], as [declaration.on] puts it, or a detail.
-func (e *SourceError) faulted(d declaration) *SourceError {
+// withMark returns a copy of e with mark applied to each of its problems, as
+// [SourceError.markedBelow] applies it. The function mark puts d on an
+// error. The error that [BindValue] bound gets the mark too, because a
+// document places that error. The copy keeps the bindings below e, and with
+// them the severity that [AsWarnings] or [AsErrors] marked there.
+func (e *SourceError) withMark(d declaration, mark func(error) error) *SourceError {
+	c := e.markedBelow(d, mark)
+
+	if e.free != nil && e.heads() {
+		c.free = mark(e.free)
+	}
+
+	return c
+}
+
+// markedBelow returns a copy of e with mark applied to each of its problems.
+// A binding of one problem gets the mark on the error it binds, so it keeps
+// its location, its text, and its children. A binding that heads several
+// problems passes the mark to the binding of each problem. The mark does
+// not reach a detail or a problem that stops d, as [declaration.on]
+// describes.
+//
+// A binding that heads several problems keeps the error that [BindValue]
+// bound without the mark. A mark on that error at each level doubles the
+// time with each nested BindValue, so [SourceError.withMark] marks it only
+// for the binding on top.
+func (e *SourceError) markedBelow(d declaration, mark func(error) error) *SourceError {
 	c := e.copied()
 
-	if e.heads() {
-		c.below = make([]boundChild, 0, len(e.below))
+	if !e.heads() {
+		c.err = mark(e.err)
 
-		for _, child := range e.below {
-			if bd := d.on(child.bound); !child.detail && bd != undeclared {
-				child.bound = child.bound.faulted(bd)
-			}
-
-			c.below = append(c.below, child)
+		if e.free != nil {
+			c.free = mark(e.free)
 		}
 
 		return c
 	}
 
-	c.err = markFault(e.err, d)
+	c.below = slices.Clone(e.below)
 
-	if e.free != nil {
-		c.free = markFault(e.free, d)
+	for i, child := range c.below {
+		if !child.detail && d.on(child.bound) != undeclared {
+			c.below[i].bound = child.bound.markedBelow(d, mark)
+		}
 	}
 
 	return c

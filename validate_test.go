@@ -9392,6 +9392,89 @@ func TestNode_Validate(t *testing.T) {
 		assert.Same(t, want, dd.Validate(t.Context(), rejectingValidator(want)))
 	})
 
+	t.Run("BindValue does not change the faults of its problems", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, "x: 1\n")
+		errA, errB := errors.New("a"), errors.New("b")
+
+		tcs := map[string]struct {
+			err error
+			// Whether the document is at fault for each problem, in order.
+			faults []bool
+		}{
+			"one error": {
+				err:    errA,
+				faults: []bool{true},
+			},
+			"join of one error": {
+				err:    errors.Join(errA),
+				faults: []bool{true},
+			},
+			"join": {
+				err:    errors.Join(errA, errB),
+				faults: []bool{true, true},
+			},
+			"summary": {
+				err:    niceyaml.NewSummary("s", errA, errB),
+				faults: []bool{true, true},
+			},
+			"join with an Error": {
+				err:    errors.Join(niceyaml.NewError("n"), errA),
+				faults: []bool{true, true},
+			},
+			"join with a check that could not run": {
+				err:    errors.Join(errA, niceyaml.Unchecked(errB)),
+				faults: []bool{true, false},
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				// The validator is of a type of its own. The Check method of
+				// a ValidatorFunc binds its error at the document before the
+				// Node reads it.
+				plain := doc.Validate(t.Context(), &fieldValidator{err: tc.err})
+				require.Error(t, plain)
+
+				bound := doc.Validate(t.Context(), &fieldValidator{err: niceyaml.BindValue(tc.err)})
+				require.EqualError(t, bound, plain.Error())
+
+				for form, err := range map[string]error{"plain": plain, "bound": bound} {
+					var faults []bool
+
+					for problem := range niceyaml.NewErrorTree(err).Problems() {
+						faults = append(faults, problem.IsInvalid())
+					}
+
+					assert.Equal(t, tc.faults, faults, form)
+					assert.Equal(t, !slices.Contains(tc.faults, false), niceyaml.IsInvalid(err), form)
+				}
+			})
+		}
+	})
+
+	t.Run("a check that could not run keeps its answer around a binding", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, "x: 1\n")
+		bound := doc.Bind(errors.Join(niceyaml.Unchecked(errors.New("a")), errors.New("b")))
+
+		err := doc.Validate(t.Context(), niceyaml.ValidatorFunc(func(context.Context, *niceyaml.Node) error {
+			return errors.Join(niceyaml.Unchecked(bound), errors.New("c"))
+		}))
+
+		var faults []bool
+
+		for problem := range niceyaml.NewErrorTree(err).Problems() {
+			faults = append(faults, problem.IsInvalid())
+		}
+
+		assert.Equal(t, []bool{false, false, true}, faults)
+	})
+
 	t.Run("NoValidator() returns what Err returns", func(t *testing.T) {
 		t.Parallel()
 

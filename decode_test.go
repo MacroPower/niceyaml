@@ -43210,6 +43210,60 @@ func (*boundOddEnds) UnmarshalYAML(func(any) error) error {
 	return niceyaml.BindValue(oddEnds())
 }
 
+// nestedBoundEnds decodes itself through a callback and reports errors of 64
+// nested [niceyaml.BindValue] calls for every value.
+type nestedBoundEnds struct{}
+
+func (*nestedBoundEnds) UnmarshalYAML(func(any) error) error {
+	err := errors.New("from is odd")
+	for range 64 {
+		err = niceyaml.BindValue(errors.Join(err, errors.New("to is odd")))
+	}
+
+	//nolint:wrapcheck // The decoder gets the bound error as it is.
+	return err
+}
+
+// boundWarnings decodes itself through a callback and reports two warnings
+// for every value. [niceyaml.AsWarnings] marks them after
+// [niceyaml.BindValue] binds them.
+type boundWarnings struct{}
+
+func (*boundWarnings) UnmarshalYAML(func(any) error) error {
+	//nolint:wrapcheck // The decoder gets the bound warnings as they are.
+	return niceyaml.AsWarnings(niceyaml.BindValue(oddEnds()))
+}
+
+// tolerantCallback decodes itself as a T through the callback of the
+// decoder, and ignores an error of the callback that holds only warnings.
+type tolerantCallback[T any] struct {
+	V T
+}
+
+func (c *tolerantCallback[T]) UnmarshalYAML(unmarshal func(any) error) error {
+	err := unmarshal(&c.V)
+	if niceyaml.HasErrors(err) {
+		return err
+	}
+
+	return nil
+}
+
+// placedCallback keeps the error of its callback, which it moves with a
+// [niceyaml.Rebase]. The move places the error that [niceyaml.BindValue]
+// bound.
+type placedCallback struct {
+	err error
+}
+
+func (p *placedCallback) UnmarshalYAML(unmarshal func(any) error) error {
+	var v struct{ A boundOddEnds }
+
+	p.err = niceyaml.Rebase(unmarshal(&v), paths.Current())
+
+	return nil
+}
+
 // oddEndsText decodes itself from text and reports [oddEnds] for every
 // value.
 type oddEndsText struct{}
@@ -43460,6 +43514,17 @@ func TestDocument_Decode_UnmarshalerError_Faults(t *testing.T) {
 				"1:1: $.x: lookup stopped",
 			),
 			faults: []bool{true, false},
+		},
+		"wrapper around a check that could not run and a bound error": {
+			decode: decodeCustom(func() error {
+				return fmt.Errorf("load region: %w (fallback: %w)",
+					niceyaml.Unchecked(errors.New("connection refused")),
+					niceyaml.BindValue(errors.New("no default region")),
+				)
+			}),
+			input:  "x: eu\n",
+			want:   "1:4: $.x: load region: connection refused (fallback: no default region)",
+			faults: []bool{false},
 		},
 		"error with an empty message": {
 			decode: decodeAs[struct{ X emptyErrorYAML }](),
@@ -43773,6 +43838,47 @@ func TestDocument_Decode_UnmarshalerError_Faults(t *testing.T) {
 			assert.Equal(t, !slices.Contains(tc.faults, false), niceyaml.IsInvalid(err))
 		})
 	}
+}
+
+// The callback marks the errors of an inner value with a fault. The time for
+// the marks must not double with each nested BindValue, because the decode
+// then does not finish.
+func TestDocument_Decode_UnmarshalerError_NestedBindValue(t *testing.T) {
+	t.Parallel()
+
+	doc := yamltest.FirstDocument(t, "x: {a: hi}\n")
+
+	_, err := doc.Decode[struct {
+		X forwardedCallback[struct{ A nestedBoundEnds }]
+	}](t.Context())
+	require.ErrorIs(t, err, niceyaml.ErrDecode)
+	assert.True(t, niceyaml.IsInvalid(err))
+}
+
+// The fault that the callback puts on the errors of an inner value does not
+// change the severity of a binding.
+func TestDocument_Decode_UnmarshalerError_BoundWarnings(t *testing.T) {
+	t.Parallel()
+
+	doc := yamltest.FirstDocument(t, "x: {a: hi}\n")
+
+	_, err := doc.Decode[struct {
+		X tolerantCallback[struct{ A boundWarnings }]
+	}](t.Context())
+	require.NoError(t, err)
+}
+
+// An unmarshaler can place the error of its callback itself. The document is
+// at fault for that error as well.
+func TestDocument_Decode_UnmarshalerError_PlacedBindValue(t *testing.T) {
+	t.Parallel()
+
+	doc := yamltest.FirstDocument(t, "x: {a: hi}\n")
+
+	got, err := doc.Decode[struct{ X placedCallback }](t.Context())
+	require.NoError(t, err)
+	require.Error(t, got.X.err)
+	assert.True(t, niceyaml.IsInvalid(got.X.err))
 }
 
 func TestDocument_Decode_UnknownFields_ExplicitKeys(t *testing.T) {

@@ -4027,8 +4027,13 @@ func yamlMessage(err yaml.Error, msg string) *markedError {
 // a whole. An ended context, a panic, and an err for which [allUnchecked]
 // reports true come back as they are. An err that already matches gets
 // only the presumed fault.
+//
+// It reads an error from [BindValue] as the error that BindValue bound, as
+// [placeable] returns it. A wrapper can hold such a binding beside an error
+// from [Unchecked]. That wrapper is one problem only after a document
+// places the binding, and the presumed fault must not reach that problem.
 func asDecodeError(err error) error {
-	err = presume(err)
+	err = presume(placeable(err))
 
 	if err == nil || errors.Is(err, ErrDecode) || contextEnded(err) || holdsPanic(err) || allUnchecked(err) {
 		return err
@@ -4138,7 +4143,8 @@ func ownCause(err error) error {
 // It puts the fault on a plain error as a mark of a [*markedError], and not
 // as an [*Error]. A wrapper that heads several problems becomes a stand-in
 // that holds the marked problems. An err that is an [*Error] itself gets the
-// fault from presume.
+// fault from presume. A binding gets the fault below it, as
+// [SourceError.withMark] puts it there.
 func markProblems(err error) error {
 	if isNothing(err) || contextEnded(err) || holdsPanic(err) || IsInvalid(err) || holdsUnchecked(err) {
 		return err
@@ -4148,7 +4154,7 @@ func markProblems(err error) error {
 	case *Error:
 		return presume(x)
 	case *SourceError:
-		return markBinding(x)
+		return x.withMark(presumed, markProblems)
 	}
 
 	joined := mapJoin(err, markProblems)
@@ -4175,31 +4181,6 @@ func markProblems(err error) error {
 	}
 
 	return presume(err)
-}
-
-// markBinding is [SourceError.faulted] with the marks of [markProblems].
-func markBinding(e *SourceError) *SourceError {
-	c := e.copied()
-
-	if e.heads() {
-		c.below = slices.Clone(e.below)
-
-		for i, child := range c.below {
-			if !child.detail && !holdsUnchecked(child.bound) && !IsInvalid(child.bound) {
-				c.below[i].bound = markBinding(child.bound)
-			}
-		}
-
-		return c
-	}
-
-	c.err = markProblems(e.err)
-
-	if e.free != nil {
-		c.free = markProblems(e.free)
-	}
-
-	return c
 }
 
 func (e *callbackError) Error() string { return e.cause.Error() }
@@ -4931,9 +4912,7 @@ func (n *Node) unmarshalerProblem(
 		at.path = path
 	}
 
-	// A document places the error that BindValue bound, so the fault must be
-	// on that error and not on the binding.
-	cause := asDecodeError(placeable(err))
+	cause := asDecodeError(err)
 
 	list, ok := errors.AsType[yamldecode.Errors](err)
 	heads := ok && len(list) != 0
