@@ -26,7 +26,7 @@
  	// implicitKey counts the implicit keys that hold the node that the
  	// formatter writes. An implicit key sits on one line, so an alias
  	// there leaves out the comments after the name of its anchor.
-@@ -246,12 +265,45 @@
+@@ -246,12 +265,47 @@
  	// writes, which include the nodes of each anchor that an alias writes
  	// out.
  	held map[*token.Token]bool
@@ -62,6 +62,8 @@
 +	// inline holds each comment on the line of the token before them. Its
 +	// line breaks come before text.
 +	inline []*token.Token
++	// prev is the token before them.
++	prev *token.Token
  }
  
  // Origins holds the text that a [Formatter] writes for each token of the
@@ -112,7 +114,7 @@
  	}
  }
  
-@@ -293,24 +350,60 @@
+@@ -293,24 +350,61 @@
  	}
  	tokenToOriginMap[tk] = tk.Origin
  
@@ -134,6 +136,7 @@
 +			origin += commentBreaks(tk)
 +			if startsBelow(tk, last) {
 +				lead.text += tk.Origin
++				lead.prev = last
 +				below = true
 +			} else {
 +				lead.inline = append(lead.inline, tk)
@@ -314,7 +317,7 @@
  		text = tk.Origin
  	}
  	if f.aliases > 0 && endsParse(tk) {
-@@ -418,6 +619,88 @@
+@@ -418,6 +619,95 @@
  	return f.afterAlias(text)
  }
  
@@ -363,7 +366,8 @@
 +// rewrites some of those tokens, such as a "," right before the "]", an
 +// empty key, or an alias. The lines then start with a line break when
 +// before does not end its line, so that they do not join the text before
-+// them.
++// them. That line break is a CRLF when the text after the value of the token
++// holds one, or when a comment on its line does.
 +func (f *Formatter) unreadLead(before string, tk *token.Token) string {
 +	lead, ok := f.leads[tk]
 +	if !ok || !f.unread[tk] {
@@ -372,12 +376,18 @@
 +	var breaks string
 +	for _, cm := range lead.inline {
 +		if !f.written[cm] {
-+			breaks += commentBreaks(cm)
++			breaks += strings.Repeat(lineBreakIn(cm.Origin), lineBreaks(cm.Origin))
 +		}
 +	}
 +	text := breaks + lead.text
 +	if !startsWithLineBreak(strings.TrimLeft(text, " \t")) && !endsWithLineBreak(strings.TrimRight(before, " \t")) {
-+		text = "\n" + text
++		// The origin of prev can also hold the line break above its value, so
++		// this reads only the text after the value.
++		end := lead.prev.Origin[len(strings.TrimRight(lead.prev.Origin, " \t\r\n")):]
++		for _, cm := range lead.inline {
++			end += cm.Origin
++		}
++		text = lineBreakIn(end) + text
 +	}
 +	return f.capCommentIndent(f.afterAlias(text))
 +}

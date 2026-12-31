@@ -789,7 +789,7 @@
  	spent map[*token.Token]int
  	// unread holds the tokens of the flow collections that the formatter
 @@ -529,58 +614,47 @@
- 	inline []*token.Token
+ 	prev *token.Token
  }
  
 -// Origins holds the text that a [Formatter] writes for each token of the
@@ -1207,9 +1207,10 @@
  // trimBreaks returns text without up to n of the line breaks at its
  // start.
  func trimBreaks(text string, n int) string {
-@@ -1292,7 +1532,7 @@
+@@ -1292,8 +1532,8 @@
  // before does not end its line, so that they do not join the text before
- // them.
+ // them. That line break is a CRLF when the text after the value of the token
+ // holds one, or when a comment on its line does.
  func (f *Formatter) unreadLead(before string, tk *token.Token) string {
 -	lead, ok := f.leads[tk]
 +	lead, ok := f.leadOf(tk)

@@ -141,11 +141,12 @@
  	// inline holds each comment on the line of the token before them. Its
  	// line breaks come before text.
  	inline []*token.Token
-@@ -558,6 +569,7 @@
+@@ -558,7 +569,8 @@
  			origin += commentBreaks(tk)
  			if startsBelow(tk, last) {
  				lead.text += tk.Origin
 +				lead.lines = append(lead.lines, tk)
+ 				lead.prev = last
  				below = true
  			} else {
  				lead.inline = append(lead.inline, tk)
@@ -196,8 +197,8 @@
  }
  
  // startsWithEntries reports whether the text of n starts with the entries
-@@ -1190,13 +1201,71 @@
- 			breaks += commentBreaks(cm)
+@@ -1190,19 +1201,77 @@
+ 			breaks += strings.Repeat(lineBreakIn(cm.Origin), lineBreaks(cm.Origin))
  		}
  	}
 -	text := breaks + lead.text
@@ -221,7 +222,13 @@
 +		return ""
 +	}
  	if !startsWithLineBreak(strings.TrimLeft(text, " \t")) && !endsWithLineBreak(strings.TrimRight(before, " \t")) {
- 		text = "\n" + text
+ 		// The origin of prev can also hold the line break above its value, so
+ 		// this reads only the text after the value.
+ 		end := lead.prev.Origin[len(strings.TrimRight(lead.prev.Origin, " \t\r\n")):]
+ 		for _, cm := range lead.inline {
+ 			end += cm.Origin
+ 		}
+ 		text = lineBreakIn(end) + text
  	}
  	return f.capCommentIndent(f.afterAlias(text))
  }

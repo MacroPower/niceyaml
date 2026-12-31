@@ -48626,6 +48626,34 @@ func TestDocument_Decode_TextOfCommentsOfExplicitKeyWithoutContent(t *testing.T)
 			input: "r: [k, ? &x\r\n  # d\r\n  , m]\r\n",
 			want:  "r: [k, {? &x null\r\n       : null\r\n  # d\r\n  }, m]\r\n",
 		},
+		"crlf line break after an anchor and a blank above a comment line in a flow sequence": {
+			input: "r: [k, ? &x \r\n  # d\r\n  , m]\r\n",
+			want:  "r: [k, {? &x null\r\n       : null\r\n  # d\r\n  }, m]\r\n",
+		},
+		"crlf line break after an indicator and a tab above a comment line in a flow sequence": {
+			input: "r: [k, ? \t\r\n  # d\r\n  , m]\r\n",
+			want:  "r: [k, {? null\r\n       : null\r\n  # d\r\n  }, m]\r\n",
+		},
+		"crlf line break after a tag above a comment line in a flow sequence": {
+			input: "r: [k, ? !t\r\n  # d\r\n  , m]\r\n",
+			want:  "r: [k, {? !t\r\n       : null\r\n  # d\r\n  }, m]\r\n",
+		},
+		"crlf line break after an anchor and a blank above a comment line in a flow mapping": {
+			input: "r: {? &x \r\n  # d\r\n  }\r\n",
+			want:  "r: {? &x null\r\n    : null\r\n  # d\r\n  }\r\n",
+		},
+		"crlf line break after a line comment above a comment line in a flow sequence": {
+			input: "r: [k, ? !t # c\r\n  # d\r\n  , m]\r\n",
+			want:  "r: [k, {? !t # c\r\n       : null\r\n  # d\r\n  }, m]\r\n",
+		},
+		"crlf line break after a line comment above a comment line in a flow mapping": {
+			input: "r: {? !t # c\r\n  # d\r\n  }\r\n",
+			want:  "r: {? !t # c\r\n    : null\r\n  # d\r\n  }\r\n",
+		},
+		"lf line break after an indicator and a blank below a crlf": {
+			input: "r: [k,\r\n  ? \n  # d\n  ]\n",
+			want:  "r: [k,\r\n  {? null\n  : null\n  # d\n  }]\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -62036,8 +62064,9 @@ func TestDocument_Decode_TextOfCommentLineInFlowSequence(t *testing.T) {
 	t.Parallel()
 
 	// A type that reads text gets each comment line before a "," or the
-	// "]" of a flow sequence in its place. A Source reads that text
-	// without an error, and it decodes to the value of the input.
+	// "]" of a flow sequence in its place. The line above such a comment
+	// line keeps its line break, also when that is a CRLF. A Source reads
+	// that text without an error, and it decodes to the value of the input.
 	tcs := map[string]struct {
 		input string
 		// The text of a Source that the input reads as a reference.
@@ -62207,6 +62236,22 @@ func TestDocument_Decode_TextOfCommentLineInFlowSequence(t *testing.T) {
 		"alias key before blanks and an indented comment line": {
 			input: "x: &x a\nv: [? *x \n  # c\n  ]\n",
 			want:  "[{? a : null\n  # c\n  }]\n",
+		},
+		"trailing comma before blanks and a crlf line break": {
+			input: "v: [1, \r\n  # c\r\n  ]\r\n",
+			want:  "[1\r\n  # c\r\n  ]\r\n",
+		},
+		"alias entry before blanks and a crlf line break": {
+			input: "x: &x a\r\nv: [*x \r\n  # c\r\n  ]\r\n",
+			want:  "[a\r\n  # c\r\n  ]\r\n",
+		},
+		"alias key before blanks and a crlf line break": {
+			input: "x: &x a\r\nv: [? *x \r\n  # c\r\n  ]\r\n",
+			want:  "[{? a : null\r\n  # c\r\n  }]\r\n",
+		},
+		"lf line break after blanks above a comment line with a crlf": {
+			input: "v: [1, \n  # c\r\n  ]\n",
+			want:  "[1\n  # c\r\n  ]\n",
 		},
 		"empty explicit key before blanks and another comment": {
 			input: "v:\n  # h\n  a: [? \n# c\n    ]\n",
@@ -73387,6 +73432,14 @@ func TestDocument_Decode_TextOfFlowKeyWithoutColonLineBreak(t *testing.T) {
 		"anchored key with a line comment before a comment line": {
 			input: "v: {&x a # c\n  # d\n  }\n",
 			want:  "v: {&x a # c\n  : null\n  # d\n  }\n",
+		},
+		"anchored key with a line comment before a comment line and crlf line breaks": {
+			input: "v: {&x a # c\r\n  # d\r\n  }\r\n",
+			want:  "v: {&x a # c\r\n  : null\r\n  # d\r\n  }\r\n",
+		},
+		"alias key with a line comment before a comment line and crlf line breaks": {
+			input: "x: &x 1\r\nv: {*x # c\r\n  # d\r\n  }\r\n",
+			want:  "x: &x 1\r\nv: {1: null\r\n  # d\r\n  }\r\n",
 		},
 		"anchored key with a line comment in a block sequence": {
 			input: "v:\n  - {&x a # c\n    }\n",

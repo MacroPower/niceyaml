@@ -46,13 +46,14 @@
  
  	leads := make(map[*token.Token]commentLead)
  	var last *token.Token
-@@ -580,7 +590,7 @@
+@@ -580,8 +590,8 @@
  		if tk.Type == token.CommentType {
  			origin += commentBreaks(tk)
  			if startsBelow(tk, last) {
 -				lead.text += tk.Origin
 +				lead.text += lineBlanks(tk)
  				lead.lines = append(lead.lines, tk)
+ 				lead.prev = last
  				below = true
  			} else {
 @@ -588,7 +598,7 @@

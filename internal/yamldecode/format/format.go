@@ -612,6 +612,8 @@ type commentLead struct {
 	// inline holds each comment on the line of the token before them. Its
 	// line breaks come before text.
 	inline []*token.Token
+	// prev is the token before them.
+	prev *token.Token
 }
 
 // Origins holds what a [Formatter] looks up about each token of the parses
@@ -671,6 +673,7 @@ func (o *Origins) read(tk *token.Token) {
 			if startsBelow(tk, last) {
 				lead.text += lineBlanks(tk)
 				lead.lines = append(lead.lines, tk)
+				lead.prev = last
 				below = true
 			} else {
 				lead.inline = append(lead.inline, tk)
@@ -1667,7 +1670,8 @@ func trimBreaks(text string, n int) string {
 // rewrites some of those tokens, such as a "," right before the "]", an
 // empty key, or an alias. The lines then start with a line break when
 // before does not end its line, so that they do not join the text before
-// them.
+// them. That line break is a CRLF when the text after the value of the token
+// holds one, or when a comment on its line does.
 func (f *Formatter) unreadLead(before string, tk *token.Token) string {
 	lead, ok := f.leadOf(tk)
 	if !ok || !f.unread[tk] {
@@ -1676,7 +1680,7 @@ func (f *Formatter) unreadLead(before string, tk *token.Token) string {
 	var breaks string
 	for _, cm := range lead.inline {
 		if !f.written[cm] {
-			breaks += commentBreaks(cm)
+			breaks += strings.Repeat(lineBreakIn(cm.Origin), lineBreaks(cm.Origin))
 		}
 	}
 	// niceyaml: the parser gives a comment line inside a flow collection
@@ -1699,7 +1703,13 @@ func (f *Formatter) unreadLead(before string, tk *token.Token) string {
 		return ""
 	}
 	if !startsWithLineBreak(strings.TrimLeft(text, " \t")) && !endsWithLineBreak(strings.TrimRight(before, " \t")) {
-		text = "\n" + text
+		// The origin of prev can also hold the line break above its value, so
+		// this reads only the text after the value.
+		end := lead.prev.Origin[len(strings.TrimRight(lead.prev.Origin, " \t\r\n")):]
+		for _, cm := range lead.inline {
+			end += cm.Origin
+		}
+		text = lineBreakIn(end) + text
 	}
 	return f.capCommentIndent(f.afterAlias(text))
 }
