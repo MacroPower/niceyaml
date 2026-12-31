@@ -1029,7 +1029,11 @@ func (f *Formatter) format(n ast.Node) string {
 		// "- 1\n  - 2".
 		indent = max(indent, entryIndent(text))
 	}
-	return f.trimSpacePrefix(f.trimIndentSpace(indent, text))
+	text = f.trimSpacePrefix(f.trimIndentSpace(indent, text))
+	if _, ok := blockScalarOf(n); ok {
+		text = indentContent(text)
+	}
+	return text
 }
 
 // startsWithEntries reports whether the text of n starts with the entries
@@ -1080,6 +1084,49 @@ func entryIndent(text string) int {
 	})
 	least, _ := leastIndent(lines)
 	return least
+}
+
+// indentContent returns text, the text of a block scalar, with one more space
+// before each line of the content when the header and the content both start
+// in the first column. Go-yaml refuses such a text, so "|\na\n b\n" becomes
+// "|\n a\n  b\n". Empty lines remain empty. It returns any other text
+// unchanged. Go-yaml reads content in the first column below a header that
+// follows a tag or a space on its line, as in "!t |\na\n". It does not count a
+// tab before the header as a column, so a header after tabs alone also counts
+// as one in the first column, as in "\t|\na\n".
+//
+// Only comments, anchors, and tags stand before the header, so the first field
+// outside a comment that starts with "|" or ">" is the header.
+func indentContent(text string) string {
+	lines := strings.Split(normalizeNewLineChars(text), "\n")
+	header := slices.IndexFunc(lines, func(line string) bool {
+		for field := range strings.FieldsFuncSeq(line, func(r rune) bool { return r == ' ' || r == '\t' }) {
+			switch field[0] {
+			case '#':
+				return false
+			case '|', '>':
+				return true
+			}
+		}
+		return false
+	})
+	if header < 0 {
+		return text
+	}
+	if start := strings.TrimLeft(lines[header], "\t"); start[0] != '|' && start[0] != '>' {
+		return text
+	}
+	content := lines[header+1:]
+	first := slices.IndexFunc(content, func(line string) bool { return line != "" })
+	if first < 0 || strings.HasPrefix(content[first], " ") {
+		return text
+	}
+	for i, line := range content {
+		if line != "" {
+			content[i] = " " + line
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // flowSequencePair returns the pair of n when n is the single pair of a

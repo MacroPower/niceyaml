@@ -113,6 +113,9 @@
 // does not hold text and when its value ends in a space or a tab. The text is
 // "k: \"\"" for "k: |+", "k: \" x\"" for "k: |2-\n   x", "k: \"t \"" for
 // "k: |-\n  t \n", and "k: \"\\tt\"" for "k: |-\n  \tt".
+// Go-yaml also refuses a block scalar whose header and content both start in the
+// first column, as in "|\na\nb\n". So the text indents the content of such a
+// scalar by one space, as in "|\n a\n b\n" for "  |\n  a\n  b\n".
 // Go-yaml stops at the first space or tab in base64 text and drops the rest
 // without an error. So the text writes a "!!binary" scalar whose value holds a
 // space or a tab in double quotes and without its white space, as in

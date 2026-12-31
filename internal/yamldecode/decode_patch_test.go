@@ -18089,6 +18089,55 @@ func TestUnmarshalerBytesFlowKeyTab(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesRootBlockScalar(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml refuses a block scalar whose header and content both start in
+	// the first column. So the text that an unmarshaler gets indents such
+	// content by one space.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"header and content with the same indent": {
+			src:  "  |\n  a\n  b\n",
+			want: "|\n a\n b\n",
+		},
+		"tab before the header": {
+			src:  "--- \t|\na\n",
+			want: "\t|\n a\n",
+		},
+		"tag above the header": {
+			src:  "!t\n|\na\n",
+			want: "!t\n|\n a\n",
+		},
+		"tag on the line of the header": {
+			src:  "!t |\na\n",
+			want: "!t |\na\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got bytesValue
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got.s)
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.s), &stock))
+			assert.Equal(t, want, stock)
+		})
+	}
+}
+
 func TestUnmarshal_AliasNameTab(t *testing.T) {
 	t.Parallel()
 

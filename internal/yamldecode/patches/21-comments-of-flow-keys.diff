@@ -181,14 +181,18 @@
  		prev = beforeAnchors(prev)
  	}
  	// Some nodes have no key's ":", "?", dash, or "---" before their
-@@ -714,9 +727,7 @@
+@@ -714,9 +727,11 @@
  		// "- 1\n  - 2".
  		indent = max(indent, entryIndent(text))
  	}
 -	return f.trimSpacePrefix(
 -		f.trimIndentSpace(indent, text),
 -	)
-+	return f.trimSpacePrefix(f.trimIndentSpace(indent, text))
++	text = f.trimSpacePrefix(f.trimIndentSpace(indent, text))
++	if _, ok := blockScalarOf(n); ok {
++		text = indentContent(text)
++	}
++	return text
  }
  
  // startsWithEntries reports whether the text of n starts with the entries

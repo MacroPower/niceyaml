@@ -69836,9 +69836,7 @@ func TestDocument_Decode_TextOfRootLeftOfTag(t *testing.T) {
 		input string
 		want  string
 		// The goYAMLRefuses field marks a text that go-yaml refuses. It
-		// refuses an explicit key that holds a block mapping of two pairs. It
-		// also refuses a root block scalar without a tag whose content starts
-		// in the first column.
+		// refuses an explicit key that holds a block mapping of two pairs.
 		goYAMLRefuses bool
 	}{
 		"mapping in a sequence": {
@@ -69895,9 +69893,8 @@ func TestDocument_Decode_TextOfRootLeftOfTag(t *testing.T) {
 			want:  "!t\n\"\"\n",
 		},
 		"block scalar without a tag": {
-			input:         "  |\nl1\n l2\nl3\n",
-			want:          "|\nl1\n l2\nl3\n",
-			goYAMLRefuses: true,
+			input: "  |\nl1\n l2\nl3\n",
+			want:  "|\n l1\n  l2\n l3\n",
 		},
 	}
 
@@ -69921,6 +69918,131 @@ func TestDocument_Decode_TextOfRootLeftOfTag(t *testing.T) {
 			if tc.goYAMLRefuses {
 				return
 			}
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.text), &reread))
+			assert.Equal(t, want, reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfRootBlockScalar(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml refuses a block scalar whose header and content both start in
+	// the first column. So the text that a type gets indents such content by
+	// one space. The text does not change content that go-yaml reads.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"content in the first column": {
+			input: "|\nl1\nl2\n",
+			want:  "|\n l1\n l2\n",
+		},
+		"content below a document marker": {
+			input: "--- |\nl1\nl2\n",
+			want:  "|\n l1\n l2\n",
+		},
+		"header and content with the same indent": {
+			input: "  |\n  l1\n  l2\n",
+			want:  "|\n l1\n l2\n",
+		},
+		"content left of its header": {
+			input: "  |\n l1\n l2\n",
+			want:  "|\n l1\n l2\n",
+		},
+		"folded content": {
+			input: ">-\nl1\nl2\n\n  l3\n",
+			want:  ">-\n l1\n l2\n\n   l3\n",
+		},
+		"empty lines around the content": {
+			input: "|+\n\n\nl1\n\nl2\n\n\n",
+			want:  "|+\n\n\n l1\n\n l2\n\n\n",
+		},
+		"line of spaces in the content": {
+			input: "|\nl1\n  \nl2\n",
+			want:  "|\n l1\n   \n l2\n",
+		},
+		"content without a final line break": {
+			input: "|\nl1",
+			want:  "|-\n l1\n",
+		},
+		"CRLF line endings": {
+			input: "|\r\nl1\r\n\r\nl2\r\n",
+			want:  "|\n l1\n\n l2\n",
+		},
+		"content that starts with a header character": {
+			input: "|\n> l1\n| l2\n",
+			want:  "|\n > l1\n | l2\n",
+		},
+		"comments on and above the header": {
+			input: "# > a\n| # b\nl1\n# l2\n",
+			want:  "# > a\n| # b\n l1\n # l2\n",
+		},
+		"anchor on the line of the header": {
+			input: "&x |\nl1\nl2\n",
+			want:  "|\n l1\n l2\n",
+		},
+		"tag above the header": {
+			input: "!t\n|\nl1\nl2\n",
+			want:  "!t\n|\n l1\n l2\n",
+		},
+		"tag on the line of the header": {
+			input: "!t |\nl1\nl2\n",
+			want:  "!t |\nl1\nl2\n",
+		},
+		"header character at the start of content below a tag": {
+			input: "!t |\n> l1\nl2\n",
+			want:  "!t |\n> l1\nl2\n",
+		},
+		"header character on a later line below a tag": {
+			input: "!t |\nl1\n| l2\nl3\n",
+			want:  "!t |\nl1\n| l2\nl3\n",
+		},
+		"header with an indent below a comment": {
+			input: "# a\n  |\nl1\nl2\n",
+			want:  "# a\n  |\nl1\nl2\n",
+		},
+		"header character below a header with an indent": {
+			input: "# a\n  |\nl1\n| l2\nl3\n",
+			want:  "# a\n  |\nl1\n| l2\nl3\n",
+		},
+		"header characters in a comment below a tag": {
+			input: "!t # > a\n|\nl1\n> l2\n",
+			want:  "!t # > a\n|\n l1\n > l2\n",
+		},
+		"tab before the header": {
+			input: "--- \t|\nl1\nl2\n",
+			want:  "\t|\n l1\n l2\n",
+		},
+		"tab before the header below a tag": {
+			input: "!t\n\t|\nl1\nl2\n",
+			want:  "!t\n\t|\n l1\n l2\n",
+		},
+		"content with an indent": {
+			input: "|\n\n  l1\n    l2\n",
+			want:  "|\n\n  l1\n    l2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			again, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, again)
 
 			var reread any
 
