@@ -2458,10 +2458,10 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 				colon = " :"
 			}
 			var comment string
-			if alias, ok := n.Key.(*ast.MappingKeyNode).Value.(*ast.AliasNode); ok {
-				// The line comment of an alias ends the text of the key.
-				// The colon and the null come before it, on the line of
-				// the alias.
+			if alias := keyAlias(n.Key); alias != nil {
+				// The line comment of an alias ends the text of the key,
+				// also when the alias follows a tag. The colon and the
+				// null come before it, on the line of the alias.
 				if body, _ := aliasCommentText(f.aliasComment(alias)); body != "" && strings.HasSuffix(trimmed, body) {
 					comment = body
 					trimmed = strings.TrimSuffix(trimmed, body)

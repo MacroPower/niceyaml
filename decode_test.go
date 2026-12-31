@@ -52491,6 +52491,30 @@ func TestDocument_Decode_TextOfLineCommentAfterAlias(t *testing.T) {
 			input: "x: &x z\nv: {? *x # d\n  }\n",
 			want:  "x: &x z\nv: {? z : null # d\n  }\n",
 		},
+		"tagged explicit key of a flow mapping without a colon": {
+			input: "x: &x 1\nv: {? !!str *x # d\n  }\n",
+			want:  "x: &x 1\nv: {? !!str \"1\" : null # d\n  }\n",
+		},
+		"tagged explicit key of a flow mapping without a colon before a pair": {
+			input: "x: &x 1\nv: {? !!str *x # d\n  , k: 2}\n",
+			want:  "x: &x 1\nv: {? !!str \"1\" : null # d\n  , k: 2}\n",
+		},
+		"explicit key with a custom tag of a flow mapping without a colon": {
+			input: "x: &x 1\nv: {? !t *x # d\n  }\n",
+			want:  "x: &x 1\nv: {? 1 : null # d\n  }\n",
+		},
+		"tagged explicit key below the question mark in a flow mapping without a colon": {
+			input: "x: &x 1\nv: {?\n  !!str *x # d\n  }\n",
+			want:  "x: &x 1\nv: {? \n  !!str \"1\" : null # d\n  }\n",
+		},
+		"tagged explicit key of a flow sequence without a colon": {
+			input: "x: &x 1\nv: [? !!str *x # d\n  ]\n",
+			want:  "x: &x 1\nv: [{? !!str \"1\" : null # d\n  }]\n",
+		},
+		"tagged explicit key of a flow mapping without a colon with an empty anchor": {
+			input: "x: &x\nv: {? !!str *x # d\n  }\n",
+			want:  "x: &x null\nv: {? !!str \"\" : null # d\n  }\n",
+		},
 		"explicit key of a flow sequence without a colon with an empty anchor": {
 			input: "x: &x\nv: [? *x # d\n  ]\n",
 			want:  "x: &x null\nv: [{? null : null # d\n  }]\n",
