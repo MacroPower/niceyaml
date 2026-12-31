@@ -47088,6 +47088,22 @@ func TestDocument_Decode_TextOfEmptyKeyInBlockMapping(t *testing.T) {
 			input: "v:\n  # h\n  a: b\n  # c\n  : 1\n",
 			want:  "# h\na: b\n# c\nnull: 1\n",
 		},
+		"first in an alias to an anchor with a line comment": {
+			input: "x: &k # c\n  : a\nv:\n  z: *k\n  y: 1\n",
+			want:  "z:\n  null: a\ny: 1\n",
+		},
+		"first in an alias in a nested sequence to an anchor with a line comment": {
+			input: "x: &k # c\n  :\n    b: 1\nv:\n  - - *k\n    - 2\n",
+			want:  "- -\n   null:\n     b: 1\n  - 2\n",
+		},
+		"first after a line comment and a comment line": {
+			input: "v: # c\n  # d\n  : 1\n",
+			want:  "# d\nnull: 1\n",
+		},
+		"first in an alias to an anchor with a line comment and a comment line": {
+			input: "x: &k # c\n  # d\n  : a\nv:\n  z: *k\n  y: 1\n",
+			want:  "z: # d\n  null: a\ny: 1\n",
+		},
 	}
 
 	type wrapper struct {

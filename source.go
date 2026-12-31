@@ -1271,10 +1271,7 @@ func (s *Source) ownOrigins() *format.Origins {
 // [Source.referenceSources], as [yamldecode.SharedOrigins] takes them. Each
 // decode of a document of s reads the same list. So the time of a decode
 // through a [Node] depends on the size of the Node and not on that of s or
-// its reference documents. The exception is a text that starts at an empty
-// key, as in "- : a", or that writes out an alias to a value that starts at
-// one. The parser inserts a null for that key, and no list holds the null.
-// So the decode reads the tokens from the null to the end of its stream.
+// its reference documents.
 func (s *Source) textOrigins() []*format.Origins {
 	return s.allText.get(func() []*format.Origins {
 		origins := []*format.Origins{s.ownOrigins()}

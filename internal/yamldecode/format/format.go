@@ -36,12 +36,16 @@ import (
 // reads every token of the parse of n into the first element. The token
 // before it counts, because the parser puts a "?" without text in front of
 // a flow collection that is a key of a block mapping, as in "[a]: b". The
-// result of [ReadOrigins] can lack such a "?". The formatter does the same
-// for the anchor of each alias that it writes out. A caller that formats many
-// nodes of one parse hands in the same first element each time. The formatter
-// does not write to the other elements, which come from [ReadOrigins], so
-// callers on several goroutines can share them. With an empty list, the
-// formatter reads each parse for this call alone.
+// result of [ReadOrigins] can lack such a "?". It can also lack the null that
+// the parser inserts for an empty key, as in ": a". When n starts at such a
+// null, an element that holds the token after the null is enough. The same
+// rules apply to the anchor of each alias that the formatter writes out.
+//
+// A caller that formats many nodes of one parse hands in the same first
+// element each time. The formatter does not write to the other elements,
+// which come from [ReadOrigins], so callers on several goroutines can share
+// them. With an empty list, the formatter reads each parse for this call
+// alone.
 //
 // The function tagText can be nil. Otherwise it returns the text that the
 // formatter writes in place of the text of a tag token, or false to keep
@@ -737,7 +741,8 @@ func newFormatter(tk *token.Token, existsComment bool, origins ...*Origins) *For
 }
 
 // readParse adds the tokens of the parse that holds tk to the first Origins
-// of f, unless an Origins of f holds tk or the token before tk.
+// of f, unless an Origins of f holds tk or the token before tk. For an
+// implicit null, an Origins that holds the token after tk counts too.
 //
 // The parser puts a "?" without text in front of a flow collection key, as in
 // "[a]: b". The "?" links to the token before it, but that token does not
@@ -746,12 +751,22 @@ func newFormatter(tk *token.Token, existsComment bool, origins ...*Origins) *For
 // too. ReadParse then adds only an empty text for the "?". It does not add a
 // result of flowEnd, because flowEnd takes the result of the token after the
 // "?".
+//
+// The parser inserts a null for an empty key, as in ": a". The null and
+// the token after it link to each other, but the null does not link to the
+// token before it, and that token does not link to the null. A read that
+// starts at the null misses the comments before it, so the text of the ":"
+// lacks their line breaks. When an Origins holds the token after the null,
+// readParse adds only an empty text for the null. For any other tk, the token
+// after it does not count, because the first Origins can hold that token from
+// a read that started at a null. Such a read can lack tk, such as the "-"
+// before the null.
 func (f *Formatter) readParse(tk *token.Token) {
 	if tk == nil || f.holder(tk) != nil {
 		return
 	}
 	own := f.origins[0]
-	if f.linksBack(tk) {
+	if f.hasRead(tk.Prev) || tk.Type == token.ImplicitNullType && f.hasRead(tk.Next) {
 		own.makeMaps()
 	} else {
 		own.read(tk)
@@ -763,14 +778,12 @@ func (f *Formatter) readParse(tk *token.Token) {
 	}
 }
 
-// linksBack reports whether an Origins of f holds the token before tk.
-func (f *Formatter) linksBack(tk *token.Token) bool {
-	if tk.Prev == nil {
-		return false
-	}
-	// A comment token has a result of flowEnd, but it does not have a text.
+// hasRead reports whether an Origins of f holds the result of flowEnd for tk.
+// A comment token has such a result, but it does not have a text. The result
+// for a nil tk is false.
+func (f *Formatter) hasRead(tk *token.Token) bool {
 	for _, o := range f.origins {
-		if _, ok := o.flowEnds[tk.Prev]; ok {
+		if _, ok := o.flowEnds[tk]; ok {
 			return true
 		}
 	}
@@ -1425,24 +1438,31 @@ func (f *Formatter) spend(cm *token.Token) {
 	f.spent[next] += lineBreaks(cm.Origin)
 }
 
-// writtenBreaks counts the line breaks of the comments right before tk
-// that the formatter has written. The text of tk from textOf starts with a
-// line break for each line break of those comments. The parser can put
-// the null of an empty key before a colon outside the tokens of the
-// parse, so writtenBreaks finds the comments through the tokens after
-// them, as spend does.
+// writtenBreaks counts the line breaks of the comments right before tk,
+// from the first comment to the last one that the formatter has written.
+// The text of tk from textOf starts with a line break for each line
+// break of the comments right before tk. A comment that the formatter
+// leaves out before a written one takes no line, so its line breaks count
+// too. The parser can put the null of an empty key before a colon outside
+// the tokens of the parse, so writtenBreaks finds the comments through the
+// tokens after them, as spend does.
 func (f *Formatter) writtenBreaks(tk *token.Token) int {
-	breaks := 0
 	for cm := range f.written {
 		next := cm.Next
-		for next != nil && next.Type == token.CommentType {
+		for next != nil && next.Type == token.CommentType && !f.written[next] {
 			next = next.Next
 		}
-		if next == tk {
+		if next != tk {
+			continue
+		}
+		// The comment cm is the last written one before tk.
+		breaks := 0
+		for ; cm != nil && cm.Type == token.CommentType; cm = cm.Prev {
 			breaks += lineBreaks(cm.Origin)
 		}
+		return breaks
 	}
-	return breaks
+	return 0
 }
 
 // quoteTabs returns text, the origin of tk, a quoted scalar, with a
@@ -4976,9 +4996,11 @@ func isExplicitKey(key ast.Node) bool {
 // on the line and at the column of the colon, also after a "-", the colon
 // of an explicit key, or a comment line that the formatter leaves out. The
 // text of the colon starts with a line break for each line break of the
-// comments before it. The comments that the formatter writes hold those
-// line breaks, so formatKey leaves them out of the text of the colon. A
-// line comment of a tag above the colon, as in "!t # c\n: 1", then does not
+// comments before it. The comments that the formatter writes hold their
+// own line breaks, so formatKey leaves those out of the text of the colon.
+// It also leaves out the line breaks of a comment that the formatter does
+// not write, when a written comment follows it, as in "v: # c\n  # d\n  : 1".
+// A line comment of a tag above the colon, as in "!t # c\n: 1", then does not
 // add a blank line.
 //
 // The parser gives the empty key of a pair in a flow collection, as in

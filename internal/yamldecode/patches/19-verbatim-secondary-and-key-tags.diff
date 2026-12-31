@@ -334,28 +334,35 @@
  	f.commentIndent = -1
  	if cm := f.dropped[tk]; cm != nil && f.existsComment {
  		text += cm.Origin
-@@ -874,6 +1090,138 @@
+@@ -874,6 +1090,145 @@
  	f.spent[next] += lineBreaks(cm.Origin)
  }
  
-+// writtenBreaks counts the line breaks of the comments right before tk
-+// that the formatter has written. The text of tk in the map starts with a
-+// line break for each line break of those comments. The parser can put
-+// the null of an empty key before a colon outside the tokens of the
-+// parse, so writtenBreaks finds the comments through the tokens after
-+// them, as spend does.
++// writtenBreaks counts the line breaks of the comments right before tk,
++// from the first comment to the last one that the formatter has written.
++// The text of tk in the map starts with a line break for each line
++// break of the comments right before tk. A comment that the formatter
++// leaves out before a written one takes no line, so its line breaks count
++// too. The parser can put the null of an empty key before a colon outside
++// the tokens of the parse, so writtenBreaks finds the comments through the
++// tokens after them, as spend does.
 +func (f *Formatter) writtenBreaks(tk *token.Token) int {
-+	breaks := 0
 +	for cm := range f.written {
 +		next := cm.Next
-+		for next != nil && next.Type == token.CommentType {
++		for next != nil && next.Type == token.CommentType && !f.written[next] {
 +			next = next.Next
 +		}
-+		if next == tk {
++		if next != tk {
++			continue
++		}
++		// The comment cm is the last written one before tk.
++		breaks := 0
++		for ; cm != nil && cm.Type == token.CommentType; cm = cm.Prev {
 +			breaks += lineBreaks(cm.Origin)
 +		}
++		return breaks
 +	}
-+	return breaks
++	return 0
 +}
 +
 +// quoteTabs returns text, the origin of tk, a quoted scalar, with a
@@ -1075,16 +1082,18 @@
  	return f.formatKeyNode(key)
  }
  
-@@ -2425,7 +3017,12 @@
+@@ -2425,7 +3017,14 @@
  // the key. It writes the whitespace before the colon first, as the
  // formatter keeps it in the text of the colon. That whitespace puts "null"
  // on the line and at the column of the colon, also after a "-", the colon
 -// of an explicit key, or a comment line that the formatter leaves out.
 +// of an explicit key, or a comment line that the formatter leaves out. The
 +// text of the colon starts with a line break for each line break of the
-+// comments before it. The comments that the formatter writes hold those
-+// line breaks, so formatKey leaves them out of the text of the colon. A
-+// line comment of a tag above the colon, as in "!t # c\n: 1", then does not
++// comments before it. The comments that the formatter writes hold their
++// own line breaks, so formatKey leaves those out of the text of the colon.
++// It also leaves out the line breaks of a comment that the formatter does
++// not write, when a written comment follows it, as in "v: # c\n  # d\n  : 1".
++// A line comment of a tag above the colon, as in "!t # c\n: 1", then does not
 +// add a blank line.
  //
  // A plain key of a flow collection can stand on a line above its colon.

@@ -211,7 +211,8 @@ type addrItem struct {
 // it with an alias, each to an anchor of its own in a reference document. The
 // items of the raw layout decode into a type that reads the whole item as
 // text. The raw_flow_key layout does the same for items with a flow sequence
-// as a key. The time for each item does not grow with the number of items.
+// as a key, and the raw_empty_key layout does so for items that start at an
+// empty key. The time for each item does not grow with the number of items.
 func BenchmarkNode_DecodeScoped(b *testing.B) {
 	type item struct {
 		Name  string `yaml:"name"`
@@ -282,6 +283,8 @@ func BenchmarkNode_DecodeScoped(b *testing.B) {
 		{decodeAs[rawText](), "raw_items_1000", "", "  - a: %d", noLimits, 1000},
 		{decodeAs[rawText](), "raw_flow_key_items_100", "", "  - [a%d]: b", noLimits, 100},
 		{decodeAs[rawText](), "raw_flow_key_items_1000", "", "  - [a%d]: b", noLimits, 1000},
+		{decodeAs[rawText](), "raw_empty_key_items_100", "", "  - : x%d", noLimits, 100},
+		{decodeAs[rawText](), "raw_empty_key_items_1000", "", "  - : x%d", noLimits, 1000},
 	}
 
 	for _, sz := range sizes {

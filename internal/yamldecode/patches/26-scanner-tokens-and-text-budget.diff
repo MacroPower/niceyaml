@@ -606,7 +606,7 @@
  
  	"github.com/goccy/go-yaml/ast"
  	"github.com/goccy/go-yaml/token"
-@@ -26,26 +27,34 @@
+@@ -26,26 +27,38 @@
  // anchor that an alias reads. An alias that key binds to a null node that
  // holds the token of the alias reads as null.
  //
@@ -626,12 +626,16 @@
 +// reads every token of the parse of n into the first element. The token
 +// before it counts, because the parser puts a "?" without text in front of
 +// a flow collection that is a key of a block mapping, as in "[a]: b". The
-+// result of [ReadOrigins] can lack such a "?". The formatter does the same
-+// for the anchor of each alias that it writes out. A caller that formats many
-+// nodes of one parse hands in the same first element each time. The formatter
-+// does not write to the other elements, which come from [ReadOrigins], so
-+// callers on several goroutines can share them. With an empty list, the
-+// formatter reads each parse for this call alone.
++// result of [ReadOrigins] can lack such a "?". It can also lack the null that
++// the parser inserts for an empty key, as in ": a". When n starts at such a
++// null, an element that holds the token after the null is enough. The same
++// rules apply to the anchor of each alias that the formatter writes out.
++//
++// A caller that formats many nodes of one parse hands in the same first
++// element each time. The formatter does not write to the other elements,
++// which come from [ReadOrigins], so callers on several goroutines can share
++// them. With an empty list, the formatter reads each parse for this call
++// alone.
  //
  // The function tagText can be nil. Otherwise it returns the text that the
  // formatter writes in place of the text of a tag token, or false to keep
@@ -875,7 +879,7 @@
  	var last *token.Token
  	if tk.Type != token.CommentType {
  		last = tk
-@@ -604,19 +678,137 @@
+@@ -604,19 +678,146 @@
  			continue
  		}
  		origin += lineBlanks(tk)
@@ -949,7 +953,8 @@
 +}
 +
 +// readParse adds the tokens of the parse that holds tk to the first Origins
-+// of f, unless an Origins of f holds tk or the token before tk.
++// of f, unless an Origins of f holds tk or the token before tk. For an
++// implicit null, an Origins that holds the token after tk counts too.
 +//
 +// The parser puts a "?" without text in front of a flow collection key, as in
 +// "[a]: b". The "?" links to the token before it, but that token does not
@@ -958,12 +963,22 @@
 +// too. ReadParse then adds only an empty text for the "?". It does not add a
 +// result of flowEnd, because flowEnd takes the result of the token after the
 +// "?".
++//
++// The parser inserts a null for an empty key, as in ": a". The null and
++// the token after it link to each other, but the null does not link to the
++// token before it, and that token does not link to the null. A read that
++// starts at the null misses the comments before it, so the text of the ":"
++// lacks their line breaks. When an Origins holds the token after the null,
++// readParse adds only an empty text for the null. For any other tk, the token
++// after it does not count, because the first Origins can hold that token from
++// a read that started at a null. Such a read can lack tk, such as the "-"
++// before the null.
 +func (f *Formatter) readParse(tk *token.Token) {
 +	if tk == nil || f.holder(tk) != nil {
 +		return
 +	}
 +	own := f.origins[0]
-+	if f.linksBack(tk) {
++	if f.hasRead(tk.Prev) || tk.Type == token.ImplicitNullType && f.hasRead(tk.Next) {
 +		own.makeMaps()
 +	} else {
 +		own.read(tk)
@@ -975,14 +990,12 @@
 +	}
 +}
 +
-+// linksBack reports whether an Origins of f holds the token before tk.
-+func (f *Formatter) linksBack(tk *token.Token) bool {
-+	if tk.Prev == nil {
-+		return false
-+	}
-+	// A comment token has a result of flowEnd, but it does not have a text.
++// hasRead reports whether an Origins of f holds the result of flowEnd for tk.
++// A comment token has such a result, but it does not have a text. The result
++// for a nil tk is false.
++func (f *Formatter) hasRead(tk *token.Token) bool {
 +	for _, o := range f.origins {
-+		if _, ok := o.flowEnds[tk.Prev]; ok {
++		if _, ok := o.flowEnds[tk]; ok {
 +			return true
 +		}
 +	}
@@ -1151,14 +1164,14 @@
  // spends each comment one time, also when it writes the comment again
  // for another alias of its anchor.
 @@ -1203,7 +1461,7 @@
- }
  
- // writtenBreaks counts the line breaks of the comments right before tk
--// that the formatter has written. The text of tk in the map starts with a
-+// that the formatter has written. The text of tk from textOf starts with a
- // line break for each line break of those comments. The parser can put
- // the null of an empty key before a colon outside the tokens of the
- // parse, so writtenBreaks finds the comments through the tokens after
+ // writtenBreaks counts the line breaks of the comments right before tk,
+ // from the first comment to the last one that the formatter has written.
+-// The text of tk in the map starts with a line break for each line
++// The text of tk from textOf starts with a line break for each line
+ // break of the comments right before tk. A comment that the formatter
+ // leaves out before a written one takes no line, so its line breaks count
+ // too. The parser can put the null of an empty key before a colon outside
 @@ -1250,24 +1508,6 @@
  	return text[:open] + scalar + strings.ReplaceAll(rest[:blanks], "\t", " ") + rest[blanks:]
  }
