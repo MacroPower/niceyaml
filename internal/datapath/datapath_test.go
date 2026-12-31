@@ -1021,67 +1021,6 @@ func TestDeref(t *testing.T) {
 	assert.Nil(t, datapath.Deref(r, c.Values[2].Value))
 }
 
-func TestRead(t *testing.T) {
-	t.Parallel()
-
-	tcs := map[string]struct {
-		name string
-		want string
-		ok   bool
-	}{
-		"value":            {name: "a", want: "x", ok: true},
-		"anchored value":   {name: "b", want: "y", ok: true},
-		"alias":            {name: "c", want: "y", ok: true},
-		"null":             {name: "g"},
-		"alias to a null":  {name: "e"},
-		"alias to nothing": {name: "f"},
-	}
-
-	input := stringtest.LinesLF(
-		"a: x",
-		"b: &b y",
-		"c: *b",
-		"d: &d null",
-		"e: *d",
-		"f: *missing",
-		"g: null",
-	)
-
-	doc := yamltest.FirstDocument(t, input)
-	r := doc.DocumentResolver()
-
-	mapping, ok := doc.AST().(*ast.MappingNode)
-	require.True(t, ok)
-
-	for name, tc := range tcs {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			var value ast.Node
-
-			for _, entry := range mapping.Values {
-				if entry.Key.String() == tc.name {
-					value = entry.Value
-				}
-			}
-
-			got, ok := datapath.Read(r, value)
-			assert.Equal(t, tc.ok, ok)
-
-			if tc.ok {
-				assert.Equal(t, tc.want, got.String())
-			}
-		})
-	}
-
-	t.Run("nil", func(t *testing.T) {
-		t.Parallel()
-
-		_, ok := datapath.Read(r, nil)
-		assert.False(t, ok)
-	})
-}
-
 func TestParentAt(t *testing.T) {
 	t.Parallel()
 

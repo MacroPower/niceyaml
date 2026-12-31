@@ -28,10 +28,9 @@
 // form in which a caller locates an error in decoded data.
 //
 // A walk in the other direction starts from the decoded data and pairs it
-// with its document. [Read] gives the content of the node that the
-// document holds for a value. The first entry that [Members] yields for a
-// key is the one that a decode keeps. With [KeyOf] and [MapGroups], a walk
-// of a decoded map names each key as the document spells it.
+// with its document. The first entry that [Members] yields for a key is
+// the one that a decode keeps. With [KeyOf] and [MapGroups], a walk of a
+// decoded map names each key as the document spells it.
 //
 // [MemberName] copies the rule by which go-yaml's decoder names a key. It
 // names a key that a decode read as a Go value, such as the key of a
@@ -302,43 +301,6 @@ func Deref(r *paths.Resolver, node ast.Node) ast.Node {
 
 		node = target
 	}
-}
-
-// Read returns the content of node, as [paths.Resolver.Deref] finds it, so
-// the result can be a tag. The argument node is the value that the
-// document holds for a field, an element, or a map value, and r binds the
-// aliases of the document.
-//
-// The bool result reports whether node holds a value to decode. It is
-// false for a nil node, for a null, and for an alias to a null. It is also
-// false for an alias that does not resolve. The node is then nil. A null
-// that has an anchor or a tag of its own, as in "&a null", counts as a
-// value.
-func Read(r *paths.Resolver, node ast.Node) (ast.Node, bool) {
-	if astnode.IsNil(node) {
-		return nil, false
-	}
-
-	held := node
-	if alias, ok := node.(*ast.AliasNode); ok {
-		anchor, err := r.Anchor(alias)
-		if err != nil {
-			return nil, false
-		}
-
-		held = astnode.Content(anchor)
-	}
-
-	if astnode.IsNil(held) || held.Type() == ast.NullType {
-		return nil, false
-	}
-
-	content, err := r.Deref(node)
-	if err != nil || astnode.IsNil(content) {
-		return nil, false
-	}
-
-	return content, true
 }
 
 // ParentAt returns what holds the node that p selects in the document of
