@@ -626,6 +626,190 @@ func TestCheckType(t *testing.T) {
 	}
 }
 
+// inlineSeats is a struct that the types of [TestCheckTypeInlinePointer]
+// hold inline.
+type inlineSeats struct {
+	Seats int    `yaml:"seats"`
+	Tag   string `yaml:"tag"`
+}
+
+// inlineLoop is a struct type that holds itself inline.
+type inlineLoop struct {
+	Next  *inlineLoop `yaml:",inline"`
+	Seats int         `yaml:"seats"`
+}
+
+// inlineLeft and [inlineRight] hold each other inline.
+type inlineLeft struct {
+	Right *inlineRight `yaml:",inline"`
+	Seats int          `yaml:"seats"`
+}
+
+// inlineRight and [inlineLeft] hold each other inline.
+type inlineRight struct {
+	Left *inlineLeft `yaml:",inline"`
+}
+
+func TestCheckTypeInlinePointer(t *testing.T) {
+	t.Parallel()
+
+	type pointer struct {
+		In *inlineSeats `yaml:",inline"`
+	}
+
+	type pointerToPointer struct {
+		In **inlineSeats `yaml:",inline"`
+	}
+
+	type nested struct {
+		In *pointer `yaml:",inline"`
+	}
+
+	type anchor struct {
+		In *inlineSeats `yaml:",inline,alias"`
+	}
+
+	type anchorValue struct {
+		In inlineSeats `yaml:",inline,alias"`
+	}
+
+	type anchorNested struct {
+		In pointer `yaml:",inline,alias"`
+	}
+
+	type looped struct {
+		In pointerLoop `yaml:",inline"`
+	}
+
+	type shadowed struct {
+		In    *inlineSeats `yaml:",inline"`
+		Seats int          `yaml:"seats"`
+	}
+
+	type shadowedValue struct {
+		In    inlineSeats `yaml:",inline"`
+		Seats int         `yaml:"seats"`
+	}
+
+	type shadowedDeep struct {
+		In    *pointer `yaml:",inline"`
+		Seats int      `yaml:"seats"`
+	}
+
+	seats := niceyaml.TypeDefaults(func(s *inlineSeats) { s.Seats = 20 })
+
+	tcs := map[string]struct {
+		check func(s *schema.Schema, rules ...niceyaml.TypeRule) error
+		rules []niceyaml.TypeRule
+		want  string
+	}{
+		"nil pointer": {
+			check: schema.CheckType[pointer],
+			rules: []niceyaml.TypeRule{seats},
+			want:  "$.seats: required, so its default 20 never applies",
+		},
+		"nil pointer without defaults": {
+			check: schema.CheckType[pointer],
+		},
+		"nil pointer to a pointer": {
+			check: schema.CheckType[pointerToPointer],
+			rules: []niceyaml.TypeRule{seats},
+			want:  "$.seats: required, so its default 20 never applies",
+		},
+		"nil pointer under a nil pointer": {
+			check: schema.CheckType[nested],
+			rules: []niceyaml.TypeRule{seats},
+			want:  "$.seats: required, so its default 20 never applies",
+		},
+		"pointer that a parent sets": {
+			check: schema.CheckType[pointer],
+			rules: []niceyaml.TypeRule{
+				seats,
+				niceyaml.TypeDefaults(func(p *pointer) { p.In = &inlineSeats{Seats: 30} }),
+			},
+			want: "$.seats: required, so its default 30 never applies",
+		},
+		// Only a merge key fills a field that reads an anchor, so the
+		// defaults below it apply when the document writes seats.
+		"nil pointer that reads an anchor": {
+			check: schema.CheckType[anchor],
+			rules: []niceyaml.TypeRule{seats},
+		},
+		"set pointer that reads an anchor": {
+			check: schema.CheckType[anchor],
+			rules: []niceyaml.TypeRule{
+				niceyaml.TypeDefaults(func(a *anchor) { a.In = &inlineSeats{Seats: 30} }),
+			},
+		},
+		"struct value that reads an anchor": {
+			check: schema.CheckType[anchorValue],
+			rules: []niceyaml.TypeRule{seats},
+		},
+		"nil pointer in a struct value that reads an anchor": {
+			check: schema.CheckType[anchorNested],
+			rules: []niceyaml.TypeRule{seats},
+		},
+		// The outer field takes the value of the document, and the inner
+		// field keeps its default.
+		"field that the outer struct names too": {
+			check: schema.CheckType[shadowed],
+			rules: []niceyaml.TypeRule{seats},
+		},
+		"field of a struct value that the outer struct names too": {
+			check: schema.CheckType[shadowedValue],
+			rules: []niceyaml.TypeRule{seats},
+		},
+		// A document also sets the field of a struct two levels down.
+		"deeper field that the outer struct names too": {
+			check: schema.CheckType[shadowedDeep],
+			rules: []niceyaml.TypeRule{seats},
+			want:  "$.seats: required, so its default 20 never applies",
+		},
+		// The check ends for a type that every decode rejects.
+		"structs that hold each other": {
+			check: schema.CheckType[inlineLeft],
+			rules: []niceyaml.TypeRule{niceyaml.TypeDefaults(func(l *inlineLeft) { l.Seats = 20 })},
+			want:  "$.seats: required, so its default 20 never applies",
+		},
+		"struct that holds itself": {
+			check: schema.CheckType[inlineLoop],
+			rules: []niceyaml.TypeRule{niceyaml.TypeDefaults(func(l *inlineLoop) { l.Seats = 20 })},
+			want:  "$.seats: required, so its default 20 never applies",
+		},
+		"struct that points to itself": {
+			check: schema.CheckType[inlineLoop],
+			rules: []niceyaml.TypeRule{niceyaml.TypeDefaults(func(l *inlineLoop) {
+				l.Next = l
+				l.Seats = 20
+			})},
+			want: "$.seats: required, so its default 20 never applies",
+		},
+		"pointer that points to itself": {
+			check: schema.CheckType[looped],
+			rules: []niceyaml.TypeRule{seats},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s, err := schema.Compile(t.Context(), []byte(`{"required": ["seats"]}`))
+			require.NoError(t, err)
+
+			err = tc.check(s, tc.rules...)
+			if tc.want == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, schema.ErrUnusedDefault)
+			require.EqualError(t, err, tc.want)
+		})
+	}
+}
+
 // pointerLoop is a pointer type that points to itself.
 type pointerLoop *pointerLoop
 

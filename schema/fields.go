@@ -124,10 +124,18 @@ func CheckFields[T any](rules ...niceyaml.TypeRule) error {
 // additionalProperties through each chain that joins schemas. Under an
 // item, a map value, or a nil pointer, it reads the defaults of the type.
 // Under a pointer that a parent function sets, it reads the value that the
-// function set. A detail names the default that a child type gives itself,
-// when a function of a parent type sets it to another value. The omitzero
-// option on the field makes it optional at each place of the child type. A
-// panic in a function of TypeDefaults reaches the caller.
+// function set.
+//
+// The check skips a field with the tag yaml:",inline,alias", because only a
+// merge key of a document fills it. The keys that the mapping writes do
+// not. The check also skips a field of an inline struct when the struct
+// that holds it inline has a field of the same name. A decode then fills
+// the outer field, and the inner field keeps its default.
+//
+// A detail names the default that a child type gives itself, when a
+// function of a parent type sets it to another value. The omitzero option
+// on the field makes it optional at each place of the child type. A panic
+// in a function of TypeDefaults reaches the caller.
 //
 // [niceyaml.IsInvalid] reports false for each error, because the schema
 // and the program are at fault rather than a document. CheckType joins the

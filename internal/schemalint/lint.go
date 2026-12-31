@@ -3,6 +3,7 @@ package schemalint
 import (
 	"fmt"
 	"reflect"
+	"slices"
 
 	"go.jacobcolvin.com/x/jsonschema"
 
@@ -49,8 +50,14 @@ func RequiredDeprecated(d *Doc) []Finding {
 // additionalProperties through the chains of schemas, as [Doc.Marked]
 // describes a chain. Under an item, a map value, or a nil pointer, it reads
 // the defaults of the type. Under a pointer that a parent default sets, it
-// reads the value that the parent set. The walk skips the fields of a
-// struct that a nil pointer holds inline.
+// reads the value that the parent set. The walk reads a pointer that the
+// inline option tags in the same way.
+//
+// The walk skips a field with the tag yaml:",inline,alias", because only a
+// merge key of a document fills it. The keys that the mapping writes do
+// not. The walk also skips a field of an inline struct when the struct that
+// holds it inline has a field of the same name. The decoder then fills the
+// outer field, and the inner field keeps its default.
 //
 // The type that declares a field can give the field another default than
 // the one at the path of the property. A detail of the finding then names
@@ -62,7 +69,7 @@ func UnusedDefaults(d *Doc, t reflect.Type, defaults func(t reflect.Type) reflec
 		onPath:   map[defaultsKey]bool{},
 	}
 
-	w.walk(d.root, t, defaults(t), paths.Doc())
+	w.walk(d.root, defaults(t), paths.Doc())
 
 	return w.found
 }
@@ -86,27 +93,18 @@ type defaultsKey struct {
 	typ    reflect.Type
 }
 
-// walk reads the value of type t at path with the schema s. A decode of
-// the value starts from v. The walk follows properties, items, and
+// walk reads the value at path with the schema s. A decode of the value
+// starts from v. The walk follows properties, items, and
 // additionalProperties of each schema in the chain of s. For a pointer, it
-// reads the target. The target starts from the value that the pointer
-// holds, or from the defaults of its type for a nil pointer. The walk
-// skips a pointer type such as "type P *P", which points to itself and
-// never ends in another type.
-func (w *defaultsWalk) walk(s *jsonschema.Schema, t reflect.Type, v reflect.Value, path paths.Path) {
-	if unmarshaler.Base(t).Kind() == reflect.Pointer {
+// reads the target, as [defaultsWalk.target] returns it. The walk skips a
+// value without a target.
+func (w *defaultsWalk) walk(s *jsonschema.Schema, v reflect.Value, path paths.Path) {
+	v, ok := w.target(v)
+	if !ok {
 		return
 	}
 
-	for t.Kind() == reflect.Pointer {
-		if v.IsNil() {
-			v = w.defaults(t.Elem())
-		} else {
-			v = v.Elem()
-		}
-
-		t = t.Elem()
-	}
+	t := v.Type()
 
 	key := defaultsKey{schema: s, typ: t}
 	if s == nil || w.onPath[key] {
@@ -124,14 +122,34 @@ func (w *defaultsWalk) walk(s *jsonschema.Schema, t reflect.Type, v reflect.Valu
 
 	case t.Kind() == reflect.Slice || t.Kind() == reflect.Array:
 		for _, g := range group {
-			w.walk(g.Items, t.Elem(), w.defaults(t.Elem()), path.IndexAll())
+			w.walk(g.Items, w.defaults(t.Elem()), path.IndexAll())
 		}
 
 	case t.Kind() == reflect.Map:
 		for _, g := range group {
-			w.walk(g.AdditionalProperties, t.Elem(), w.defaults(t.Elem()), path.ChildAll())
+			w.walk(g.AdditionalProperties, w.defaults(t.Elem()), path.ChildAll())
 		}
 	}
+}
+
+// target returns the value that v points to through every pointer on it, or
+// v itself when v is not a pointer. The target of a nil pointer is the
+// defaults of its type. The bool result is false for a pointer type such as
+// "type P *P", which points to itself and never ends in another type.
+func (w *defaultsWalk) target(v reflect.Value) (reflect.Value, bool) {
+	if unmarshaler.Base(v.Type()).Kind() == reflect.Pointer {
+		return reflect.Value{}, false
+	}
+
+	for v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			v = w.defaults(v.Type().Elem())
+		} else {
+			v = v.Elem()
+		}
+	}
+
+	return v, true
 }
 
 // fields reads each field of v with the properties of the schemas of
@@ -152,7 +170,7 @@ func (w *defaultsWalk) fields(group []*jsonschema.Schema, t reflect.Type, v refl
 		}
 	}
 
-	for _, f := range fieldsOf(t, v) {
+	for _, f := range w.fieldsOf(t, v, nil, nil) {
 		at := path.Child(f.name)
 
 		if required[f.name] && replacedWhole(f.value.Type()) && !f.value.IsZero() {
@@ -160,7 +178,7 @@ func (w *defaultsWalk) fields(group []*jsonschema.Schema, t reflect.Type, v refl
 		}
 
 		for _, sub := range props[f.name] {
-			w.walk(sub, f.value.Type(), f.value, at)
+			w.walk(sub, f.value, at)
 		}
 	}
 }
@@ -198,11 +216,31 @@ type structField struct {
 }
 
 // fieldsOf returns each field that a decode of v, a struct of type t,
-// reads by name, with the fields of each struct that t holds inline. It
-// leaves out the fields that the decoder skips or cannot set, and those of
-// a struct that a nil pointer holds inline.
-func fieldsOf(t reflect.Type, v reflect.Value) []structField {
+// reads by name, with the fields of each struct that t holds inline. For
+// an inline pointer, it reads the target, as [defaultsWalk.target] returns
+// it. It leaves out the fields that the decoder skips or cannot set. The
+// decoder fills a field that reads an anchor, as [yamlfield.ReadsAnchor]
+// reports, only from a merge key. No key of the mapping itself sets it, so
+// fieldsOf leaves out such a field.
+//
+// The holders are the types of the structs that hold v inline. A struct
+// type can hold itself inline through a pointer. So that the search ends,
+// fieldsOf leaves out a struct whose type is t or one of the holders.
+//
+// The shadowed map holds the names that [yamlfield.OwnNames] returns for the
+// struct that holds v inline. The decoder gives a key with such a name to
+// the field of that struct, and it resets the field of v to its default.
+// So fieldsOf leaves out the field of v. The decoder does not reset a field
+// that is itself inline, so shadowed does not apply to the fields below it.
+func (w *defaultsWalk) fieldsOf(
+	t reflect.Type,
+	v reflect.Value,
+	holders []reflect.Type,
+	shadowed map[string]bool,
+) []structField {
 	var out []structField
+
+	holders = append(holders, t)
 
 	for i := range t.NumField() {
 		field := t.Field(i)
@@ -213,22 +251,24 @@ func fieldsOf(t reflect.Type, v reflect.Value) []structField {
 		}
 
 		if !inline {
-			out = append(out, structField{owner: t, value: v.Field(i), name: name, index: []int{i}})
+			if !shadowed[name] {
+				out = append(out, structField{owner: t, value: v.Field(i), name: name, index: []int{i}})
+			}
 
 			continue
 		}
 
-		inner := v.Field(i)
-		if inner.Kind() == reflect.Pointer {
-			if inner.IsNil() {
-				continue
-			}
+		if yamlfield.ReadsAnchor(field) {
+			continue
+		}
 
-			inner = inner.Elem()
+		inner, ok := w.target(v.Field(i))
+		if !ok || slices.Contains(holders, inner.Type()) {
+			continue
 		}
 
 		if inner.Kind() == reflect.Struct && !unmarshaler.DecodesItself(inner.Type()) {
-			out = append(out, fieldsOf(inner.Type(), inner)...)
+			out = append(out, w.fieldsOf(inner.Type(), inner, holders, yamlfield.OwnNames(t))...)
 		}
 	}
 

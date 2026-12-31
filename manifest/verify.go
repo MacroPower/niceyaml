@@ -167,6 +167,12 @@ import (
 // pointer that a parent function sets, it reads the value that the
 // function set.
 //
+// The walk skips a field with the tag yaml:",inline,alias", because only a
+// merge key of a document fills it. The keys that the mapping writes do
+// not. The walk also skips a field of an inline struct when the struct that
+// holds it inline has a field of the same name. A decode then fills the
+// outer field, and the inner field keeps its default.
+//
 // A function of a parent type might set a field of a child type, as the
 // function of CafeSpec sets the port of its kitchen Printer. A detail then
 // names the default that the child type gives itself, when the default at
