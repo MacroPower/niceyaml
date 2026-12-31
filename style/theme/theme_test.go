@@ -98,8 +98,8 @@ func TestMode_UnmarshalText(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			// Each case starts from a value that no text names, so a
-			// failing case shows that it leaves the value in place.
+			// The Mode starts with a value that no text names, so a case
+			// with an error shows that UnmarshalText does not change it.
 			got := theme.Mode(3)
 
 			err := got.UnmarshalText([]byte(tc.text))
@@ -151,7 +151,8 @@ func TestMode_Encoding(t *testing.T) {
 		assert.Equal(t, "$.mode", yamltest.PathOf(t, yamltest.RequireError(t, err)).String())
 	})
 
-	// A null never reaches UnmarshalText, so a Mode keeps its value.
+	// A decoder does not call UnmarshalText for a JSON null, so the Mode
+	// keeps its value.
 	t.Run("null", func(t *testing.T) {
 		t.Parallel()
 
@@ -163,7 +164,7 @@ func TestMode_Encoding(t *testing.T) {
 		assert.Equal(t, theme.Dark, got.Mode)
 	})
 
-	// A file that leaves the mode out, or holds a null for it, leaves a
+	// The decode of a file without a mode, or with a null for it, leaves a
 	// zero Mode unset. The unset Mode names neither background.
 	t.Run("missing mode stays unset", func(t *testing.T) {
 		t.Parallel()
@@ -202,7 +203,7 @@ func TestCharm(t *testing.T) {
 	t.Parallel()
 
 	// Each charm theme paints one palette of the default styles on a
-	// surface, which the default styles leave out.
+	// surface. The default styles do not have one.
 	tcs := map[string]struct {
 		surface color.Color
 		theme   theme.Theme
@@ -249,9 +250,9 @@ func TestCharm(t *testing.T) {
 func TestCharmLight_ReadableOnSurface(t *testing.T) {
 	t.Parallel()
 
-	// The light palette targets a white terminal, and its Salt surface is
-	// a shade darker, so every token must keep the WCAG AA 4.5:1 there
-	// too.
+	// The light palette targets a white terminal, but the Salt surface of
+	// the theme is a shade darker. So every token must keep the WCAG AA
+	// contrast of 4.5:1 there too.
 	tokens := []kind.Kind{
 		kind.Text,
 		kind.Comment,
@@ -649,8 +650,9 @@ func TestTheme_With(t *testing.T) {
 func TestPalette_SubtleTextDiffersFromText(t *testing.T) {
 	t.Parallel()
 
-	// Subtle text is de-emphasized text, so every built-in theme must give
-	// it a foreground of its own, and the dim variant another.
+	// Subtle text is de-emphasized text. So every built-in theme must give
+	// it another foreground than the body text, and the dim variant
+	// another one than the subtle text.
 	for _, th := range theme.Builtin().All() {
 		t.Run(th.Name, func(t *testing.T) {
 			t.Parallel()
@@ -669,8 +671,8 @@ func TestPalette_SubtleTextDiffersFromText(t *testing.T) {
 func TestPalette_AccentDimDiffersFromAccent(t *testing.T) {
 	t.Parallel()
 
-	// A program sets the dimmed accent beside the accent, so every
-	// built-in theme must tell the two apart, even one whose accent is
+	// A program can draw the dimmed accent beside the accent. So the two
+	// must differ in every built-in theme, even in one whose accent is
 	// pure black or white.
 	for _, th := range theme.Builtin().All() {
 		t.Run(th.Name, func(t *testing.T) {
@@ -750,9 +752,9 @@ func TestPalette_KindStyles(t *testing.T) {
 			want:  "bold #e0af68 bg:#1a1b26",
 		},
 
-		// Algol and algol-nu set their builtin names in bold italic, and
-		// the keys and tags below Name must not take that italic, because
-		// their source entries draw them upright.
+		// Algol and algol-nu set their builtin names in bold italic. Their
+		// source entries draw keys and tags upright, so the keys and tags
+		// below Name must not take that italic.
 		"algol keys":    {theme: "algol", kind: kind.NameTag, want: "bold underline #000000 bg:#ffffff"},
 		"algol tags":    {theme: "algol", kind: kind.NameDecorator, want: "bold #888888 bg:#ffffff"},
 		"algol-nu keys": {theme: "algol-nu", kind: kind.NameTag, want: "bold #000000 bg:#ffffff"},
@@ -799,11 +801,11 @@ func TestPalette_KindStyles(t *testing.T) {
 			want:  "#00bcff bg:#000000",
 		},
 
-		// The chrome takes the foreground of the comments and none of
-		// their attributes, so algol's italic comments leave its line
-		// numbers upright. Vim's source colors the chrome itself, and that
-		// color replaces the navy of its comments. The chrome kinds below
-		// UI inherit either way.
+		// The chrome takes the foreground of the comments but not their
+		// attributes. So algol draws its line numbers upright although its
+		// comments are italic. Vim's source colors the chrome itself, and
+		// that color replaces the navy of its comments. The chrome kinds
+		// below UI inherit from it in both themes.
 		"italic comments": {theme: "algol", kind: kind.Comment, want: "italic #888888 bg:#ffffff"},
 		"chrome takes the comment color upright": {
 			theme: "algol",
@@ -819,9 +821,9 @@ func TestPalette_KindStyles(t *testing.T) {
 		},
 		"ui token reaches children": {theme: "vim", kind: kind.UILineNumber, want: "#7f7f7f bg:#000000"},
 
-		// Storm and Night share every syntax color and differ on their
-		// surfaces. So Storm renders on #24283b with #1f2335 behind the
-		// diff marks, where Night renders on #1a1b26.
+		// Storm and Night share every syntax color but not their surfaces.
+		// Storm renders on #24283b with #1f2335 behind the diff lines, and
+		// Night renders on #1a1b26.
 		"night text":     {theme: "tokyonight-night", kind: kind.Text, want: "#c0caf5 bg:#1a1b26"},
 		"storm text":     {theme: "tokyonight-storm", kind: kind.Text, want: "#c0caf5 bg:#24283b"},
 		"storm deleted":  {theme: "tokyonight-storm", kind: kind.GenericDeleted, want: "#db4b4b bg:#1f2335"},
@@ -893,8 +895,8 @@ func TestPalette_ErrorAndDiffBadgesReadable(t *testing.T) {
 	t.Parallel()
 
 	// The error mark replaces the style of the token it covers, and the
-	// printer paints whole deleted lines, so the text on each colored
-	// surface must stay readable.
+	// printer paints whole deleted lines. So the text of both must be
+	// readable on its background.
 	tcs := map[string]struct {
 		theme string
 		kind  kind.Kind
@@ -931,7 +933,7 @@ func TestPalette_DirectivesMatchSourceComments(t *testing.T) {
 	t.Parallel()
 
 	// These source themes draw CommentPreproc in plain italic, the same as
-	// their comments, and reserve bold for CommentPreprocFile, so YAML
+	// their comments, and use bold only for CommentPreprocFile. So YAML
 	// directives must render like comments.
 	themes := []string{
 		"catppuccin-frappe",
@@ -980,8 +982,8 @@ func TestPalette_NullMatchesBooleans(t *testing.T) {
 func TestPalette_DiffAndErrorKindsUpright(t *testing.T) {
 	t.Parallel()
 
-	// No source theme sets its diff or error tokens in italic, so none of
-	// them can take italic from the Generic kind above them.
+	// The source themes do not set their diff or error tokens in italic,
+	// so these kinds must not take italic from a kind above them.
 	upright := []kind.Kind{
 		kind.GenericDeleted,
 		kind.GenericInserted,
@@ -1001,8 +1003,9 @@ func TestPalette_DiffAndErrorKindsUpright(t *testing.T) {
 		})
 	}
 
-	// Fruity sets its headings in bold and swapoff its strong text, and
-	// neither can pass that bold on to its diff lines.
+	// The source of fruity sets its headings in bold, and the source of
+	// swapoff sets its strong text in bold. The diff lines of the two
+	// themes must not take that bold.
 	for _, name := range []string{"fruity", "swapoff"} {
 		t.Run(name+" diff lines", func(t *testing.T) {
 			t.Parallel()
@@ -1019,9 +1022,9 @@ func TestPalette_DiffAndErrorKindsUpright(t *testing.T) {
 func TestPalette_HeadingsCarryForeground(t *testing.T) {
 	t.Parallel()
 
-	// A heading paints a background. So every built-in theme must pair it
-	// with a foreground of its own rather than leaving the terminal
-	// default to land on the painted surface.
+	// A heading paints a background. So every built-in theme must also give
+	// it a foreground. The default foreground of the terminal might be
+	// hard to read on that background.
 	headings := []kind.Kind{
 		kind.GenericHeading,
 		kind.GenericHeadingAccent,
@@ -1048,8 +1051,8 @@ func TestPalette_HeadingsCarryForeground(t *testing.T) {
 func TestPalette_HeadingsReadable(t *testing.T) {
 	t.Parallel()
 
-	// A heading paints an accent or status color, and its text must stand
-	// out on that color at least as well as either body color does. So a
+	// A heading paints an accent or status color. Its text must contrast
+	// with that color at least as much as either body color does. So a
 	// light accent on a light theme takes the dark body color.
 	headings := []kind.Kind{
 		kind.GenericHeading,
@@ -1082,19 +1085,21 @@ func TestPalette_HeadingsReadable(t *testing.T) {
 	}
 }
 
-// maxContrastLoss is the most that a derived highlight might divide the
-// contrast of the comments by. It bounds the body text the same way only
-// where the body's own contrast is less than 4.5 times maxContrastLoss.
-// Body text with more contrast than that keeps 4.5:1 alone.
+// maxContrastLoss is the largest factor by which a derived highlight can
+// divide the contrast of the comments. It bounds the body text the same
+// way only where the body's own contrast is less than 4.5 times
+// maxContrastLoss. Body text with more contrast than that keeps at least
+// 4.5:1.
 const maxContrastLoss = 1.25
 
 func TestPalette_HighlightsReadable(t *testing.T) {
 	t.Parallel()
 
 	// The printer draws a highlight over a token by replacing the token's
-	// background or by blending into it. In either mode, the dim highlight
-	// stands apart from the background, and the highlight from the dim
-	// one, by at least apart, well above minMarkDistance.
+	// background or by blending into it. The apart of each mode is the
+	// least distance between the background and the dim highlight in that
+	// mode. It is also the least distance between the dim highlight and
+	// the highlight. Each apart is more than minMarkDistance.
 	modes := map[string]struct {
 		apply func(base, overlay lipgloss.Style) lipgloss.Style
 		apart float64
@@ -1125,13 +1130,14 @@ func TestPalette_HighlightsReadable(t *testing.T) {
 			// The printer paints diff lines and error marks in these
 			// kinds, and a theme can draw each on a fill of its own. A
 			// blended highlight mixes the fill halfway toward a surface
-			// near the background. So the text keeps about the contrast
-			// that blending the background itself into the fill leaves it,
-			// and at least that contrast divided by maxContrastLoss. A
-			// painted highlight replaces the fill, and text drawn in the
+			// near the background. The text thus keeps about the contrast
+			// that it has on a blend of the fill with the background. The
+			// floor is that contrast divided by maxContrastLoss.
+			//
+			// A painted highlight replaces the fill, and text drawn in the
 			// background color keeps little contrast on a surface near the
-			// background. So the test asks only that the text differ from
-			// the surface.
+			// background. So the test requires only that the text differ
+			// from the surface.
 			fills := map[kind.Kind]float64{}
 
 			for _, k := range []kind.Kind{kind.GenericInserted, kind.GenericDeleted, kind.GenericError} {
@@ -1204,9 +1210,9 @@ func TestPalette_HighlightNearAccent(t *testing.T) {
 	t.Parallel()
 
 	// In each of these themes, a hue close to the accent meets the rules
-	// for the highlight tints, so the highlight takes a hue near the
-	// accent's. The cases pin the step of the hue search, and a later
-	// change to the constants behind Derive might move them.
+	// for the highlight tints. The highlight thus takes a hue near the
+	// accent's. The cases depend on the constants behind Derive, so a
+	// change to those constants might fail them.
 	tcs := map[string]struct{}{
 		"tokyonight-night": {},
 		"xcode-dark":       {},
@@ -1243,7 +1249,8 @@ func TestPalette_SurfaceHeadingsReadable(t *testing.T) {
 	t.Parallel()
 
 	// The accent and subtle headings paint the highlight surfaces, so
-	// their text keeps the contrast that body text keeps on a highlight.
+	// their text must keep the contrast that body text keeps on a
+	// highlight.
 	for _, th := range paletteThemes() {
 		t.Run(th.Name, func(t *testing.T) {
 			t.Parallel()
@@ -1307,14 +1314,14 @@ func TestBuiltin_ChromeIgnoresCommentOverride(t *testing.T) {
 	}
 }
 
-// minMarkDistance is the smallest CIEDE2000 distance, on go-colorful's
-// scale of 0 to about 1, at which a reader tells a marked foreground from
-// the token's own.
+// minMarkDistance is about the smallest CIEDE2000 distance, on
+// go-colorful's scale of 0 to about 1, at which a reader tells two colors
+// apart.
 const minMarkDistance = 0.05
 
-// standsOut reports whether marked draws apart from token, through a
-// background or attribute of its own or through a foreground far enough
-// from the token's to see.
+// standsOut reports whether a reader can tell marked from token. The two
+// differ in the background, in an attribute, or in the foreground by at
+// least minMarkDistance.
 //
 //nolint:gocritic // hugeParam: value semantics match lipgloss.
 func standsOut(token, marked lipgloss.Style) bool {
@@ -1330,9 +1337,9 @@ func standsOut(token, marked lipgloss.Style) bool {
 	return distance(a, b) >= minMarkDistance
 }
 
-// paletteThemes returns every built-in theme but Charm and CharmLight,
-// which set their headings and highlights by hand rather than through
-// FromColors.
+// paletteThemes returns every built-in theme except Charm and CharmLight.
+// Those two take their headings and highlights from style.Default instead
+// of Derive.
 func paletteThemes() []theme.Theme {
 	return slices.DeleteFunc(theme.Builtin().All(), func(th theme.Theme) bool {
 		return th.Name == theme.Charm().Name || th.Name == theme.CharmLight().Name
@@ -1389,23 +1396,24 @@ func namesOf(c theme.Catalog) []string {
 	return names
 }
 
-// marker is the foreground that marked gives one kind, so a test can tell
-// which dummy theme a lookup returned.
+// marker is the foreground that marked gives one kind. A test reads it to
+// tell which theme a lookup returned.
 var marker = lipgloss.Color("#123456")
 
-// empty builds a theme with no kinds set.
+// empty builds the styles of a theme that does not set a kind.
 func empty() style.Styles {
 	return style.New(lipgloss.NewStyle())
 }
 
-// marked returns a builder for a theme that sets only the kind s.
+// marked returns a function that builds the styles of a theme that sets
+// only the kind s, with marker as its foreground.
 func marked(s kind.Kind) func() style.Styles {
 	return func() style.Styles {
 		return style.New(lipgloss.NewStyle(), style.Set(s, lipgloss.NewStyle().Foreground(marker)))
 	}
 }
 
-// isMarked reports whether s carries the marker in styles.
+// isMarked reports whether styles gives s the foreground marker.
 func isMarked(styles style.Styles, s kind.Kind) bool {
 	return styles.Style(s).GetForeground() == marker
 }

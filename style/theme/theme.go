@@ -19,12 +19,12 @@ import (
 // "dark", so a Mode decodes from a YAML or JSON string, and [flag.TextVar]
 // reads one from a flag.
 //
-// The zero Mode is unset and names neither background. A decoder does not
-// call [Mode.UnmarshalText] for a missing value, so a Mode that a file
-// leaves out stays unset. Neither does it for a null, unless the null has an
-// anchor or a tag in YAML. The method rejects such a null. [Palette.Theme],
-// [FromColors], and [Derive] reject an unset Mode with [ErrUnknownMode].
-// [New] does not check the Mode it gets.
+// The zero Mode is unset and names neither background. A decoder calls
+// [Mode.UnmarshalText] neither for a missing value nor for a plain null,
+// so a Mode that a file leaves out remains unset. For a YAML null with an
+// anchor or a tag, the decoder does call the method, which rejects that
+// null. [Palette.Theme], [FromColors], and [Derive] reject an unset Mode
+// with [ErrUnknownMode]. [New] does not check the Mode it gets.
 //
 // A type that holds a Mode reads text. A niceyaml decode into such a type
 // counts the text that the aliases of the decoded value write out against
@@ -70,8 +70,8 @@ func (m Mode) MarshalText() ([]byte, error) {
 }
 
 // UnmarshalText sets m from the name "light" or "dark". For any other
-// text, it returns an error that wraps [ErrUnknownMode] and leaves m as it
-// was.
+// text, it returns an error that wraps [ErrUnknownMode] and does not
+// change m.
 func (m *Mode) UnmarshalText(text []byte) error {
 	switch string(text) {
 	case "light":
@@ -100,8 +100,8 @@ func (m Mode) check() error {
 
 // Theme is a named color theme with its mode and a lazily built
 // [style.Styles]. [Theme.Style] resolves one kind from those styles, so a
-// Theme goes wherever a [style.Styler] does, such as
-// [go.jacobcolvin.com/niceyaml/printer.WithStyles].
+// Theme is a [style.Styler], which functions such as
+// [go.jacobcolvin.com/niceyaml/printer.WithStyles] take.
 //
 // Find one by name with [Catalog.Get], or list them all with
 // [Catalog.All]. Create custom themes with [Palette.Theme], [FromColors],
@@ -120,9 +120,9 @@ type Theme struct {
 	Mode Mode
 }
 
-// New creates a new [Theme] whose [Theme.Styles] calls build at most once
-// and returns the same value afterwards. A nil build gives a Theme whose
-// Styles returns a zero [style.Styles].
+// New creates a new [Theme] whose [Theme.Styles] calls build on its first
+// call and returns the same value on every later one. A nil build gives a
+// Theme whose Styles returns a zero [style.Styles].
 //
 // New keeps mode as it is, so a mode other than [Light] and [Dark] gives a
 // Theme that [Catalog.Mode] lists for neither background.
@@ -141,7 +141,7 @@ func New(name string, mode Mode, build func() style.Styles) Theme {
 }
 
 // Styles returns the [style.Styles] for the theme. The first call builds
-// it and every later call, on this value or a copy of it, returns the same
+// it. Every later call, on this value or a copy of it, returns the same
 // result. The zero Theme returns a zero [style.Styles].
 func (t Theme) Styles() style.Styles {
 	if t.styles == nil {
@@ -154,7 +154,7 @@ func (t Theme) Styles() style.Styles {
 // With returns a [Theme] with the Name and Mode of t, whose styles are
 // those of t with opts applied as [style.Styles.With] applies them. The
 // returned Theme builds its styles on its first call to [Theme.Styles], so
-// With does not build the styles of t. With leaves t unchanged.
+// With does not build the styles of t. With does not change t.
 //
 // With [style.Update], a program adjusts a theme relative to its own
 // colors:
@@ -175,10 +175,10 @@ func (t Theme) With(opts ...style.Option) Theme {
 	})
 }
 
-// Style returns the [lipgloss.Style] for st from [Theme.Styles], so a
-// Theme is a [style.Styler] and goes to
-// [go.jacobcolvin.com/niceyaml/printer.WithStyles] as it is. The zero
-// Theme returns an empty style for every kind.
+// Style returns the [lipgloss.Style] for st from [Theme.Styles]. A Theme
+// is thus a [style.Styler], which functions such as
+// [go.jacobcolvin.com/niceyaml/printer.WithStyles] take. The zero Theme
+// returns an empty style for every kind.
 func (t Theme) Style(st kind.Kind) lipgloss.Style {
 	return t.Styles().Style(st)
 }
@@ -188,8 +188,8 @@ var (
 	// [Light] nor [Dark]. The unset zero Mode is such a value.
 	ErrUnknownMode = errors.New("unknown mode")
 
-	// The themes behind [Charm] and [CharmLight]. Every copy of a Theme
-	// shares the styles it builds, so each one builds them once.
+	// The themes that [Charm] and [CharmLight] return. The copies of a
+	// Theme share its styles, so each theme builds them one time.
 	charm = New("charm", Dark, func() style.Styles {
 		return style.Default(true).With(style.WithSurface(tone.Pepper))
 	})
@@ -197,7 +197,8 @@ var (
 		return style.Default(false).With(style.WithSurface(tone.Salt))
 	})
 
-	// The catalog of every palette plus the charm themes, built once.
+	// The catalog that [Builtin] returns, with a theme for each entry of
+	// palettes and the two charm themes.
 	builtin = func() Catalog {
 		themes := make([]Theme, 0, len(palettes)+2)
 		for name, p := range palettes {
@@ -215,17 +216,17 @@ var (
 )
 
 // Charm returns the theme of CharmTone colors for a dark background. It
-// paints the dark palette of [style.Default] on a Pepper surface, which
-// [style.Default] leaves out. The catalog of [Builtin] lists it so a
-// picker can offer it by name.
+// paints the dark palette of [style.Default] on a Pepper surface. The
+// styles from [style.Default] do not have a surface. The catalog of
+// [Builtin] lists the theme under the name "charm".
 func Charm() Theme {
 	return charm
 }
 
 // CharmLight returns the theme of CharmTone colors for a light background.
-// It paints the light palette of [style.Default] on a Salt surface, which
-// [style.Default] leaves out. The catalog of [Builtin] lists it under the
-// name "charm-light".
+// It paints the light palette of [style.Default] on a Salt surface. The
+// styles from [style.Default] do not have a surface. The catalog of
+// [Builtin] lists the theme under the name "charm-light".
 func CharmLight() Theme {
 	return charmLight
 }
@@ -233,7 +234,7 @@ func CharmLight() Theme {
 // Catalog is an ordered set of [Theme] values, one per name.
 //
 // A Catalog never changes after construction. [Catalog.With] returns a new
-// Catalog that holds more themes and leaves the receiver as it was. A
+// Catalog that holds more themes and does not change the receiver. A
 // program therefore builds one at startup and shares it with every picker
 // and printer that needs it. The zero Catalog is empty.
 //
@@ -254,10 +255,10 @@ func Builtin() Catalog {
 
 // With returns a [Catalog] that holds the themes of the receiver and then
 // the given ones. A theme whose name the receiver already holds replaces
-// that entry in place, and one with a new name goes on the end. A program
+// that entry in place, and With appends one with a new name. A program
 // thus shadows a built-in theme by adding one of the same name. When
-// several given themes share a name, the last one wins. With leaves the
-// receiver unchanged.
+// several given themes share a name, the last one wins. With does not
+// change the receiver.
 func (c Catalog) With(themes ...Theme) Catalog {
 	out := Catalog{
 		index:  make(map[string]int, len(c.themes)+len(themes)),

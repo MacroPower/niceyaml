@@ -40,10 +40,10 @@ var (
 // [Token] describes applies to a niceyaml decode into it.
 type Hex string
 
-// UnmarshalText sets h to text when [style.ParseColor] accepts it, and an
-// empty text sets the unset Hex. Otherwise it returns the error from
-// style.ParseColor, which wraps [style.ErrInvalidColor], and leaves h as
-// it was.
+// UnmarshalText sets h to text when [style.ParseColor] accepts it. An
+// empty text gives the unset Hex. For any other text, UnmarshalText
+// returns the error from style.ParseColor, which wraps
+// [style.ErrInvalidColor], and does not change h.
 func (h *Hex) UnmarshalText(text []byte) error {
 	_, err := style.ParseColor(string(text))
 	if err != nil {
@@ -99,16 +99,15 @@ func (h Hex) Color() (color.Color, error) {
 // the name or the mode.
 //
 // YAML reads an unquoted # after a space as the start of a comment. The
-// color in bg: #101820 is thus a comment, the key holds null, and Bg stays
-// unset without an error. To report such a key, a program checks each
-// color node that the file holds, for example with
+// color in bg: #101820 is thus a comment, the key holds null, and the
+// decode leaves Bg unset without an error. To report such a key, a program
+// checks each color node that the file holds, for example with
 // [go.jacobcolvin.com/niceyaml.Each]. Unquoted, the token bold #ff6f00
 // reads as bold and loses its color the same way.
 //
-// Each Token layers over the style its kind takes without the Token, as
-// [Token] describes. In a Palette, "nobold" thus turns off the bold of the
-// style beneath. A Token that names only attributes keeps the colors of
-// that style.
+// Each Token layers over another style of its theme, as [Token] describes.
+// In a Palette, "nobold" thus turns off the bold of the style beneath. A
+// Token that names only attributes keeps the colors of that style.
 type Palette struct {
 	// Tokens holds a [Token] for each kind that the theme styles, as
 	// [Derive] reads them. [Palette.Theme] accepts only the kinds that

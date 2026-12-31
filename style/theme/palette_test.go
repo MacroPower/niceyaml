@@ -14,7 +14,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/style/theme"
 )
 
-// corp is a Palette that names the same theme as brand.
+// corp is a Palette that holds the colors and the mode of brand, with a
+// name and tokens.
 var corp = theme.Palette{
 	Name:   "test-corp",
 	Mode:   theme.Dark,
@@ -52,8 +53,9 @@ func TestHex_UnmarshalText(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			// Each case starts from a color of its own, so a failing case
-			// shows that it leaves the Hex in place.
+			// The Hex starts with a color that is not in the table, so a
+			// case with an error shows that UnmarshalText does not change
+			// it.
 			got := theme.Hex("#000000")
 
 			err := got.UnmarshalText([]byte(tc.text))
@@ -89,8 +91,8 @@ func TestHex_Color(t *testing.T) {
 		assert.Equal(t, lipgloss.NoColor{}, got)
 	})
 
-	// A Hex that a program converts from a string skips UnmarshalText, so
-	// Color checks it.
+	// A conversion from a string does not call UnmarshalText, so Color
+	// checks the text.
 	t.Run("rejects a mistyped color", func(t *testing.T) {
 		t.Parallel()
 
@@ -386,8 +388,8 @@ tokens:
 			`token for "literalStrin": unknown kind`)
 	})
 
-	// YAML reads the unquoted color as a comment, so the key holds null
-	// and the color stays unset.
+	// YAML reads the unquoted color as a comment. The key thus holds null,
+	// and the decode leaves the color unset.
 	t.Run("unquoted color stays unset", func(t *testing.T) {
 		t.Parallel()
 

@@ -11,14 +11,15 @@
 //
 // [Builtin] returns the [Catalog] of every theme this package ships.
 // [Catalog.Get] finds a [Theme] by its kebab-case name. A Theme resolves
-// each [kind.Kind] through [Theme.Style], so it goes to
-// [go.jacobcolvin.com/niceyaml/printer.WithStyles] as it is. A theme
-// builds its styles on the first call to [Theme.Styles] or [Theme.Style]
-// and returns the same value afterwards:
+// each [kind.Kind] through [Theme.Style], so a program can pass it to
+// [go.jacobcolvin.com/niceyaml/printer.WithStyles]:
 //
 //	if t, ok := theme.Builtin().Get("dracula"); ok {
 //		p := printer.New(printer.WithStyles(t), printer.WithBox(true))
 //	}
+//
+// A theme builds its styles on the first call to [Theme.Styles] or
+// [Theme.Style], and every later call reads the same styles.
 //
 // Themes with a background paint it behind each token, so without
 // [go.jacobcolvin.com/niceyaml/printer.WithBox] that color ends where the
@@ -27,9 +28,9 @@
 // terminal's own background instead.
 //
 // The theme from [Charm] paints the dark CharmTone palette of
-// [style.Default] on a Pepper surface, and the theme from [CharmLight]
-// paints the light palette on a Salt surface. Each returns a Theme, so a
-// program can name it without a lookup:
+// [style.Default] on a Pepper surface. The theme from [CharmLight] paints
+// the light palette on a Salt surface. Each function returns a Theme, so a
+// program can use the theme without a lookup by name:
 //
 //	p := printer.New(printer.WithStyles(theme.Charm()), printer.WithBox(true))
 //
@@ -43,8 +44,8 @@
 //	p := printer.New(printer.WithStyles(styles), printer.WithBox(true))
 //
 // [Theme.With] applies the same options and returns a Theme with the same
-// name and mode, so the result goes into a [Catalog]. [style.Update]
-// adjusts a kind relative to the style the theme gives it, where
+// name and mode, so the result can replace the original in a [Catalog].
+// [style.Update] adjusts the style that the theme gives a kind, but
 // [style.Set] replaces that style. One Update thus suits every theme in a
 // catalog:
 //
@@ -56,18 +57,19 @@
 //		catalog := theme.Builtin().With(t.With(italic))
 //	}
 //
-// A program that names a kind of its own, such as one for an overlay,
-// names it below a predefined kind with [kind.Kind.Child]. The kind then
-// takes the style of that predefined kind under every theme in the
-// catalog, and the theme goes to the printer as it is:
+// A program can name a kind of its own, such as one for an overlay, below
+// a predefined kind, as [kind.Kind.Child] does. The kind then takes the
+// style of that predefined kind under every theme in the catalog, so the
+// program does not change the theme:
 //
 //	const match = kind.GenericHighlight + ".match"
 //
 //	p := printer.New(printer.WithStyles(t))
 //
-// [Catalog.All] returns every theme in the catalog, with the name and
-// [Mode] alongside the styles for building a picker. [Catalog.Mode] keeps
-// the themes for one background:
+// [Catalog.All] returns every theme in the catalog. Each theme holds its
+// name, its [Mode], and its styles, so a program can list the themes in a
+// picker. [Catalog.Mode] returns a catalog of the themes for one
+// background:
 //
 //	for _, t := range theme.Builtin().Mode(theme.Dark).All() {
 //		fmt.Println(t.Name)
@@ -104,7 +106,7 @@
 //	})
 //
 // [Catalog.With] adds themes to a catalog. It returns a new Catalog and
-// leaves the receiver as it was. A program adds its theme to the built-in
+// does not change the receiver. A program adds its theme to the built-in
 // catalog:
 //
 //	catalog := theme.Builtin().With(corp)
@@ -191,10 +193,11 @@
 // parent.
 //
 // Every built-in theme other than those from [Charm] and [CharmLight]
-// comes from a [Palette]. Each of these themes lists a base foreground and
-// background, an accent color, OK, warning, and error colors, and the
-// token kinds it colors. [Derive] derives the remaining kinds from those
-// colors, so every built-in theme presents the same set of kinds.
+// comes from a [Palette]. Each of these themes lists an accent color, the
+// OK, warning, and error colors, and the token kinds it colors. Most of
+// them also list a base foreground and a background. [Derive] derives the
+// remaining kinds from those colors, so every built-in theme presents the
+// same set of kinds.
 //
 // # Surfaces
 //
@@ -225,11 +228,11 @@
 // Under the 16-color profile,
 // [github.com/charmbracelet/colorprofile.ANSI], the writer maps each color
 // to one of the 16 basic ANSI colors through a fixed table. The terminal
-// then draws each of those from its own palette. Many dark surfaces become
-// ANSI black or blue, and a token color near the surface can become the
-// same color and vanish. Nord's surface and its keys both become cyan, for
-// example. A program that can print under that profile removes the surface
-// there:
+// then draws each of those from its own palette. Most dark surfaces become
+// ANSI black, and a token color near the surface can become the same color
+// and vanish. For example, the surface and the comments of solarized-dark
+// both become ANSI blue. A program that can print under that profile
+// removes the surface there:
 //
 //	styles := t.Styles()
 //	if profile == colorprofile.ANSI {
@@ -241,8 +244,8 @@
 // [charm.land/bubbletea/v2.ColorProfileMsg] in a Bubble Tea program.
 //
 // Under the 16-color profile, the two highlights of some themes, such as
-// nord and solarized-dark, become one color. The current search match then
-// looks like the others. Under the 256-color profile,
+// github and solarized-dark, become one color. The current search match
+// then looks like the others. Under the 256-color profile,
 // [github.com/charmbracelet/colorprofile.ANSI256], the text of each
 // built-in theme keeps a color apart from its surface. The dim highlight
 // of some dark themes, such as monokai and gruvbox, becomes the color of

@@ -43,8 +43,8 @@ func TestDerive(t *testing.T) {
 			want:   "",
 		},
 
-		// The colors decide the status text, the headings, and the marks a
-		// renderer paints, with no token for any of them.
+		// Without a token, the status text, the headings, and the marks
+		// that a renderer paints take their styles from the colors.
 		"status text takes its color": {colors: brand, kind: kind.TextWarn, want: "#ffcc00 bg:#101820"},
 		"heading paints the accent":   {colors: brand, kind: kind.GenericHeading, want: "bold #101820 bg:#ff6f00"},
 		"error heading paints error": {
@@ -140,8 +140,9 @@ func TestDerive(t *testing.T) {
 			want:   "#ff0000 bg:#101820",
 		},
 
-		// The error badge paints over the error text style, so it keeps
-		// the attributes of a TextError token and none of a Generic token.
+		// The error badge paints over the error text style. It keeps the
+		// attributes of a TextError token, but a Generic token does not
+		// reach it.
 		"error text token reaches the error badge": {
 			colors: brand,
 			tokens: map[kind.Kind]theme.Token{kind.TextError: "underline"},
@@ -169,7 +170,7 @@ func TestDerive(t *testing.T) {
 			want:   "#bd93f9 bg:#101820",
 		},
 
-		// The chrome takes the color of the comments and none of their
+		// The chrome takes the color of the comments but not their
 		// attributes, and a UI token layers over that color.
 		"chrome takes the comment color upright": {
 			colors: brand,
@@ -204,9 +205,9 @@ func TestDerive(t *testing.T) {
 func TestDerive_KeepsColors(t *testing.T) {
 	t.Parallel()
 
-	// The kinds that take a color whole hold it as given. A theme of ANSI
-	// colors thus keeps the palette of the terminal, and each mark matches
-	// the status text of its color.
+	// The kinds that draw in one of the Colors hold that color as given. A
+	// theme of ANSI colors thus keeps the palette of the terminal, and
+	// each mark matches the status text of its color.
 	styles := theme.MustDerive(theme.Colors{
 		OK:    lipgloss.Green,
 		Warn:  lipgloss.Yellow,
@@ -317,8 +318,8 @@ func TestDerive_MarksStandOut(t *testing.T) {
 				}
 			}
 
-			// Each badge draws its text in the body color that reads best
-			// on its fill.
+			// Each badge draws its text in fg or bg, whichever contrasts
+			// more with its fill.
 			for _, k := range []kind.Kind{kind.GenericError, kind.GenericWarn} {
 				st := styles.Style(k)
 				got := yamltest.Contrast(st.GetForeground(), st.GetBackground())
@@ -449,8 +450,9 @@ func TestToken_UnmarshalText(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			// Each case starts from a spec of its own, so a failing case
-			// shows that it leaves the Token in place.
+			// The Token starts with a spec that is not in the table, so a
+			// case with an error shows that UnmarshalText does not change
+			// it.
 			got := theme.Token("italic")
 
 			err := got.UnmarshalText([]byte(tc.text))
