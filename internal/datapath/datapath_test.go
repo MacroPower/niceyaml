@@ -76,9 +76,8 @@ var (
 	// The key 3.10 of python sets the member 3.1.
 	pythonInput = stringtest.LinesLF("python:", "  3.10: a")
 
-	// The merge key of user sets the member 16 through the key 0x10, and
-	// the quoted key "0x10" after it takes that spelling for the member
-	// 0x10.
+	// The merge key of user sets the member 16 through the key 0x10. The
+	// quoted key "0x10" after it takes that spelling for the member 0x10.
 	takenSpellingInput = stringtest.LinesLF(
 		"user:",
 		"  <<: {0x10: x}",
@@ -122,9 +121,9 @@ func TestIndex_Member(t *testing.T) {
 	tcs := map[string]struct {
 		input string
 		steps []any
-		// The path of the target, the place its node starts, and the place
-		// of the token an error binds at when the path selects another
-		// node.
+		// The path of the target and the place where its node starts. The
+		// wantToken field is the place of the token that an error binds at
+		// when the path selects another node.
 		want      string
 		wantStart string
 		wantToken string
@@ -373,7 +372,7 @@ func TestTarget(t *testing.T) {
 		// key.
 		want    string
 		wantKey string
-		// Whether the case reads the tokens through Token in place of
+		// Whether the case reads the tokens through Token instead of
 		// Start.
 		token bool
 	}{
@@ -817,10 +816,11 @@ func TestMemberName(t *testing.T) {
 	tcs := map[string]struct {
 		key  any
 		want string
-		// A document of one entry. Its key is the value that go-yaml's
-		// decoder reads for the key of the entry into a yaml.MapSlice,
-		// with yaml.UseOrderedMap and without it. The name it wants is the
-		// name of the entry in go-yaml's decode of the document into any.
+		// A document of one entry, for a case that does not set key and
+		// want. The test decodes it with go-yaml into a yaml.MapSlice,
+		// with yaml.UseOrderedMap and without it, and names the key of the
+		// item. The name must equal the one that go-yaml's decode of the
+		// document into any gives the entry.
 		text string
 		// A reference document that holds the anchors of the aliases of
 		// text.
@@ -955,9 +955,10 @@ func TestMemberName(t *testing.T) {
 	t.Run("mapping in a key of a mapping in a key", func(t *testing.T) {
 		t.Parallel()
 
-		// With yaml.UseOrderedMap, go-yaml's decoder names the inner key
-		// itself, as the print of its MapSlice, and MemberName keeps that
-		// name. A decode into a map names it map[a:1].
+		// With yaml.UseOrderedMap, go-yaml's decoder gives the inner key
+		// as a string, the print of its MapSlice. MemberName does not
+		// change that string. A decode into a map names the inner key
+		// map[a:1].
 		const text, ref = "*m : 1\n", "n: &n {a: 1}\nm: &m {*n : 2}\n"
 
 		for ordered, want := range map[bool]string{true: "map[[{a 1}]:2]", false: "map[map[a:1]:2]"} {
@@ -978,7 +979,7 @@ func TestMemberName(t *testing.T) {
 }
 
 // mappingAt returns the resolver of the first document of input and the
-// mapping the path $.name selects there.
+// mapping that the path $.name selects there.
 func mappingAt(tb testing.TB, input, name string) (*paths.Resolver, *ast.MappingNode) {
 	tb.Helper()
 
@@ -1220,8 +1221,8 @@ func TestMembers_Decode(t *testing.T) {
 	// Members copies the order in which the decode of niceyaml weighs the
 	// entries of a mapping with `<<` merge keys. Each case compares the
 	// first entry that Members yields for each key with the ordered decode
-	// of $.m, which keeps the value of the entry that wins. Each entry
-	// holds a value of its own, so the value of an entry names the entry.
+	// of $.m. That decode keeps the value of the entry that wins. Each
+	// entry holds a value of its own, so the value identifies the entry.
 	tcs := map[string]struct {
 		input string
 		ref   string
@@ -1458,7 +1459,7 @@ func TestIndex_Reach(t *testing.T) {
 	}
 }
 
-// keyed is a value a pointer key points to.
+// keyed is the type of a value that a pointer key points to.
 type keyed struct{ N int }
 
 func TestKeyOf(t *testing.T) {
