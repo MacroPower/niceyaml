@@ -578,7 +578,7 @@
  }
  
  func (f *Formatter) formatMergeKey(n *ast.MergeKeyNode) string {
-@@ -1493,15 +1799,18 @@
+@@ -1493,15 +1799,21 @@
  // anchor, or an alias reads as part of its name, so a space comes before
  // the colon there. The text of an alias key can end with the line comment
  // of the alias, which comments out a colon after it. The formatter writes
@@ -598,11 +598,20 @@
 +// colon and the value. The parser copy keeps that line comment after the
 +// head comment, in one group, and drops it only on the header line of a
 +// block scalar. The formatter writes the line comment after the value,
-+// also when droppedLineComment finds it because no node holds it.
++// also when droppedLineComment finds it because no node holds it. In a
++// flow collection, the parser gives the comment lines above the colon to
++// the null of a key that nullKey reports. The formatter writes those lines
++// above the colon too, as nullKeyLines finds them.
  func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
  	before := f.entryText
  	f.entryText = ""
-@@ -1520,7 +1829,7 @@
+@@ -1520,10 +1829,13 @@
+ 	var above []*ast.CommentNode
+ 	if hasColon(n) {
+ 		above = f.commentsBefore(n.Value, n.Start, true)
++		if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && nullKey(explicit) {
++			above = append(nullKeyLines(explicit), above...)
++		}
  	}
  	f.move(above)
  	defer f.unmove(above)
@@ -777,7 +786,7 @@
  // commentText returns the text of the comments of g from their tokens.
  // It leaves the state of the formatter unchanged. formatCommentGroup
  // clears the mark that the text of an alias ended its line.
-@@ -2126,18 +2510,44 @@
+@@ -2126,18 +2510,40 @@
  //
  // The comment lines in above stand between the key and the colon, and
  // formatNullKeyWithColon writes them as formatAboveColon does.
@@ -787,11 +796,7 @@
 +// line comment. Unless the text of the key ends with a tag, the colon then
 +// stays on the line of the key, and formatNullKeyWithColon returns the
 +// comment as the text after the colon. The caller writes the null value
-+// before that comment. A comment can also stand on the line of the `?`
-+// above a tag of a key without an anchor, as in "[? # c\n  !t # d\n  ]".
-+// That comment then ends the line of the key, and the line comment follows
-+// the null after the colon on the next line, as in
-+// "? !t # c\n  : null # d".
++// before that comment.
 +func (f *Formatter) formatNullKeyWithColon(
 +	n *ast.MappingValueNode,
 +	key *ast.MappingKeyNode,
@@ -813,7 +818,7 @@
 +			defer f.unmove(g.Comments)
 +		}
  		_, comment = f.formatNullProps(key.Value)
- 		if tk := key.Start.Next; comment == "" && !anchoredNull(key.Value) && f.existsComment && tk != nil &&
+ 		if tk := key.Start.Next; comment == "" && !isProperty(key.Value) && f.existsComment && tk != nil &&
  			tk.Type == token.CommentType && tk.Position.Line == key.Start.Position.Line {
  			comment = tk.Origin
  		}
@@ -1083,6 +1088,31 @@
  // endsLine reports whether text ends with a line break.
  func endsLine(text string) bool {
  	return strings.HasSuffix(text, "\n") || strings.HasSuffix(text, "\r")
+@@ -2952,6 +3493,24 @@
+ 		text += " "
+ 	}
+ 	return text + props, comment
++}
++
++// nullKeyLines returns the comment lines between key, an explicit key that
++// nullKey reports, and its colon. In a flow collection, the parser gives
++// those lines to the null of the key, as in "{? # d\n  # c\n  : 2}".
++func nullKeyLines(key *ast.MappingKeyNode) []*ast.CommentNode {
++	g := nodeUnderProps(key.Value).GetComment()
++	if g == nil {
++		return nil
++	}
++	end := keyEnd(key)
++	var lines []*ast.CommentNode
++	for _, cm := range g.Comments {
++		if startsBelow(cm.Token, end) {
++			lines = append(lines, cm)
++		}
++	}
++	return lines
+ }
+ 
+ // formatNullProps writes the tags and the anchors of n, a node that
 @@ -3150,25 +3697,6 @@
  	return f.formatKeyNode(key)
  }

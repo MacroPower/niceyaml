@@ -541,8 +541,8 @@
  		// "!!str \"\"\n# c\n: 2", where a comment line stands between a
  		// quoted key and its colon. After a `?`, the text
  		// "? !!str \"\"\n# c\n: 2" reads.
--		return f.tagWithDefault(n, text) + f.formatCommentGroup(f.lineComment(n.Comment, n.Start))
-+		return f.tagWithDefault(n, text) + f.tagLineComment(n)
+-		return f.tagWithDefault(n, text, f.formatCommentGroup(f.lineComment(n.Comment, n.Start)))
++		return f.tagWithDefault(n, text, f.tagLineComment(n))
  	} else if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
  		// A tag without content at the end of the document holds a null
  		// outside the tokens of the parse. Its text " null" follows the
@@ -679,8 +679,8 @@
  			// formatter writes the default value of the tag after the
  			// tag, as it does in a flow collection. The line comment of
  			// the tag follows, as formatTag writes it.
--			text = f.tagWithDefault(tag, def) + f.formatCommentGroup(f.lineComment(tag.Comment, tag.Start))
-+			text = f.tagWithDefault(tag, def) + f.tagLineComment(tag)
+-			text = f.tagWithDefault(tag, def, f.formatCommentGroup(f.lineComment(tag.Comment, tag.Start)))
++			text = f.tagWithDefault(tag, def, f.tagLineComment(tag))
  		}
  	}
  	if text == "" {

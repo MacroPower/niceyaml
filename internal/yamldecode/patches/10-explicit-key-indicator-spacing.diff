@@ -31,7 +31,7 @@
  		after = comment
  		_, comment = f.formatNullProps(key.Value)
 -		if tk := key.Start.Next; comment == "" && f.existsComment && tk != nil &&
-+		if tk := key.Start.Next; comment == "" && !anchoredNull(key.Value) && f.existsComment && tk != nil &&
++		if tk := key.Start.Next; comment == "" && !isProperty(key.Value) && f.existsComment && tk != nil &&
  			tk.Type == token.CommentType && tk.Position.Line == key.Start.Position.Line {
  			comment = tk.Origin
  		}
@@ -181,7 +181,7 @@
  // blockCollection reports whether n is a block mapping or a block
  // sequence, also under a tag or an anchor.
  func blockCollection(n ast.Node) bool {
-@@ -1501,130 +1598,146 @@
+@@ -1501,130 +1598,148 @@
  // formatNullKey writes key, a key that nullKey reports, without its
  // comment, and it returns the comment apart. The parser gives the null
  // the text "null", which reads as a key of its own when it sits on the
@@ -194,10 +194,12 @@
 +// `?`, the formatter writes "null" on the line of the `?`, because the lexer
 +// of go-yaml reads a `?` that ends its line as a plain scalar.
 +//
-+// The text of a key with an anchor also holds the comment on the line of
-+// the `?` above the tags and the anchors, as in "? # c\n  &x". The parser
-+// gives that comment to the key, or it gives the key a later comment and
-+// leaves this one to the tokens alone.
++// The text of a key with a tag or an anchor also holds the comment on the
++// line of the `?` above the tags and the anchors, as in "? # c\n  &x". The
++// parser gives that comment to the key, or it gives the key a later comment
++// and leaves this one to the tokens alone. The returned comment is then the
++// one after the last tag or anchor, so the text of "? # d\n  !t # c" holds
++// both comments.
 +//
 +// The lexer leaves the blanks after a `?` out of the text of the `?`, and
 +// the formatter can leave out a line comment that follows the `?`. The
@@ -209,7 +211,7 @@
 +	text := f.keyIndicator(key.Start)
 +	var above string
 +	group := key.Comment
-+	if anchoredNull(key.Value) {
++	if isProperty(key.Value) {
 +		if group != nil && len(group.Comments) > 0 &&
 +			group.Comments[0].Token.Position.Offset < key.Value.GetToken().Position.Offset {
 +			above = f.formatCommentGroup(group)
@@ -229,11 +231,19 @@
  	}
 -	if props != "" {
 -		return text + anchorOnTagLine(key, props), comment
--	}
++	props = above + props
++	if props == "" {
++		trimmed := strings.TrimRight(text, " \t\r\n")
++		return trimmed + " null" + strings.TrimLeft(text[len(trimmed):], " "), comment
++	}
++	if strings.HasSuffix(text, key.Start.Value) && startsWithLineBreak(props) {
++		text += " "
+ 	}
 -	trimmed := strings.TrimRight(text, " \t\r\n")
 -	return trimmed + " null" + text[len(trimmed):], comment
--}
--
++	return text + props, comment
+ }
+ 
 -// anchorOnTagLine writes props, the text that formatNullProps writes for
 -// the anchor and the tag of key. An anchor that ends the line of the "?"
 -// of key moves to the line of a tag after it. Go-yaml groups an anchor
@@ -244,29 +254,6 @@
 -// the null, the anchor takes the place of that tag at the end of props.
 -func anchorOnTagLine(key *ast.MappingKeyNode, props string) string {
 -	anchor, ok := key.Value.(*ast.AnchorNode)
--	if !ok {
--		return props
-+	props = above + props
-+	if props == "" {
-+		trimmed := strings.TrimRight(text, " \t\r\n")
-+		return trimmed + " null" + strings.TrimLeft(text[len(trimmed):], " "), comment
- 	}
--	tag, ok := anchor.Value.(*ast.TagNode)
--	if !ok || !propsAboveNode(anchor, tag) {
--		return props
-+	if strings.HasSuffix(text, key.Start.Value) && startsWithLineBreak(props) {
-+		text += " "
- 	}
--	name := "&" + anchor.Name.GetToken().Value
--	if isImplicitNull(tag.Value) {
--		i := strings.Index(props, name)
--		if i < 0 {
--			return props
--		}
--		return liftedLines(cutProp(props, i, name)) + name
-+	return text + props, comment
-+}
-+
 +// formatNullProps writes the tags and the anchors of n, a node that
 +// nullKey reports. It returns the comment of n apart. For a node with an
 +// anchor, it writes what formatAnchoredNullProps returns. A tag alone
@@ -274,26 +261,40 @@
 +func (f *Formatter) formatNullProps(n ast.Node) (string, string) {
 +	if anchoredNull(n) {
 +		return f.formatAnchoredNullProps(n)
++	}
++	tag, ok := n.(*ast.TagNode)
+ 	if !ok {
+-		return props
++		return "", f.formatCommentGroup(n.GetComment())
  	}
+-	tag, ok := anchor.Value.(*ast.TagNode)
+-	if !ok || !propsAboveNode(anchor, tag) {
+-		return props
+-	}
+-	name := "&" + anchor.Name.GetToken().Value
+-	if isImplicitNull(tag.Value) {
+-		i := strings.Index(props, name)
+-		if i < 0 {
+-			return props
+-		}
+-		return liftedLines(cutProp(props, i, name)) + name
+-	}
 -	tagName := tag.Start.Value
 -	if emptyAnchor(tag.Value) {
 -		// formatNullProps writes the tag !!null in place of the tag.
 -		tagName = nullTagName
-+	tag, ok := n.(*ast.TagNode)
-+	if !ok {
-+		return "", f.formatCommentGroup(n.GetComment())
- 	}
+-	}
 -	i := strings.Index(props, name)
 -	j := strings.LastIndex(props, tagName)
 -	if i < 0 || j < i+len(name) {
 -		return props
++	above, comment := f.propComments(tag.Start, []*ast.CommentGroupNode{tag.Comment})
 +	text := f.origin(tag.Start)
-+	comment := f.formatCommentGroup(tag.Comment)
 +	if comment == "" {
 +		comment = f.formatCommentGroup(tag.Value.GetComment())
  	}
 -	return liftedLines(cutProp(props[:j], i, name)) + name + " " + props[j:]
-+	return text, comment
++	return above + text, comment
  }
  
 -// formatNullProps writes the tags and the anchors of n, a node that
@@ -396,9 +397,7 @@
 -			c = f.formatCommentGroup(n.GetComment())
 -			n = nil
 +			return text + anchor + " null" + rest, after
- 		}
--		if comment == "" {
--			comment = c
++		}
 +		text += rest + after
 +	}
 +}
@@ -411,7 +410,9 @@
 +	for _, g := range groups {
 +		if g == nil {
 +			continue
-+		}
+ 		}
+-		if comment == "" {
+-			comment = c
 +		for _, c := range g.Comments {
 +			if c.Token.Position.Offset < tk.Position.Offset {
 +				above += f.formatComment(c)

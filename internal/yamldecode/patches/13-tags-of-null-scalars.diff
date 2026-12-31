@@ -262,14 +262,15 @@
 +// reports, formatNullProps writes the text of customStringText. In the place
 +// of a tag that spelledStringTag or binaryTag reports, it writes the text of
 +// tagNullText, as in "? \"\"" and "? !!binary \"\"". The blanks and the
-+// line breaks around the tag stay.
++// line breaks around the tag remain, and so do the comment lines above it.
  func (f *Formatter) formatNullProps(n ast.Node) (string, string) {
  	if anchoredNull(n) {
  		return f.formatAnchoredNullProps(n)
-@@ -1904,9 +2090,11 @@
+@@ -1904,11 +2090,13 @@
  	if !ok {
  		return "", f.formatCommentGroup(n.GetComment())
  	}
+ 	above, comment := f.propComments(tag.Start, []*ast.CommentGroupNode{tag.Comment})
 -	text := f.origin(tag.Start)
 +	text := f.propOrigin(tag.Start)
  	switch value := tag.Start.Value; {
@@ -278,7 +279,8 @@
 +	case spelledStringTag(tag), binaryTag(tag):
 +		text = strings.Replace(text, value, f.tagNullText(tag), 1)
  	}
- 	comment := f.formatCommentGroup(tag.Comment)
+ 	if comment == "" {
+ 		comment = f.formatCommentGroup(tag.Value.GetComment())
 @@ -1924,7 +2111,9 @@
  // returns the comment on the line of the last property apart. It writes a
  // tag that customStringTag and groupedTag report after the anchor, as in
@@ -396,14 +398,14 @@
  			tag := f.origin(n.Start)
  			lead := tag[:len(tag)-len(strings.TrimLeft(tag, " \t\r\n"))]
  			trimmed := strings.TrimRight(tag, " \t\r\n")
--			return lead + "null" + tag[len(trimmed):] + f.emptyTagComment(n) + f.formatCommentGroup(null.Comment)
+-			return lead + "null" + tag[len(trimmed):] + f.flowTagComment(n) + f.formatCommentGroup(null.Comment)
 +			value := "null"
 +			if customStringTag(n) {
 +				// niceyaml: the decoder reads the null under such a tag
 +				// as "", and go-yaml reads "null" as a null.
 +				value = customStringText(n)
 +			}
-+			return lead + value + tag[len(trimmed):] + f.emptyTagComment(n) + f.formatCommentGroup(null.Comment)
++			return lead + value + tag[len(trimmed):] + f.flowTagComment(n) + f.formatCommentGroup(null.Comment)
  		}
  	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n)) {
  		// The text of one entry of a flow collection needs the default
@@ -512,7 +514,7 @@
 +	return trimmed + " []" + tag[len(trimmed):], true
  }
  
- // emptyTagComment writes the line comment of n, a tag without content
+ // flowTagComment writes the line comment of n, a tag inside a flow
 @@ -2673,11 +2972,12 @@
  // as in "? !t\n  a\n: b", also with an anchor that ends a line between
  // the two. Inside a flow collection, go-yaml refuses that layout or reads
@@ -555,11 +557,11 @@
 @@ -2722,7 +3031,7 @@
  // text, the default value of the tag that tagDefault returns, after the
  // tag. The comment of the value follows.
- func (f *Formatter) tagWithDefault(n *ast.TagNode, text string) string {
+ func (f *Formatter) tagWithDefault(n *ast.TagNode, text, comment string) string {
 -	tag := f.origin(n.Start)
 +	tag := f.propOrigin(n.Start)
  	trimmed := strings.TrimRight(tag, " \t\r\n")
- 	return trimmed + " " + text + tag[len(trimmed):] + f.formatCommentGroup(n.Value.GetComment())
+ 	return trimmed + " " + text + tag[len(trimmed):] + comment + f.formatCommentGroup(n.Value.GetComment())
  }
 @@ -2870,11 +3179,13 @@
  		// add head comment.

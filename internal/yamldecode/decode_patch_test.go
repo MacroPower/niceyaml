@@ -7693,7 +7693,7 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 		"tag of a null key": {
 			src:          "v:\n  ? # c\n    !!str\n  : 1\n",
 			want:         "? \n  !!str\n: 1",
-			wantComments: "?    !!str # c\n: 1",
+			wantComments: "? # c\n  !!str\n: 1",
 		},
 		"anchor of a null key": {
 			src:          "v:\n  ? # c\n    &x\n  : 1\n",
@@ -7703,12 +7703,12 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 		"tag of a null key in a sequence entry": {
 			src:          "v:\n  - ? # c\n      !!null\n",
 			want:         "- ? \n    !!null\n  : null",
-			wantComments: "- ?      !!null # c\n  : null",
+			wantComments: "- ? # c\n    !!null\n  : null",
 		},
 		"tag of a null key after a blank line": {
 			src:          "v:\n  ? # c\n\n    !!str\n  : 1\n",
 			want:         "? \n\n  !!str\n: 1",
-			wantComments: "? \n  !!str # c\n: 1",
+			wantComments: "? # c\n\n  !!str\n: 1",
 		},
 		"anchor of a null key in a flow mapping": {
 			src:          "v: {? # c\n  &x : 1}\n",
@@ -20638,10 +20638,8 @@ func TestUnmarshalerBytesFlowNullKeyLineComment(t *testing.T) {
 	// unmarshaler gets writes the colon and a null before that comment,
 	// once. After a "!!seq" or "!!omap" tag, the key writes "[]". A key
 	// that ends with a tag keeps the comment on its line above the colon.
-	// A comment on the line of the "?" above a tag of a key without an
-	// anchor ends the line of the key. The line comment then follows the
-	// null on the line of the colon. Above an anchor, that comment keeps
-	// its line.
+	// A comment on the line of the "?" keeps its line above a tag or an
+	// anchor.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -20688,7 +20686,7 @@ func TestUnmarshalerBytesFlowNullKeyLineComment(t *testing.T) {
 		},
 		"comments after the indicator and the tag of an explicit key": {
 			src:  "v: [? # c\n    !t # d\n  ]\n",
-			want: "[{?    !t # c\n    : null # d\n  }]",
+			want: "[{? # c\n    !t # d\n    : null  }]",
 		},
 	}
 
@@ -21562,10 +21560,10 @@ func TestUnmarshalerBytesTagLineCommentInFlow(t *testing.T) {
 
 	// The text that an unmarshaler gets keeps the line comment of a tag in
 	// a flow collection. The comment of a tag without content follows the
-	// value that the text writes for the tag. It moves past a colon after
-	// that value. After the "[]" of a "!!seq" or "!!omap" tag, the
-	// comment stays before the colon. Under the "?" of an explicit key,
-	// the comment ends the line of the "?", and the tag moves to the line
+	// value that the text writes for the tag. In an implicit key, it moves
+	// past the colon after that value. In an explicit key, it stays before
+	// the colon. Under the "?" of an explicit key, the comment of a tag
+	// above a node ends the line of the "?", and the tag moves to the line
 	// of its node.
 	tcs := map[string]struct {
 		src  string

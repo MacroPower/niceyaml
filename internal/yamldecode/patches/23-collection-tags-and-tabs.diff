@@ -1068,7 +1068,7 @@
  	return text
 @@ -2563,7 +3094,7 @@
  		_, comment = f.formatNullProps(key.Value)
- 		if tk := key.Start.Next; comment == "" && !anchoredNull(key.Value) && f.existsComment && tk != nil &&
+ 		if tk := key.Start.Next; comment == "" && !isProperty(key.Value) && f.existsComment && tk != nil &&
  			tk.Type == token.CommentType && tk.Position.Line == key.Start.Position.Line {
 -			comment = tk.Origin
 +			comment = lineBlanks(tk)
@@ -1634,7 +1634,7 @@
  	if tag, ok := value.(*ast.TagNode); ok && f.flow == 0 {
  		if def, ok := tagDefault(tag.Value); ok {
 @@ -7190,7 +7779,7 @@
- 			text = f.tagWithDefault(tag, def) + f.tagLineComment(tag)
+ 			text = f.tagWithDefault(tag, def, f.tagLineComment(tag))
  		}
  	}
 -	if tag, ok := n.Value.(*ast.TagNode); ok && text == "" && !tagFirst && !propsAboveNode(n, value) {

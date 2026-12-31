@@ -225,7 +225,7 @@
  // the text of the node of the tag. It writes a space between the two when
  // neither text has a blank at the join. The scanner gives the blanks after
 @@ -4191,6 +4319,14 @@
- 			text = f.tagWithDefault(tag, def) + f.tagLineComment(tag)
+ 			text = f.tagWithDefault(tag, def, f.tagLineComment(tag))
  		}
  	}
 +	if tag, ok := n.Value.(*ast.TagNode); ok && text == "" && !tagFirst && !propsAboveNode(n, value) {

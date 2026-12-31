@@ -48121,6 +48121,127 @@ func TestDocument_Decode_TextOfCommentsOfExplicitKeyIndicatorAndColon(t *testing
 	}
 }
 
+func TestDocument_Decode_TextOfCommentsOfExplicitKeyWithoutContent(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets each comment of an explicit key without
+	// content. The comment on the line of the "?" keeps that line above a
+	// tag or an anchor. A tag or an anchor keeps its own line comment.
+	// A key without a tag or an anchor holds a null on the line of the "?".
+	// The comment lines above a tag, an anchor, or the colon keep their
+	// lines. The text reads as the document reads.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"tag without a colon": {
+			input: "? # d\n  !!str # c\n",
+			want:  "? # d\n  !!str # c\n: null\n",
+		},
+		"tag before a colon": {
+			input: "? # d\n  !!str # c\n: 2\n",
+			want:  "? # d\n  !!str # c\n: 2\n",
+		},
+		"tag before a colon with a line comment": {
+			input: "? # d\n  !!str # c\n: # e\n  2\n",
+			want:  "? # d\n  !!str # c\n: # e\n  2\n",
+		},
+		"local tag before a colon": {
+			input: "? # d\n  !t # c\n: 2\n",
+			want:  "? # d\n  !t # c\n: 2\n",
+		},
+		"binary tag before a block scalar": {
+			input: "? # d\n  !!binary # c\n: |\n  x\n",
+			want:  "? # d\n  !!binary \"\" # c\n: |\n  x\n",
+		},
+		"binary tag without a line comment before a block scalar": {
+			input: "? # d\n  !!binary\n: |\n  x\n",
+			want:  "? # d\n  !!binary \"\" #\n: |\n  x\n",
+		},
+		"anchor before a colon with a line comment": {
+			input: "? # d\n  &x # c\n: # e\n  2\n",
+			want:  "? # d\n  &x null # c\n: # e\n  2\n",
+		},
+		"comment lines around a tag": {
+			input: "? # d\n  # l\n  !!str # c\n# g\n: # e\n  2\n",
+			want:  "? # d\n  # l\n  !!str # c\n# g\n: # e\n  2\n",
+		},
+		"comment line above a tag without a colon": {
+			input: "?\n  # l\n  !!str # c\n",
+			want:  "? \n  # l\n  !!str # c\n: null\n",
+		},
+		"tag in a sequence entry": {
+			input: "- ? # d\n    !!str # c\n  : 2\n",
+			want:  "- ? # d\n    !!str # c\n  : 2\n",
+		},
+		"alias of the mapping": {
+			input: "s: &q\n  ? # d\n    !!str # c\n  : 2\nt: *q\n",
+			want:  "s: &q\n  ? # d\n    !!str # c\n  : 2\nt:\n  ? # d\n    !!str # c\n  : 2\n",
+		},
+		"flow mapping with a tag": {
+			input: "r: {? # d\n  !!str # c\n  : # e\n  2}\n",
+			want:  "r: {? # d\n  !!str \"\" # c\n  : # e\n  2}\n",
+		},
+		"flow mapping with a local tag": {
+			input: "r: {? # d\n  !t # c\n  : # e\n  2}\n",
+			want:  "r: {? # d\n  !t # c\n    : # e\n  2}\n",
+		},
+		"flow mapping with comment lines around a tag": {
+			input: "r: {? # d\n  # l\n  !!str # c\n  # g\n  : 2}\n",
+			want:  "r: {? # d\n  # l\n  !!str \"\" # c\n  # g\n  : 2}\n",
+		},
+		"flow mapping with comment lines around a local tag": {
+			input: "r: {? # d\n  # l\n  !t # c\n  # g\n  : 2}\n",
+			want:  "r: {? # d\n  # l\n  !t # c\n  # g\n  : 2}\n",
+		},
+		"flow mapping with a comment line below an anchor": {
+			input: "r: {? &x # c\n  # g\n  : 2}\n",
+			want:  "r: {? &x null # c\n  # g\n  : 2}\n",
+		},
+		"flow mapping with a comment line and a comment of the colon": {
+			input: "r: {? # d\n  # c\n  : # e\n  2}\n",
+			want:  "r: {? null # d\n  # c\n  : # e\n  2}\n",
+		},
+		"flow mapping with a comment line": {
+			input: "r: {? # d\n  # c\n  : 2}\n",
+			want:  "r: {? null # d\n  # c\n  : 2}\n",
+		},
+		"flow sequence with a tag and no colon": {
+			input: "r: [? # d\n  !t # c\n  ]\n",
+			want:  "r: [{? # d\n  !t # c\n    : null  }]\n",
+		},
+		"flow sequence with a comment line": {
+			input: "r: [k, ? # d\n  # c\n  : 2]\n",
+			want:  "r: [k, {? null # d\n  # c\n  : 2}]\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, reread)
+
+			var upstream any
+
+			err = yaml.Unmarshal([]byte(got.text), &upstream)
+			require.NoError(t, err)
+			assert.Equal(t, want, upstream)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfFlowKeyWithPropsBelowCommentedIndicator(t *testing.T) {
 	t.Parallel()
 
@@ -62197,7 +62318,7 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 		},
 		"secondary scalar tag without content before the colon of an explicit flow key": {
 			input:    "v:\n  # h\n  a: {? !!str # c\n    : 1}\n",
-			want:     "# h\na: {? !!str \"\" : 1}\n",
+			want:     "# h\na: {? !!str \"\" # c\n  : 1}\n",
 			upstream: true,
 		},
 		"scalar of an anchor of an alias in an explicit block key": {

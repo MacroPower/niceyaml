@@ -727,14 +727,14 @@
 -			tag := f.origin(n.Start)
 -			trimmed := strings.TrimRight(tag, " \t\r\n")
 -			return trimmed + " " + text + tag[len(trimmed):] + f.formatCommentGroup(n.Value.GetComment())
-+			return f.tagWithDefault(n, text) + f.emptyTagComment(n)
++			return f.tagWithDefault(n, text, f.flowTagComment(n))
  		}
  		if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
  			tag := f.origin(n.Start)
  			lead := tag[:len(tag)-len(strings.TrimLeft(tag, " \t\r\n"))]
  			trimmed := strings.TrimRight(tag, " \t\r\n")
 -			return lead + "null" + tag[len(trimmed):] + f.formatCommentGroup(null.Comment)
-+			return lead + "null" + tag[len(trimmed):] + f.emptyTagComment(n) + f.formatCommentGroup(null.Comment)
++			return lead + "null" + tag[len(trimmed):] + f.flowTagComment(n) + f.formatCommentGroup(null.Comment)
  		}
 +	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n)) {
 +		// The text of one entry of a flow collection needs the default
@@ -747,11 +747,11 @@
 +		// "!!str \"\"\n# c\n: 2", where a comment line stands between a
 +		// quoted key and its colon. After a `?`, the text
 +		// "? !!str \"\"\n# c\n: 2" reads.
-+		return f.tagWithDefault(n, text) + f.formatCommentGroup(f.lineComment(n.Comment, n.Start))
++		return f.tagWithDefault(n, text, f.formatCommentGroup(f.lineComment(n.Comment, n.Start)))
  	} else if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
  		// A tag without content at the end of the document holds a null
  		// outside the tokens of the parse. Its text " null" follows the
-@@ -1551,20 +1997,136 @@
+@@ -1551,20 +1997,122 @@
  		return f.origin(n.Start) + f.formatCommentGroup(null.Comment)
  	}
  	if f.flow == 0 {
@@ -774,20 +774,6 @@
 +	// the tag too. Without the comment, the tag and its node run together
 +	// on one line.
 +	return f.origin(n.Start) + f.flowTagComment(n) + f.formatNode(n.Value)
-+}
-+
-+// emptyTagComment writes the line comment of n, a tag without content
-+// inside a flow collection, after the value that the formatter writes in
-+// place of the content. A colon after that value, as in "{? !!str # c\n
-+// : 1}", follows the comment on the next line. The formatter writes such
-+// a colon without the indent before it, so the line starts left of the
-+// block node that holds the collection. The parser refuses that line, so
-+// emptyTagComment leaves the comment out before a colon.
-+func (f *Formatter) emptyTagComment(n *ast.TagNode) string {
-+	if next := n.Value.GetToken().Next; next != nil && next.Type == token.MappingValueType {
-+		return ""
-+	}
-+	return f.flowTagComment(n)
 +}
 +
 +// flowTagComment writes the line comment of n, a tag inside a flow
@@ -872,10 +858,10 @@
 +// tagWithDefault writes n, a secondary scalar tag without content, with
 +// text, the default value of the tag that tagDefault returns, after the
 +// tag. The comment of the value follows.
-+func (f *Formatter) tagWithDefault(n *ast.TagNode, text string) string {
++func (f *Formatter) tagWithDefault(n *ast.TagNode, text, comment string) string {
 +	tag := f.origin(n.Start)
 +	trimmed := strings.TrimRight(tag, " \t\r\n")
-+	return trimmed + " " + text + tag[len(trimmed):] + f.formatCommentGroup(n.Value.GetComment())
++	return trimmed + " " + text + tag[len(trimmed):] + comment + f.formatCommentGroup(n.Value.GetComment())
  }
  
  // tagDefault reports whether n is the value that the parser gives a
@@ -1140,7 +1126,7 @@
 +			// formatter writes the default value of the tag after the
 +			// tag, as it does in a flow collection. The line comment of
 +			// the tag follows, as formatTag writes it.
-+			text = f.tagWithDefault(tag, def) + f.formatCommentGroup(f.lineComment(tag.Comment, tag.Start))
++			text = f.tagWithDefault(tag, def, f.formatCommentGroup(f.lineComment(tag.Comment, tag.Start)))
 +		}
 +	}
 +	if text == "" {

@@ -290,11 +290,11 @@
  		value = a.Value
  	}
 @@ -3355,7 +3412,7 @@
- func (f *Formatter) tagWithDefault(n *ast.TagNode, text string) string {
+ func (f *Formatter) tagWithDefault(n *ast.TagNode, text, comment string) string {
  	tag := f.propOrigin(n.Start)
  	trimmed := strings.TrimRight(tag, " \t\r\n")
--	return trimmed + " " + text + tag[len(trimmed):] + f.formatCommentGroup(n.Value.GetComment())
-+	return trimmed + " " + text + tag[len(trimmed):] + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
+-	return trimmed + " " + text + tag[len(trimmed):] + comment + f.formatCommentGroup(n.Value.GetComment())
++	return trimmed + " " + text + tag[len(trimmed):] + comment + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
  }
  
  // tagDefault reports whether n is the value that the parser gives a

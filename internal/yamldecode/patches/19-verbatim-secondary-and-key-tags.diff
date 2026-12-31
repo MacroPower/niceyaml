@@ -1023,6 +1023,7 @@
  }
 @@ -2225,10 +2813,10 @@
  	}
+ 	above, comment := f.propComments(tag.Start, []*ast.CommentGroupNode{tag.Comment})
  	text := f.propOrigin(tag.Start)
 -	switch value := tag.Start.Value; {
 +	switch value := f.tagValue(tag.Start); {
@@ -1033,7 +1034,6 @@
 +	case f.spelledStringTag(tag), binaryTag(tag):
  		text = strings.Replace(text, value, f.tagNullText(tag), 1)
  	}
- 	comment := f.formatCommentGroup(tag.Comment)
  	if comment == "" {
 @@ -2258,7 +2846,7 @@
  			tk, last, n = k.Start, k.Start, k.Value
@@ -1342,7 +1342,7 @@
 -				value = customStringText(n)
 +				value = f.customStringText(n)
  			}
- 			return lead + value + tag[len(trimmed):] + f.emptyTagComment(n) + f.formatCommentGroup(null.Comment)
+ 			return lead + value + tag[len(trimmed):] + f.flowTagComment(n) + f.formatCommentGroup(null.Comment)
  		}
 -	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n)) {
 +	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n) || keyBeforeColon(n) || f.expandsAlias(n)) {
@@ -1365,7 +1365,7 @@
 +		// an alias of the anchor of a key before a block scalar stands in
 +		// a value, as expandsAlias reports, so it takes the default value
 +		// too. The decoder refuses the null of the text "w: !!binary ".
- 		return f.tagWithDefault(n, text) + f.tagLineComment(n)
+ 		return f.tagWithDefault(n, text, f.tagLineComment(n))
 +	} else if _, ok := tagDefault(n.Value); ok {
 +		// An implicit key before a block scalar keeps the tag alone.
 +		// The formatter does not write the text that it keeps for the
@@ -2384,7 +2384,7 @@
  	value := n.Value
  	if a, ok := value.(*ast.AnchorNode); ok && anchorAboveNode(a) {
  		name := "&" + a.Name.GetToken().Value
-@@ -3566,25 +5104,405 @@
+@@ -3566,25 +5104,406 @@
  	return prev != nil && prev.Type == token.MappingKeyType
  }
  
@@ -2765,18 +2765,19 @@
  // text, the default value of the tag that tagDefault returns, after the
 -// tag. The comment of the value follows.
 +// tag. In place of a tag that spelledStringDefault reports, it writes
-+// text without the tag. The comment of the value follows.
- func (f *Formatter) tagWithDefault(n *ast.TagNode, text string) string {
++// text without the tag. The argument comment, the text of the line comment
++// of the tag, follows the value, and the comment of the value follows it.
+ func (f *Formatter) tagWithDefault(n *ast.TagNode, text, comment string) string {
 -	tag := f.propOrigin(n.Start)
 +	tag, value := f.propOrigin(n.Start), f.tagValue(n.Start)
 +	if i := strings.Index(tag, value); i >= 0 && f.spelledStringDefault(n) {
 +		// niceyaml: the formatter writes text in the place of the tag,
 +		// as spelledStringDefault describes, and as formatTag does for
 +		// such a tag without a node outside a flow collection.
-+		return tag[:i] + text + tag[i+len(value):] + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
++		return tag[:i] + text + tag[i+len(value):] + comment + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
 +	}
  	trimmed := strings.TrimRight(tag, " \t\r\n")
- 	return trimmed + " " + text + tag[len(trimmed):] + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
+ 	return trimmed + " " + text + tag[len(trimmed):] + comment + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
  }
  
  // tagDefault reports whether n is the value that the parser gives a

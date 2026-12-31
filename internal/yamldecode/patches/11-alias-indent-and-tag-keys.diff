@@ -214,17 +214,18 @@
  func (f *Formatter) formatNullProps(n ast.Node) (string, string) {
  	if anchoredNull(n) {
  		return f.formatAnchoredNullProps(n)
-@@ -1569,6 +1712,10 @@
+@@ -1569,7 +1712,11 @@
  		return "", f.formatCommentGroup(n.GetComment())
  	}
+ 	above, comment := f.propComments(tag.Start, []*ast.CommentGroupNode{tag.Comment})
  	text := f.origin(tag.Start)
 +	switch value := tag.Start.Value; {
 +	case customStringTag(tag):
 +		text = strings.Replace(text, value, customStringText(tag), 1)
 +	}
- 	comment := f.formatCommentGroup(tag.Comment)
  	if comment == "" {
  		comment = f.formatCommentGroup(tag.Value.GetComment())
+ 	}
 @@ -1582,10 +1728,12 @@
  // follows it, because go-yaml reads an anchor only with a node on its
  // line. Each line that held a property stays, with its comments, as
@@ -350,7 +351,7 @@
  	}
  	if f.implicitKey == 0 && tagAboveNode(n) {
  		// Go-yaml reads the node under the `?` of a flow key only on the
-@@ -2129,7 +2319,43 @@
+@@ -2129,12 +2319,48 @@
  	// Inside a flow collection, the line comment holds the line break after
  	// the tag too. Without the comment, the tag and its node run together
  	// on one line.
@@ -392,10 +393,6 @@
 +	tag := f.origin(n.Start)
 +	trimmed := strings.TrimRight(tag, " \t\r\n")
 +	return trimmed + " []" + strings.ReplaceAll(tag[len(trimmed):], "\t", " "), true
- }
- 
- // emptyTagComment writes the line comment of n, a tag without content
-@@ -2147,8 +2373,8 @@
  }
  
  // flowTagComment writes the line comment of n, a tag inside a flow

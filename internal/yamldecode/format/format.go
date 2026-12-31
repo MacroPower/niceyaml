@@ -2317,7 +2317,10 @@ func (f *Formatter) enterPair(n *ast.MappingValueNode) func() {
 // colon and the value. The parser copy keeps that line comment after the
 // head comment, in one group, and drops it only on the header line of a
 // block scalar. The formatter writes the line comment after the value,
-// also when droppedLineComment finds it because no node holds it.
+// also when droppedLineComment finds it because no node holds it. In a
+// flow collection, the parser gives the comment lines above the colon to
+// the null of a key that nullKey reports. The formatter writes those lines
+// above the colon too, as nullKeyLines finds them.
 func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 	// Each entry of a mapping counts the level of the mapping around its
 	// key and its value.
@@ -2338,6 +2341,9 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 	var above []*ast.CommentNode
 	if hasColon(n) {
 		above = f.commentsBefore(n.Value, n.Start, true)
+		if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && nullKey(explicit) {
+			above = append(nullKeyLines(explicit), above...)
+		}
 	}
 	f.move(above)
 	defer f.unmove(above)
@@ -3723,11 +3729,7 @@ func (f *Formatter) formatAfterColon(comment string, value ast.Node) string {
 // line comment. Unless the text of the key ends with a tag, the colon then
 // stays on the line of the key, and formatNullKeyWithColon returns the
 // comment as the text after the colon. The caller writes the null value
-// before that comment. A comment can also stand on the line of the `?`
-// above a tag of a key without an anchor, as in "[? # c\n  !t # d\n  ]".
-// That comment then ends the line of the key, and the line comment follows
-// the null after the colon on the next line, as in
-// "? !t # c\n  : null # d".
+// before that comment.
 func (f *Formatter) formatNullKeyWithColon(
 	n *ast.MappingValueNode,
 	key *ast.MappingKeyNode,
@@ -3749,7 +3751,7 @@ func (f *Formatter) formatNullKeyWithColon(
 			defer f.unmove(g.Comments)
 		}
 		_, comment = f.formatNullProps(key.Value)
-		if tk := key.Start.Next; comment == "" && !anchoredNull(key.Value) && f.existsComment && tk != nil &&
+		if tk := key.Start.Next; comment == "" && !isProperty(key.Value) && f.existsComment && tk != nil &&
 			tk.Type == token.CommentType && tk.Position.Line == key.Start.Position.Line {
 			comment = lineBlanks(tk)
 		}
@@ -4716,10 +4718,12 @@ func nullKey(key ast.Node) bool {
 // `?`, the formatter writes "null" on the line of the `?`, because the lexer
 // of go-yaml reads a `?` that ends its line as a plain scalar.
 //
-// The text of a key with an anchor also holds the comment on the line of
-// the `?` above the tags and the anchors, as in "? # c\n  &x". The parser
-// gives that comment to the key, or it gives the key a later comment and
-// leaves this one to the tokens alone.
+// The text of a key with a tag or an anchor also holds the comment on the
+// line of the `?` above the tags and the anchors, as in "? # c\n  &x". The
+// parser gives that comment to the key, or it gives the key a later comment
+// and leaves this one to the tokens alone. The returned comment is then the
+// one after the last tag or anchor, so the text of "? # d\n  !t # c" holds
+// both comments.
 //
 // The scanner of internal/yamlscan gives the blanks between a `?` and a
 // line comment after it to the text of the comment, as in " # c" for
@@ -4731,7 +4735,7 @@ func (f *Formatter) formatNullKey(key *ast.MappingKeyNode) (string, string) {
 	text := f.keyIndicator(key.Start)
 	var above string
 	group := key.Comment
-	if anchoredNull(key.Value) {
+	if isProperty(key.Value) {
 		if group != nil && len(group.Comments) > 0 &&
 			group.Comments[0].Token.Position.Offset < key.Value.GetToken().Position.Offset {
 			above = f.formatCommentGroup(group)
@@ -4759,6 +4763,24 @@ func (f *Formatter) formatNullKey(key *ast.MappingKeyNode) (string, string) {
 	return text + props, comment
 }
 
+// nullKeyLines returns the comment lines between key, an explicit key that
+// nullKey reports, and its colon. In a flow collection, the parser gives
+// those lines to the null of the key, as in "{? # d\n  # c\n  : 2}".
+func nullKeyLines(key *ast.MappingKeyNode) []*ast.CommentNode {
+	g := nodeUnderProps(key.Value).GetComment()
+	if g == nil {
+		return nil
+	}
+	end := keyEnd(key)
+	var lines []*ast.CommentNode
+	for _, cm := range g.Comments {
+		if startsBelow(cm.Token, end) {
+			lines = append(lines, cm)
+		}
+	}
+	return lines
+}
+
 // formatNullProps writes the tags and the anchors of n, a node that
 // nullKey reports. It returns the comment of n apart. For a node with an
 // anchor, it writes what formatAnchoredNullProps returns. A tag alone
@@ -4767,7 +4789,7 @@ func (f *Formatter) formatNullKey(key *ast.MappingKeyNode) (string, string) {
 // reports, formatNullProps writes the text of customStringText. In the place
 // of a tag that spelledStringTag or binaryTag reports, it writes the text of
 // tagNullText, as in "? \"\"" and "? !!binary \"\"". The blanks and the
-// line breaks around the tag stay.
+// line breaks around the tag remain, and so do the comment lines above it.
 func (f *Formatter) formatNullProps(n ast.Node) (string, string) {
 	if anchoredNull(n) {
 		return f.formatAnchoredNullProps(n)
@@ -4776,6 +4798,7 @@ func (f *Formatter) formatNullProps(n ast.Node) (string, string) {
 	if !ok {
 		return "", f.formatCommentGroup(n.GetComment())
 	}
+	above, comment := f.propComments(tag.Start, []*ast.CommentGroupNode{tag.Comment})
 	text := f.propOrigin(tag.Start)
 	switch value := f.tagValue(tag.Start); {
 	case customStringTag(tag):
@@ -4783,11 +4806,10 @@ func (f *Formatter) formatNullProps(n ast.Node) (string, string) {
 	case f.spelledStringTag(tag), binaryTag(tag):
 		text = strings.Replace(text, value, f.tagNullText(tag), 1)
 	}
-	comment := f.formatCommentGroup(tag.Comment)
 	if comment == "" {
 		comment = f.formatCommentGroup(tag.Value.GetComment())
 	}
-	return text, comment
+	return above + text, comment
 }
 
 // formatAnchoredNullProps writes the tags and the anchors of n, a node
@@ -6262,7 +6284,7 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 		// writes "null". Go-yaml reads a scalar under a custom tag as a
 		// string, and it refuses a null under "!!map" or "!!set".
 		if text, ok := tagDefault(n.Value); ok {
-			return f.tagWithDefault(n, text) + f.emptyTagComment(n)
+			return f.tagWithDefault(n, text, f.flowTagComment(n))
 		}
 		if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
 			tag := f.origin(n.Start)
@@ -6274,7 +6296,7 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 				// as "", and go-yaml reads "null" as a null.
 				value = f.customStringText(n)
 			}
-			return lead + value + tag[len(trimmed):] + f.emptyTagComment(n) + f.formatCommentGroup(null.Comment)
+			return lead + value + tag[len(trimmed):] + f.flowTagComment(n) + f.formatCommentGroup(null.Comment)
 		}
 	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n) || keyBeforeColon(n) || f.expandsAlias(n)) {
 		// The text of one entry of a flow collection needs the default
@@ -6289,7 +6311,7 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 		// an alias of the anchor of a key before a block scalar stands in
 		// a value, as expandsAlias reports, so it takes the default value
 		// too. Go-yaml refuses the null of the text "w: !!binary ".
-		return f.tagWithDefault(n, text) + f.tagLineComment(n)
+		return f.tagWithDefault(n, text, f.tagLineComment(n))
 	} else if _, ok := tagDefault(n.Value); ok {
 		// An implicit key before a block scalar keeps the tag alone.
 		// The formatter does not write the text that it keeps for the
@@ -7404,20 +7426,6 @@ func (f *Formatter) emptySequenceTag(n *ast.TagNode) (string, bool) {
 	return trimmed + " []" + tag[len(trimmed):], true
 }
 
-// emptyTagComment writes the line comment of n, a tag without content
-// inside a flow collection, after the value that the formatter writes in
-// place of the content. A colon after that value, as in "{? !!str # c\n
-// : 1}", follows the comment on the next line. The formatter writes such
-// a colon without the indent before it, so the line starts left of the
-// block node that holds the collection. The parser refuses that line, so
-// emptyTagComment leaves the comment out before a colon.
-func (f *Formatter) emptyTagComment(n *ast.TagNode) string {
-	if next := n.Value.GetToken().Next; next != nil && next.Type == token.MappingValueType {
-		return ""
-	}
-	return f.flowTagComment(n)
-}
-
 // flowTagComment writes the line comment of n, a tag inside a flow
 // collection or a tag that emptySequenceTag reports. An implicit key sits
 // on one line, so flowTagComment leaves the comment out inside one.
@@ -7897,17 +7905,18 @@ func tagKeyColon(n *ast.TagNode) *token.Token {
 // tagWithDefault writes n, a secondary scalar tag without content, with
 // text, the default value of the tag that tagDefault returns, after the
 // tag. In place of a tag that spelledStringDefault reports, it writes
-// text without the tag. The comment of the value follows.
-func (f *Formatter) tagWithDefault(n *ast.TagNode, text string) string {
+// text without the tag. The argument comment, the text of the line comment
+// of the tag, follows the value, and the comment of the value follows it.
+func (f *Formatter) tagWithDefault(n *ast.TagNode, text, comment string) string {
 	tag, value := f.propOrigin(n.Start), f.tagValue(n.Start)
 	if i := strings.Index(tag, value); i >= 0 && f.spelledStringDefault(n) {
 		// niceyaml: the formatter writes text in the place of the tag,
 		// as spelledStringDefault describes, and as formatTag does for
 		// such a tag without a node outside a flow collection.
-		return tag[:i] + text + tag[i+len(value):] + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
+		return tag[:i] + text + tag[i+len(value):] + comment + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
 	}
 	trimmed := strings.TrimRight(tag, " \t\r\n")
-	return trimmed + " " + text + tag[len(trimmed):] + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
+	return trimmed + " " + text + tag[len(trimmed):] + comment + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
 }
 
 // tagDefault reports whether n is the value that the parser gives a
@@ -8581,7 +8590,7 @@ func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
 			// formatter writes the default value of the tag after the
 			// tag, as it does in a flow collection. The line comment of
 			// the tag follows, as formatTag writes it.
-			text = f.tagWithDefault(tag, def) + f.tagLineComment(tag)
+			text = f.tagWithDefault(tag, def, f.tagLineComment(tag))
 		}
 	}
 	if tag, ok := n.Value.(*ast.TagNode); ok && text == "" && !propsAboveNode(n, value) {
