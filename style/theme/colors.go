@@ -904,7 +904,7 @@ func (l linear) shade(y float64) linear {
 
 // color returns l rounded to an 8-bit color.
 func (l linear) color() color.Color {
-	return lipgloss.Color(colorful.LinearRgb(l.r, l.g, l.b).Clamped().Hex())
+	return lipgloss.Color(colorful.LinearRgb(l.r, l.g, l.b).Hex())
 }
 
 // distance returns the CIEDE2000 distance between a and b, on

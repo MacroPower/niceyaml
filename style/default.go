@@ -208,5 +208,5 @@ func tint(c color.Color, share float64) color.Color {
 	cf, _ := colorful.MakeColor(c)
 	white := colorful.Color{R: 1, G: 1, B: 1}
 
-	return color.RGBAModel.Convert(white.BlendLab(cf, share).Clamped())
+	return color.RGBAModel.Convert(white.BlendLab(cf, share))
 }
