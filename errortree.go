@@ -1637,12 +1637,22 @@ func (c chainEnd) cut(text string) (string, int, int, bool) {
 }
 
 // holdsFirst reports whether msg, the message of multi, holds the message
-// of the first of branches, the branches of multi. A bind writes a go-yaml
-// error in the message of a stand-in from [multierr.Rebranch] with a
-// shorter text than a branch of that stand-in might. So for such a
-// stand-in, holdsFirst reads the error that the stand-in replaces.
+// of the first of branches, the branches of multi.
+//
+// The message of a stand-in from [multierr.Rebranch] can lack the text of
+// a branch that the error it replaces holds. A bind writes a go-yaml error
+// in that message with a shorter text than the branch might have. A mark
+// changes the text of a branch, but the message keeps the old text when it
+// holds that text more than once. So for such a stand-in, holdsFirst reads
+// the error that the stand-in replaces. That error can be a stand-in too,
+// such as after two marks in a row, so holdsFirst follows the stand-ins to
+// the error of the program.
 func holdsFirst(multi error, msg string, branches []error) bool {
 	like := multierr.Rebranched(multi)
+	for next := like; next != nil; next = multierr.Rebranched(next) {
+		like = next
+	}
+
 	if x, ok := like.(interface{ Unwrap() []error }); ok { //nolint:errorlint // The error itself, not a chain search.
 		return multierr.HoldsFirst(like.Error(), x.Unwrap())
 	}

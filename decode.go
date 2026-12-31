@@ -4145,22 +4145,11 @@ func markProblems(err error) error {
 		return multierr.Replace(err, markProblems(x.Unwrap()), err.Error(), nil)
 
 	case interface{ Unwrap() []error }:
-		if multierr.IsWrapErrors(err) {
-			marked, _ := mapWrapper(err, x.Unwrap(), func(branch error) (error, bool) {
-				return markProblems(branch), true
-			})
+		marked, _ := mapWrapper(err, x.Unwrap(), func(branch error) (error, bool) {
+			return markProblems(branch), true
+		})
 
-			return marked
-		}
-
-		// Every branch of an error of any other type is a problem, never a
-		// sentinel, so each branch gets the mark.
-		branches := slices.Clone(x.Unwrap())
-		for i, branch := range branches {
-			branches[i] = markProblems(branch)
-		}
-
-		return multierr.Rebranch(err, branches, err.Error())
+		return marked
 	}
 
 	return presume(err)

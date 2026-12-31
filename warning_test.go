@@ -769,6 +769,99 @@ func TestAsErrors_WrapperBranches(t *testing.T) {
 	}
 }
 
+func TestAsErrors_ListType(t *testing.T) {
+	t.Parallel()
+
+	doc := yamltest.FirstDocument(t, warningCafe, niceyaml.WithName("cafe.yaml"))
+	legacy := niceyaml.NewWarning("legacy layout", niceyaml.AtPath(paths.Doc().Child("legacyPricing")))
+	open := niceyaml.NewWarning("open network", niceyaml.AtPath(paths.Doc().Child("wifi")))
+
+	for name, wrap := range listTypeWrappers() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			list := &plainRuleSetError{set: "net", errs: []error{legacy, open}}
+			require.False(t, niceyaml.HasErrors(wrap(list)))
+
+			got := niceyaml.AsErrors(wrap(list))
+			assert.True(t, niceyaml.HasErrors(got))
+			assert.ElementsMatch(t, []string{
+				"legacy layout [error, invalid]",
+				"open network [error, invalid]",
+			}, severityRows(got))
+
+			found, ok := errors.AsType[*plainRuleSetError](got)
+			require.True(t, ok)
+			assert.Same(t, list, found)
+		})
+	}
+
+	t.Run("the message drops the label of each bound warning", func(t *testing.T) {
+		t.Parallel()
+
+		list := &plainRuleSetError{set: "net", errs: []error{doc.Bind(legacy), doc.Bind(open)}}
+		assert.Equal(t, stringtest.JoinLF(
+			"ruleset net:",
+			"cafe.yaml:3:16: warning: $.legacyPricing: legacy layout",
+			"cafe.yaml:4:7: warning: $.wifi: open network",
+		), list.Error())
+
+		assert.Equal(t, stringtest.JoinLF(
+			"ruleset net:",
+			"cafe.yaml:3:16: $.legacyPricing: legacy layout",
+			"cafe.yaml:4:7: $.wifi: open network",
+		), niceyaml.AsErrors(list).Error())
+	})
+
+	t.Run("the message keeps the label of a warning that it holds twice", func(t *testing.T) {
+		t.Parallel()
+
+		curency := niceyaml.NewWarning("unknown key", niceyaml.AtPath(paths.Doc().Child("curency").Key()))
+		list := &plainRuleSetError{set: "net", errs: []error{
+			doc.Bind(open), doc.Bind(legacy), doc.Bind(open), doc.Bind(curency),
+		}}
+
+		got := niceyaml.AsErrors(list)
+		assert.True(t, niceyaml.HasErrors(got))
+		assert.Equal(t, stringtest.JoinLF(
+			"ruleset net:",
+			"cafe.yaml:4:7: warning: $.wifi: open network",
+			"cafe.yaml:3:16: $.legacyPricing: legacy layout",
+			"cafe.yaml:4:7: warning: $.wifi: open network",
+			"cafe.yaml:2:1: $.curency~: unknown key",
+		), got.Error())
+	})
+
+	t.Run("the message drops the label of a warning whose text starts a longer one", func(t *testing.T) {
+		t.Parallel()
+
+		long := doc.Bind(open)
+		short := doc.Bind(niceyaml.NewWarning("open", niceyaml.AtPath(paths.Doc().Child("wifi"))))
+
+		for _, errs := range [][]error{{long, short}, {short, long}} {
+			for _, err := range []error{
+				&plainRuleSetError{set: "net", errs: errs},
+				fmt.Errorf("%w; %w", errs[0], errs[1]),
+			} {
+				want := strings.ReplaceAll(err.Error(), "warning: ", "")
+				assert.Equal(t, want, niceyaml.AsErrors(err).Error())
+			}
+		}
+	})
+
+	// The message keeps the text of a problem that it holds twice, so the
+	// text of the marked problem does not appear in it.
+	t.Run("a bind prints two problems of one text once each", func(t *testing.T) {
+		t.Parallel()
+
+		problem := doc.Bind(niceyaml.NewError("open network", niceyaml.AtPath(paths.Doc().Child("wifi"))))
+		list := &plainRuleSetError{set: "net", errs: []error{problem, problem}}
+
+		got := niceyaml.AsErrors(niceyaml.AsWarnings(list))
+		assert.Equal(t, doc.Bind(list).Error(), doc.Bind(got).Error())
+	})
+}
+
 func TestAsErrors_Tally(t *testing.T) {
 	t.Parallel()
 
@@ -796,6 +889,52 @@ func TestAsErrors_Tally(t *testing.T) {
 		`cafe.yaml:3:1: $.legacyPricing~: deprecated field "legacyPricing"`,
 		`cafe.yaml:4:1: $.wifi~: unknown field "wifi"`,
 	), niceyaml.AsErrors(report).Error())
+}
+
+// listTypeWrappers returns the ways to hand on an error whose Unwrap method
+// returns several errors.
+func listTypeWrappers() map[string]func(error) error {
+	errLint := errors.New("lint")
+
+	return map[string]func(error) error{
+		"a list type": func(err error) error { return err },
+		"a wrapper around a list type": func(err error) error {
+			return fmt.Errorf("lint: %w", err)
+		},
+		"a sentinel in front of a list type": func(err error) error {
+			return fmt.Errorf("%w: %w", errLint, err)
+		},
+		"an invalid list type": func(err error) error { return niceyaml.Invalid(err) },
+	}
+}
+
+func TestAsWarnings_ListType(t *testing.T) {
+	t.Parallel()
+
+	for name, wrap := range listTypeWrappers() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			list := &plainRuleSetError{set: "net", errs: []error{errors.New("bad seats"), errors.New("bad table")}}
+
+			got := niceyaml.AsWarnings(wrap(list))
+			assert.False(t, niceyaml.HasErrors(got))
+			assert.Equal(t, wrap(list).Error(), got.Error())
+			assert.Len(t, severityRows(got), 2)
+
+			found, ok := errors.AsType[*plainRuleSetError](got)
+			require.True(t, ok)
+			assert.Same(t, list, found)
+		})
+	}
+
+	t.Run("a list type without an error", func(t *testing.T) {
+		t.Parallel()
+
+		got := niceyaml.AsWarnings(&ruleSetError{set: "net"})
+		require.Error(t, got)
+		assert.False(t, niceyaml.HasErrors(got))
+	})
 }
 
 func TestAsWarnings(t *testing.T) {
@@ -3483,6 +3622,14 @@ func TestNode_Warn(t *testing.T) {
 		"a problem with no location binds at the node": {
 			warn: errors.New("odd item"),
 			want: "menu.yaml:3:3: warning: $.items[1]: odd item",
+		},
+		"each error of a list type becomes a warning": {
+			warn: &plainRuleSetError{set: "net", errs: []error{errors.New("odd item"), errors.New("odd price")}},
+			want: stringtest.JoinLF(
+				"menu.yaml: 2 warnings",
+				"menu.yaml:3:3: warning: $.items[1]: odd item",
+				"menu.yaml:3:3: warning: $.items[1]: odd price",
+			),
 		},
 	}
 

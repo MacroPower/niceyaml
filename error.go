@@ -1,9 +1,11 @@
 package niceyaml
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"index/suffixarray"
 	"io"
 	"iter"
 	"log/slog"
@@ -2822,7 +2824,11 @@ func replaceBelow(wrapper, below error, branches []error) (error, bool) {
 
 // mapWrapper applies f to each problem among branches, the errors that
 // wrapper unwraps to. Wrapper is a wrapper that [fmt.Errorf] builds with
-// several %w verbs, and [isLeaf] picks its sentinels, which f never sees.
+// several %w verbs, or an error of another type whose Unwrap method
+// returns several errors. In a wrapper from [fmt.Errorf], [isLeaf] picks
+// the sentinels, which f never sees. Every branch of an error of another
+// type is a problem.
+//
 // When f reports a change, mapWrapper returns true and a stand-in for
 // wrapper over the results and the sentinels. The message of the stand-in
 // has the text of each changed branch replaced. Otherwise mapWrapper
@@ -2830,10 +2836,13 @@ func replaceBelow(wrapper, below error, branches []error) (error, bool) {
 func mapWrapper(wrapper error, branches []error, f func(error) (error, bool)) (error, bool) {
 	msg := wrapper.Error()
 	mapped := slices.Clone(branches)
+	wrapErrors := multierr.IsWrapErrors(wrapper)
 	changed := false
 
+	var swaps []textSwap
+
 	for i, branch := range branches {
-		if isNothing(branch) || isLeaf(branch) {
+		if isNothing(branch) || (wrapErrors && isLeaf(branch)) {
 			continue
 		}
 
@@ -2842,12 +2851,23 @@ func mapWrapper(wrapper error, branches []error, f func(error) (error, bool)) (e
 			continue
 		}
 
-		msg = replaceText(msg, branch.Error(), m.Error())
+		if old, with := branch.Error(), m.Error(); old != "" && old != with {
+			swaps = append(swaps, textSwap{old: old, with: with})
+		}
+
 		mapped[i], changed = m, true
 	}
 
 	if !changed {
 		return wrapper, false
+	}
+
+	msg = swapTexts(msg, swaps)
+
+	if !wrapErrors {
+		// The stand-in of a wrapper of any other type reads as that wrapper
+		// does, so it splits into the same children.
+		return multierr.Rebranch(wrapper, mapped, msg), true
 	}
 
 	return multierr.Rewrap(wrapper, mapped, msg), true
@@ -2862,6 +2882,76 @@ func replaceText(msg, old, with string) string {
 	}
 
 	return strings.Replace(msg, old, with, 1)
+}
+
+// textSwap pairs the text of an error with the text that replaces it.
+type textSwap struct {
+	old, with string
+	// The offset of old in the message.
+	at int
+}
+
+// swapTexts returns msg with the old text of each swap replaced by its
+// new text. It takes the longest text first, and it replaces a text only
+// when msg holds that text exactly once outside the texts it replaced
+// before. So a text that also stands in a longer one, such as "bad" beside
+// "bad item", still gets its new text.
+//
+// A call of [replaceText] for each swap searches and copies the whole
+// message each time. For a long list of errors, that takes time that grows
+// with the square of the length of the list. So swapTexts finds every text
+// in one index of msg and builds the result in one pass.
+func swapTexts(msg string, swaps []textSwap) string {
+	if len(swaps) == 0 {
+		return msg
+	}
+
+	// Swaps of one text find the same places, so one of them is enough.
+	slices.SortStableFunc(swaps, func(a, b textSwap) int {
+		return cmp.Or(cmp.Compare(len(b.old), len(a.old)), cmp.Compare(a.old, b.old))
+	})
+
+	swaps = slices.CompactFunc(swaps, func(a, b textSwap) bool { return a.old == b.old })
+
+	index := suffixarray.New([]byte(msg))
+	taken := make([]bool, len(msg))
+
+	var placed []textSwap
+
+	for _, s := range swaps {
+		// Each text replaced before is at least as long as this one, so a
+		// place that overlaps such a text starts or ends in it.
+		free := slices.DeleteFunc(index.Lookup([]byte(s.old), -1), func(at int) bool {
+			return taken[at] || taken[at+len(s.old)-1]
+		})
+		if len(free) != 1 {
+			continue
+		}
+
+		s.at = free[0]
+		placed = append(placed, s)
+
+		for i := range len(s.old) {
+			taken[s.at+i] = true
+		}
+	}
+
+	slices.SortFunc(placed, func(a, b textSwap) int { return cmp.Compare(a.at, b.at) })
+
+	var sb strings.Builder
+
+	end := 0
+
+	for _, s := range placed {
+		sb.WriteString(msg[end:s.at])
+		sb.WriteString(s.with)
+
+		end = s.at + len(s.old)
+	}
+
+	sb.WriteString(msg[end:])
+
+	return sb.String()
 }
 
 // placesText reports whether [replaceText] replaces old in msg.

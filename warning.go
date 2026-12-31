@@ -241,12 +241,15 @@ func holdsWarning(err error) bool {
 //
 // A wrapper that heads several problems gets a mark above each problem, as
 // a join does. Such wrappers include one that [fmt.Errorf] builds around a
-// join and one that it builds with several %w verbs. AsErrors rebuilds
-// each error that the wrapper wraps. When the message of such an error
-// appears exactly once in the message of the wrapper, the text of the
-// rebuilt error takes its place in the message of the result. Otherwise
-// the message stays as the wrapper wrote it. The result matches the
-// wrapper for [errors.Is] and [errors.As].
+// join and one that it builds with several %w verbs. An error of another
+// type whose Unwrap method returns several errors is such a wrapper too,
+// and each of those errors is a problem. AsErrors rebuilds each error that
+// the wrapper wraps. When the message of such an error appears exactly once
+// in the message of the wrapper, the text of the rebuilt error takes its
+// place in the message of the result. A place inside the longer message of
+// another such error, whose text the result replaces, does not count.
+// Otherwise the result keeps the message of the wrapper. The result
+// matches the wrapper for [errors.Is] and [errors.As].
 //
 // AsErrors marks any other error above the warning it wraps, and the
 // message of the result is the message of that error. The message of a
@@ -391,12 +394,12 @@ func remark(err error, sev severity) error {
 	}
 
 	x, ok := err.(interface{ Unwrap() []error }) //nolint:errorlint // The node itself, not a chain search.
-	if ok && multierr.IsWrapErrors(err) && heads(err) {
-		rewrapped, _ := mapWrapper(err, x.Unwrap(), func(branch error) (error, bool) {
+	if ok && heads(err) {
+		marked, _ := mapWrapper(err, x.Unwrap(), func(branch error) (error, bool) {
 			return remark(branch, sev), true
 		})
 
-		return rewrapped
+		return marked
 	}
 
 	w, ok := err.(interface{ Unwrap() error }) //nolint:errorlint // The node itself, not a chain search.
@@ -423,8 +426,10 @@ func remarkAll(errs []error, sev severity) []error {
 // heads reports whether err stands over separate problems through the
 // Errors and the wrappers on top of it. Such an err is a join, a summary,
 // a binding of either, a wrapper with several %w verbs that heads several
-// problems, or a wrapper around any of them. A wrapper with one problem
-// among its branches reads as that problem.
+// problems, or a wrapper around any of them. A wrapper with several %w
+// verbs and one problem among its branches reads as that problem. An error
+// of another type whose Unwrap method returns one or more errors stands
+// over problems too, because each of those errors is one.
 func heads(err error) bool {
 	for cur := err; !isNothing(cur); {
 		if _, _, ok := joinBranches(cur); ok {
@@ -443,10 +448,6 @@ func heads(err error) bool {
 			return x.heads()
 
 		case interface{ Unwrap() []error }:
-			if !multierr.IsWrapErrors(cur) {
-				return false
-			}
-
 			kept, next := followBranches(cur, x.Unwrap())
 			if next == nil {
 				return len(kept) > 0

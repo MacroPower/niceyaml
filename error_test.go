@@ -9854,6 +9854,20 @@ func TestBindValue_Place(t *testing.T) {
 		require.ErrorIs(t, placed, other)
 	})
 
+	t.Run("a wrapper drops the path of a result whose text starts a longer one", func(t *testing.T) {
+		t.Parallel()
+
+		at := niceyaml.AtPath(paths.Doc().Child("request", "port"))
+		long := niceyaml.BindValue(niceyaml.NewError("bad port", at))
+		short := niceyaml.BindValue(niceyaml.NewError("bad", at))
+
+		require.EqualError(t, doc.Bind(fmt.Errorf("%w; %w", long, short)), stringtest.JoinLF(
+			"app.yaml: bad port; bad",
+			"app.yaml:2:9: $.request.port: bad port",
+			"app.yaml:2:9: $.request.port: bad",
+		))
+	})
+
 	t.Run("a summary and a detail place the results they hold", func(t *testing.T) {
 		t.Parallel()
 
