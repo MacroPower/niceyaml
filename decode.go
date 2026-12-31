@@ -1427,6 +1427,14 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // "a:\n  # d\n  - # c\n    b" holds ` d` and ` c` in one head comment at
 // `$.a[0]`, where the decoder keeps only ` d`.
 //
+// The key node of an explicit key holds the comment directly after its `?`
+// only when the parser does not give it a later one. The comment after the
+// colon takes the place of that comment, as in "? # d\n  a\n: # c\n  2". So
+// does the line comment of a key without a colon, as in "? # d\n  a # c".
+// The walk takes the comment directly after the `?` from the tokens, as
+// [droppedLineComment] finds it. It files that comment as a line comment at
+// the path of the key.
+//
 // A later dash of a block sequence can have comment lines above it or a
 // comment on its line, and its item can hold comment lines at its own
 // path. The walk joins the two groups into one head comment, the lines
@@ -2339,6 +2347,10 @@ func commentMap(
 			return true
 
 		case *ast.MappingKeyNode:
+			if group := droppedLineComment(n); group != nil {
+				addLine(n.GetPath(), group)
+			}
+
 			if groups, texts := flowKeyHeadComments(n); len(groups) != 0 {
 				for _, g := range groups {
 					taken[g] = true
@@ -2837,16 +2849,20 @@ func tokenValues(tks []*token.Token) []string {
 }
 
 // droppedLineComment returns the comment after the token of n on its last
-// line, or after the closing bracket of n when n is a flow collection. It
+// line, or after the closing bracket of n when n is a flow collection. For
+// an explicit key, it returns the comment directly after the `?`, as in
+// "? # d\n  a", and not the comment after a key on the line of the `?`. It
 // returns nil when no comment stands there, or when n is not a scalar, an
-// alias, an anchor, a tag, or a flow collection. Go-yaml's parser gives
-// such a node with comment lines above it those lines as its comment
-// group, in place of the comment on its line. So for `a:`, `  # h`, and
-// `  1 # v`, go-yaml's scalar holds ` h`, and no node holds ` v`. The
-// parser copy keeps ` v` after ` h` in the group of the scalar. It drops
-// that comment only on the header line of a block scalar, as in `a:`, `  #
-// h`, `  | # v`, and `    b`. The caller passes a node whose group holds
-// such comment lines.
+// alias, an anchor, a tag, a flow collection, or an explicit key.
+//
+// Go-yaml's parser gives a node with comment lines above it those lines as
+// its comment group, in place of the comment on its line. So for `a:`,
+// `  # h`, and `  1 # v`, go-yaml's scalar holds ` h`, and no node holds
+// ` v`. The parser copy keeps ` v` after ` h` in the group of the scalar.
+// It drops that comment only on the header line of a block scalar, as in
+// `a:`, `  # h`, `  | # v`, and `    b`. The caller passes an explicit key
+// or a node whose group holds such comment lines. The returned comment can
+// be one that n holds, so the caller files each comment once.
 func droppedLineComment(n ast.Node) *ast.CommentGroupNode {
 	var tok *token.Token
 
@@ -2862,6 +2878,9 @@ func droppedLineComment(n ast.Node) *ast.CommentGroupNode {
 		if n.IsFlowStyle {
 			tok = n.End
 		}
+
+	case *ast.MappingKeyNode:
+		tok = n.Start
 	}
 
 	if tok == nil || tok.Next == nil {

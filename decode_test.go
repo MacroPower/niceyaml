@@ -9335,6 +9335,49 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("? # x", "  a # t", ": 1"),
 			want:  yaml.CommentMap{"$.a": {{Texts: []string{" x", " t"}, Position: yaml.CommentLinePosition}}},
 		},
+		"line comments on the line of the question mark and of the colon of a block explicit key": {
+			input: stringtest.LinesLF("? # d", "  a", ": # c", "  2"),
+			want:  yaml.CommentMap{"$.a": {{Texts: []string{" d", " c"}, Position: yaml.CommentLinePosition}}},
+		},
+		"line comments on the line of the question mark, of the node, and of the colon of a block explicit key": {
+			input: stringtest.LinesLF("? # d", "  a # e", ": # c", "  2"),
+			want:  yaml.CommentMap{"$.a": {{Texts: []string{" d", " e", " c"}, Position: yaml.CommentLinePosition}}},
+		},
+		"line comments on the line of the question mark and of the colon of a key below a comment line": {
+			input: stringtest.LinesLF("? # d", "  # h", "  a", ": # c", "  2"),
+			want: yaml.CommentMap{"$.a": {
+				yaml.HeadComment(" h"),
+				{Texts: []string{" d", " c"}, Position: yaml.CommentLinePosition},
+			}},
+		},
+		"line comments on the line of the question mark and of the colon of a block sequence key": {
+			input: stringtest.LinesLF("? # d", "  - 1", ": # c", "  2"),
+			want:  yaml.CommentMap{"$.'[1]'": {{Texts: []string{" d", " c"}, Position: yaml.CommentLinePosition}}},
+		},
+		"line comments on the line of the question mark and of the colon of an anchored explicit key": {
+			input: stringtest.LinesLF("? # d", "  &x a", ": # c", "  2"),
+			want:  yaml.CommentMap{"$.a": {{Texts: []string{" d", " c"}, Position: yaml.CommentLinePosition}}},
+		},
+		"line comments on the line of the question mark and of the colon of an alias explicit key": {
+			input: stringtest.LinesLF("x: &x 1", "m:", "  ? # d", "    *x", "  : # c", "    2"),
+			want:  yaml.CommentMap{"$.m.1": {{Texts: []string{" d", " c"}, Position: yaml.CommentLinePosition}}},
+		},
+		"line comments on the line of the question mark and of the colon of an empty explicit key": {
+			input: stringtest.LinesLF("? # d", ": # c", "  2"),
+			want:  yaml.CommentMap{"$.null": {{Texts: []string{" d", " c"}, Position: yaml.CommentLinePosition}}},
+		},
+		"line comments on the line of the question mark and of the colon of a flow explicit key": {
+			input: stringtest.LinesLF("{? # d", " a: # c", " 2}"),
+			want:  yaml.CommentMap{"$.a": {{Texts: []string{" d", " c"}, Position: yaml.CommentLinePosition}}},
+		},
+		"line comments on the line of the question mark and of a block explicit key without a colon": {
+			input: stringtest.LinesLF("? # d", "  a # c"),
+			want:  yaml.CommentMap{"$.a": {{Texts: []string{" d", " c"}, Position: yaml.CommentLinePosition}}},
+		},
+		"line comments on the line of the question mark and of a flow explicit key without a colon": {
+			input: stringtest.LinesLF("{? # d", " a # c", " }"),
+			want:  yaml.CommentMap{"$.a": {{Texts: []string{" d", " c"}, Position: yaml.CommentLinePosition}}},
+		},
 		"document with a comment line before the colon of an explicit key": {
 			input: stringtest.LinesLF("v:", "  ? j", "  # c", "  : 2"),
 			want:  yaml.CommentMap{"$.v.j": {yaml.HeadComment(" c")}},
