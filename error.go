@@ -2083,7 +2083,7 @@ type SourceError struct {
 	err error
 	// The error that a [BindValue] binding, or a binding below one, bound.
 	// [placeable] hands it to a later binding in place of this one. It is
-	// nil for every other binding.
+	// nil for every other binding. [SourceError.holdFree] sets it.
 	free error
 	// The reason the location did not resolve, or nil when it did:
 	// errUnlocated, the error of a path, or ErrOutOfRange.
@@ -2697,10 +2697,25 @@ func bindTree(err error, b binder) error {
 	read, _ := b.readYAML(err)
 	bound := newSourceError(b.located(read), b)
 	if b.unplaced {
-		bound.free = err
+		bound.holdFree(err)
 	}
 
 	return bound
+}
+
+// holdFree sets the error that a document places in place of e to err. It
+// holds a warning as [withIdentity] returns it. Each placement of e thus
+// holds the same pointer, by which [heldErrors.holds] finds the warning of
+// a collector. A collector does not hold an error that is not a warning,
+// so holdFree keeps such an error as it is. An [*Error] above it might be
+// the only one on its chain, and [problemOf] then takes a wrapper of e out
+// of the message.
+func (e *SourceError) holdFree(err error) {
+	if isWarning(err) {
+		err = withIdentity(err)
+	}
+
+	e.free = err
 }
 
 // placeable returns err with a [BindValue] binding replaced by the error
@@ -4103,10 +4118,12 @@ func (e *SourceError) addChild(n error, b binder, base childBase, detail bool) {
 		// binding does. It keeps each go-yaml error as it was, so a
 		// document that places it reads the token of that error.
 		if b.unplaced && !bound.adopted {
-			bound.free = child
+			free := child
 			if changed {
-				bound.free = base.rebase(placed, detail)
+				free = base.rebase(placed, detail)
 			}
+
+			bound.holdFree(free)
 		}
 	}
 

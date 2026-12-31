@@ -263,7 +263,7 @@ func AsErrors(err error) error {
 		return nil
 	}
 
-	if x, ok := err.(interface{ AsErrors() error }); ok { //nolint:errorlint // The node itself, not a chain search.
+	if x, ok := underIdentity(err).(interface{ AsErrors() error }); ok {
 		return x.AsErrors() //nolint:wrapcheck // The error rebuilds itself and keeps its type.
 	}
 
@@ -365,7 +365,7 @@ func remark(err error, sev severity) error {
 	}
 
 	if sev == severityError {
-		if x, ok := err.(interface{ AsErrors() error }); ok { //nolint:errorlint // The node itself, not a chain search.
+		if x, ok := underIdentity(err).(interface{ AsErrors() error }); ok {
 			return x.AsErrors() //nolint:wrapcheck // The error rebuilds itself and keeps its type.
 		}
 	}
@@ -1125,10 +1125,35 @@ func hasIdentity(err error) bool {
 	return err != nil && reflect.TypeOf(err).Kind() == reflect.Pointer
 }
 
+// withIdentity returns a warning that [hasIdentity] accepts for the warning
+// err. It returns a pointer as it is, and puts any other error below an
+// [*Error] that adds nothing to it. The mark of the warning stands below
+// that Error, on another Error or in a binding. [problemOf] thus never
+// reads the message of the warning from the added Error.
+func withIdentity(err error) error {
+	if hasIdentity(err) {
+		return err
+	}
+
+	return &Error{err: err}
+}
+
+// underIdentity returns the error below the [*Error] that [withIdentity]
+// put above it, and any other err as it is.
+func underIdentity(err error) error {
+	x, ok := err.(*Error) //nolint:errorlint // The node itself, not a chain search.
+	if ok && x.addsNothing() && x.fault == undeclared && x.severity == severityNone && x.headings == (wrapperText{}) {
+		return x.err
+	}
+
+	return err
+}
+
 // deliver hands each problem of err to every collector that ctx carries.
 // The error err is a warning bound as the call binds it. For a nil err,
 // deliver does nothing, and a ctx that does not carry a collector drops
-// err.
+// err. Each collector holds a warning as [withIdentity] returns it, so
+// [heldErrors.holds] finds the warning in the result of a hook.
 func deliver(ctx context.Context, err error) {
 	s := scopeOf(ctx)
 	if s == nil || isNothing(err) {
@@ -1136,6 +1161,9 @@ func deliver(ctx context.Context, err error) {
 	}
 
 	rows := rowsOf(err)
+	for i := range rows {
+		rows[i].err = withIdentity(rows[i].err)
+	}
 
 	for ; s != nil; s = s.outer {
 		s.w.keep(rows)

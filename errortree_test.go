@@ -3271,6 +3271,14 @@ func TestErrorTree_MessageContextAndPath(t *testing.T) {
 			want:     "$.a: bad a",
 			wantPath: "@.b",
 		},
+		"document binding of a wrapper around a value binding of an error without a pointer": {
+			// The binding does not add an Error of its own, so the whole
+			// text is the message.
+			node: niceyaml.NewErrorTree(
+				yamltest.Bind(t, source, check(niceyaml.BindValue(context.DeadlineExceeded))),
+			),
+			want: "check: context deadline exceeded",
+		},
 		"unbound located Error above a value binding of a warning": {
 			// The node reports the severity in Warning, so the message
 			// leaves out the label that the line of the binding holds.

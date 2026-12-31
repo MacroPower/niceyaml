@@ -735,6 +735,17 @@ func TestAsErrors(t *testing.T) {
 		))
 	})
 
+	t.Run("a collected warning of a type with a method of its own keeps its type", func(t *testing.T) {
+		t.Parallel()
+
+		warnings := niceyaml.NewWarnings()
+		niceyaml.WarnValue(warnings.Context(t.Context()), loadAsErrorsError{err: doc.Bind(legacy)})
+
+		got := niceyaml.AsErrors(warnings.Err())
+		require.IsType(t, loadAsErrorsError{}, got) //nolint:testifylint // The error itself, not a chain search.
+		require.EqualError(t, got, `cafe.yaml:3:1: $.legacyPricing~: deprecated field "legacyPricing"`)
+	})
+
 	t.Run("a strict validator fails on the warnings that it collected", func(t *testing.T) {
 		t.Parallel()
 
@@ -3175,6 +3186,119 @@ func TestWarnings_Context(t *testing.T) {
 		require.NoError(t, doc.Validate(ctx, oldSpec))
 		assert.Equal(t, "cafe.yaml:1:1: warning: $.spec~: old spec", inner.Err().Error())
 		require.NoError(t, outer.Err())
+	})
+
+	t.Run("a hook returns a warning in a value type", func(t *testing.T) {
+		t.Parallel()
+
+		seats := notedError{
+			notes: []string{"rule R1"},
+			err:   niceyaml.NewWarning("few seats", niceyaml.AtPath(paths.Current().Child("seats"))),
+		}
+		plain := notedError{notes: []string{"rule R2"}, err: errors.New("old layout")}
+		placed := notedError{
+			notes: []string{"rule R3"},
+			err:   doc.Bind(niceyaml.NewWarning("old spec", niceyaml.AtPath(paths.Current().Child("spec")))),
+		}
+		base := paths.Current().Child("spec")
+
+		moveErr := func(held *niceyaml.Warnings) error { return niceyaml.Rebase(held.Err(), base) }
+		moveEach := func(held *niceyaml.Warnings) error {
+			var moved []error
+
+			for warning := range held.All() {
+				moved = append(moved, niceyaml.Rebase(warning.Err, base))
+			}
+
+			return errors.Join(moved...)
+		}
+
+		seatsRow := "cafe.yaml:2:10: warning: $.spec.seats: rule R1: few seats"
+		bothRows := stringtest.JoinLF(
+			"cafe.yaml: 2 warnings",
+			"cafe.yaml:1:1: warning: $.spec: rule R2: old layout",
+			seatsRow,
+		)
+
+		tcs := map[string]struct {
+			move func(held *niceyaml.Warnings) error
+			err  string
+			want string
+			warn []error
+		}{
+			"one warning": {
+				warn: []error{seats},
+				move: moveErr,
+				want: seatsRow,
+			},
+			"one warning in a wrapper": {
+				warn: []error{seats},
+				move: func(held *niceyaml.Warnings) error {
+					return niceyaml.Rebase(fmt.Errorf("lint: %w", held.Err()), base)
+				},
+				want: "cafe.yaml:2:10: warning: $.spec.seats: lint: rule R1: few seats",
+			},
+			"one warning marked again": {
+				warn: []error{seats},
+				move: func(held *niceyaml.Warnings) error {
+					return niceyaml.Rebase(niceyaml.AsWarnings(niceyaml.AsErrors(held.Err())), base)
+				},
+				want: seatsRow,
+			},
+			"two warnings": {
+				warn: []error{seats, plain},
+				move: moveErr,
+				want: bothRows,
+			},
+			"a join of two warnings": {
+				warn: []error{errors.Join(seats, niceyaml.AsWarnings(plain))},
+				move: moveErr,
+				want: bothRows,
+			},
+			"each warning of a join on its own": {
+				warn: []error{errors.Join(seats, niceyaml.AsWarnings(plain))},
+				move: moveEach,
+				want: bothRows,
+			},
+			"one placed warning in a wrapper": {
+				warn: []error{placed},
+				move: func(held *niceyaml.Warnings) error { return fmt.Errorf("lint: %w", held.Err()) },
+				want: "lint: rule R3: cafe.yaml:1:1: warning: $.spec: old spec",
+			},
+			"one placed warning as an error": {
+				warn: []error{placed},
+				move: func(held *niceyaml.Warnings) error { return niceyaml.AsErrors(held.Err()) },
+				err:  "rule R3: cafe.yaml:1:1: warning: $.spec: old spec",
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				warnings := niceyaml.NewWarnings()
+
+				err := doc.Validate(warnings.Context(t.Context()), validatorOf(func(ctx context.Context) error {
+					held := niceyaml.NewWarnings()
+					for _, err := range tc.warn {
+						niceyaml.WarnValue(held.Context(ctx), err)
+					}
+
+					return tc.move(held)
+				}))
+				if tc.err == "" {
+					require.NoError(t, err)
+				} else {
+					require.EqualError(t, err, tc.err)
+				}
+
+				if tc.want == "" {
+					require.NoError(t, warnings.Err())
+				} else {
+					require.EqualError(t, warnings.Err(), tc.want)
+				}
+			})
+		}
 	})
 
 	t.Run("a nil collector leaves the context as it is", func(t *testing.T) {
