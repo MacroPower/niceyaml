@@ -25,7 +25,7 @@ var (
 	exampleProd string
 )
 
-// config is the type the merged document decodes into.
+// config is the type that the merged document decodes into.
 type config struct {
 	Terrace *struct {
 		Seats int `yaml:"seats"`
@@ -55,9 +55,10 @@ func main() {
 	base := niceyaml.NewSourceFromString(exampleBase, niceyaml.WithName("base.yaml"))
 	prod := niceyaml.NewSourceFromString(exampleProd, niceyaml.WithName("prod.yaml"))
 
-	// Pass the layers lowest first. A mapping merges key by key. A
-	// sequence or a scalar replaces what the layer below holds, and a null
-	// that a layer writes removes its key.
+	// Pass the lowest layer first, so that prod.yaml overrides base.yaml.
+	// A mapping merges key by key. A sequence or a scalar replaces the
+	// value of the layers below it. A null that a layer writes as ~ or null
+	// removes its key.
 	merged, err := niceyaml.NewSourceFromLayers(ctx, []*niceyaml.Source{base, prod})
 	if err != nil {
 		lipgloss.Println(p.PrintError(err))
@@ -68,7 +69,7 @@ func main() {
 	fmt.Println("\nPrint the merged document:")
 	lipgloss.Println(p.Print(merged.View()))
 
-	// The merged Source holds one document, as the Source of a file does.
+	// The merged Source holds one document, and Document returns its root.
 	doc, err := merged.Document()
 	if err != nil {
 		lipgloss.Println(p.PrintError(err))
@@ -87,8 +88,8 @@ func main() {
 	}
 
 	for _, node := range nodes {
-		// A mapping can hold keys from several layers, so trace scalars
-		// alone.
+		// A mapping can hold keys from several layers, so trace only
+		// scalars.
 		if node.Kind() != niceyaml.NodeScalar {
 			continue
 		}
@@ -138,15 +139,16 @@ func main() {
 		return
 	}
 
-	// The error binds in the environment, which reports neither a position
-	// nor an excerpt, because the program wrote its text.
+	// The error binds in the environment layer, whose positions are off. It
+	// shows the path of the value without a line number or an excerpt.
 	_, err = merged.Decode[config](ctx, rule)
 	lipgloss.Println(p.PrintError(err))
 
 	fmt.Println("\nDecode with an optional file:")
 
-	// No such file exists, so NewSourceFromFile returns a nil Source. A
-	// nil layer adds nothing, so the Source goes in as it is.
+	// The file user.yaml does not exist, so NewSourceFromFile returns a nil
+	// Source. NewSourceFromLayers skips a nil layer, so the program passes
+	// the Source without a check for nil.
 	user, err := niceyaml.NewSourceFromFile("user.yaml")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		lipgloss.Println(p.PrintError(err))
@@ -168,8 +170,8 @@ func main() {
 		return
 	}
 
-	// DecodeInto fills a value that already holds defaults, and a default
-	// survives where no layer sets its field.
+	// DecodeInto decodes into a value that already holds defaults. A field
+	// that no layer sets keeps its default.
 	cfg := config{Currency: "SEK"}
 
 	err = merged.DecodeInto(ctx, &cfg, rule)
@@ -183,13 +185,14 @@ func main() {
 	fmt.Printf("Terrace: %t, wifi: %s, currency: %s\n", cfg.Terrace != nil, cfg.Wifi.Network, cfg.Currency)
 }
 
-// appendMenu merges layers with the menu of each layer behind the menu of
-// the layer below it. It prints each dish with the file that wrote it.
+// appendMenu merges layers and appends the menu of each layer to the menu of
+// the layers below it. It prints each dish of the merged menu with the file
+// that wrote it.
 func appendMenu(ctx context.Context, layers ...*niceyaml.Source) error {
 	menu := paths.Doc().Child("menu")
 
 	// MergeAppend names the sequences that add their elements to the
-	// sequence below them. Every other sequence still replaces.
+	// sequence below them. Every other sequence replaces the one below it.
 	merged, err := niceyaml.NewSourceFromLayers(ctx, layers, niceyaml.MergeAppend(menu))
 	if err != nil {
 		return fmt.Errorf("merge layers: %w", err)
@@ -212,7 +215,7 @@ func appendMenu(ctx context.Context, layers ...*niceyaml.Source) error {
 		}
 
 		// The origin of an element lies in the file that wrote it, at the
-		// index the element has in that file.
+		// index that the element has in that file.
 		origin, err := dish.Origin()
 		if err != nil {
 			return fmt.Errorf("trace dish: %w", err)
@@ -224,11 +227,12 @@ func appendMenu(ctx context.Context, layers ...*niceyaml.Source) error {
 	return nil
 }
 
-// environment returns a layer of the values the program reads from its
-// environment, one of which is a secret.
+// environment returns a layer that stands for the values that a program reads
+// from its environment. It sets the given closing time and a password.
 func environment(ctx context.Context, closing string) (*niceyaml.Source, error) {
-	// Encode a map of the keys the environment sets. A struct writes each
-	// nil pointer field as null, which removes the value the files set.
+	// Encode a map that holds only the keys that the environment sets. For
+	// a struct, Marshal writes each nil pointer field without omitempty as
+	// null, and that null removes the value that the files set.
 	data, err := encoder.Marshal(ctx, map[string]any{
 		"hours": map[string]any{"close": closing},
 		"wifi":  map[string]any{"password": "kanelbulle"},
@@ -237,9 +241,10 @@ func environment(ctx context.Context, closing string) (*niceyaml.Source, error) 
 		return nil, fmt.Errorf("encode environment: %w", err)
 	}
 
-	// The program wrote this text, so a line of it names nothing the user
-	// can open. WithPositions(false) keeps the positions and the lines of
-	// this layer, and the password among them, out of every error.
+	// The program wrote this text, so the user cannot open it to find a
+	// line that an error names. WithPositions(false) keeps the positions
+	// and the lines of this layer out of every error. One of those lines
+	// holds the password.
 	env := niceyaml.NewSourceFromBytes(data,
 		niceyaml.WithName("environment"), niceyaml.WithPositions(false))
 
@@ -262,8 +267,9 @@ func closesBy8(ctx context.Context, n *niceyaml.Node) error {
 
 	closing, err := time.Parse("15:04", text)
 	if err != nil {
-		// Invalid declares the document at fault for a plain error, so a
-		// direct call of the check reports the fault as the decode does.
+		// A decode presumes the document at fault for a plain error of a
+		// validator, but a direct call of closesBy8 does not. Invalid
+		// declares the fault, so IsInvalid reports it for both.
 		return niceyaml.Invalid(err, niceyaml.AtPath(closePath))
 	}
 

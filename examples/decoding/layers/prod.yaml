@@ -9,7 +9,7 @@ menu:
   - Kaffe
   - Semla
 
-# This cafe has no terrace.
+# This cafe does not have a terrace, so the null removes the key.
 terrace: ~
 
 wifi:
