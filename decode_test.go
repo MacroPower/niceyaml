@@ -54261,9 +54261,10 @@ func TestDocument_Decode_TextOfTabAfterQuotedKey(t *testing.T) {
 func TestDocument_Decode_TextOfExplicitKeyAnchorAboveNode(t *testing.T) {
 	t.Parallel()
 
-	// A type that reads text gets an anchor that ends the line of the "?"
-	// of an explicit key, and a tag after it, on the line of the node.
-	// Go-yaml groups an anchor only with a scalar on its line. The lines
+	// The anchor and the tag of an explicit key can stand above its node, on
+	// the line of the "?" or below that line. A type that reads text gets
+	// them on the line of the node. Go-yaml groups an anchor only with a
+	// scalar on its line, and it misreads a tag above the node. The lines
 	// that held the properties stay, so the text keeps its line count, and
 	// go-yaml reads the text as the document reads it. The comment lines
 	// between the properties and the node stay above the node, and so do
@@ -54408,6 +54409,78 @@ func TestDocument_Decode_TextOfExplicitKeyAnchorAboveNode(t *testing.T) {
 		"comment line between a tag alone and an anchor in a flow mapping": {
 			input: "v: {? !t\n    # c\n    &k\n    a\n  : 1}\n",
 			want:  "{? \n    # c\n\n    &k !t a\n  : 1}\n",
+		},
+		"anchor below the indicator in a flow mapping": {
+			input: "v: {?\n    &x\n    a : 1}\n",
+			want:  "{? \n\n    &x a : 1}\n",
+		},
+		"anchor and tag on the line of the node below the indicator": {
+			input: "v: {?\n    &x\n    !!str a : 1}\n",
+			want:  "{? \n\n    &x !!str a : 1}\n",
+		},
+		"anchor after a binary tag without content below the indicator": {
+			input: "v: {?\n    !!binary\n    &x : 1}\n",
+			want:  "{? \n\n    &x !!binary \"\": 1}\n",
+		},
+		"anchor before a str tag without content below the indicator": {
+			input: "v: {?\n    &x\n    !!str : 1}\n",
+			want:  "{? \n\n    &x !!str \"\" : 1}\n",
+		},
+		"anchor and tag on lines of their own below the indicator": {
+			input: "v: {?\n    &x\n    !t\n    a : 1}\n",
+			want:  "{? \n\n\n    &x !t a : 1}\n",
+		},
+		"tag and anchor on lines of their own below the indicator": {
+			input: "v: {?\n    !t\n    &x\n    a : 1}\n",
+			want:  "{? \n\n\n    &x !t a : 1}\n",
+		},
+		"anchor below the indicator in a flow sequence": {
+			input: "v: [?\n    &x\n    a : 1]\n",
+			want:  "[{? \n\n    &x a : 1}]\n",
+		},
+		"anchor below the indicator in a block mapping": {
+			input: "v:\n  ?\n    &x\n    a\n  : 1\n",
+			want:  "? \n\n  &x a\n: 1\n",
+		},
+		"anchor below the indicator with a comment": {
+			input: "v: {? # c\n    &x\n    a : 1}\n",
+			want:  "{? # c\n \n    &x a : 1}\n",
+		},
+		"anchor with a comment below the indicator": {
+			input: "v:\n  ?\n    &x # c\n    a\n  : 1\n",
+			want:  "? \n   # c\n  &x a\n: 1\n",
+		},
+		"anchor below the indicator and a comment line": {
+			input: "v:\n  ?\n    # c\n    &x\n    a\n  : 1\n",
+			want:  "? \n  # c\n\n  &x a\n: 1\n",
+		},
+		"anchor below the indicator and an alias of it": {
+			input: "v: {?\n    &x\n    a : 1, b: *x}\n",
+			want:  "{? \n\n    &x a : 1, b: a}\n",
+		},
+		"tag alone below the indicator in a flow mapping": {
+			input: "v: {?\n    !t\n    a : 1, b: 2}\n",
+			want:  "{? \n\n    !t a : 1, b: 2}\n",
+		},
+		"tag alone below the indicator in a block mapping": {
+			input: "v:\n  ?\n    !t\n    \"a\"\n  : 1\n",
+			want:  "? \n\n  !t \"a\"\n: 1\n",
+		},
+		"tag alone below the indicator with a comment": {
+			input: "v: {? # c\n    !t\n    a : 1}\n",
+			want:  "{? # c\n \n    !t a : 1}\n",
+		},
+		"anchor below the indicator and two comments": {
+			input: "v: {? # c\n    # d\n    &x\n    a : 1}\n",
+			want:  "{? # c\n    # d\n \n    &x a : 1}\n",
+		},
+		"anchor below the indicator with a comment and a comment after the colon": {
+			input: "v:\n  ? # c\n    &x\n    a\n  : # d\n    1\n",
+			want:  "? # c\n\n  &x a\n: # d\n  1\n",
+		},
+		"tag below the indicator with a comment and a comment after the colon": {
+			input: "v: {? # c\n    !t\n    a\n    : # d\n    1}\n",
+			want:  "{? # c\n \n    !t a\n    : # d\n    1}\n",
 		},
 	}
 

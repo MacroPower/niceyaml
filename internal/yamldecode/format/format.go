@@ -7340,15 +7340,15 @@ func (f *Formatter) flowTagComment(n *ast.TagNode) string {
 	return f.tagLineComment(n)
 }
 
-// tagAboveNode reports whether the tag n ends the line of the "?" of an
-// explicit key and the node of n starts on a later line. The key can stand
-// in a block mapping or in a flow collection. An anchor between the tag
-// and its node can stand on either line, or on a line of its own. The node
-// can be a scalar or a flow collection. It reports false for a block
-// collection under n, which starts its own line in any layout.
+// tagAboveNode reports whether the tag n is the first property of an
+// explicit key and the node of n starts on a later line. The tag can stand
+// on the line of the "?" or below it. The key can stand in a block mapping
+// or in a flow collection. An anchor between the tag and its node can stand
+// on either line, or on a line of its own. The node can be a scalar or a
+// flow collection. It reports false for a block collection under n, which
+// starts its own line in any layout.
 func tagAboveNode(n *ast.TagNode) bool {
-	prev := n.Start.Prev
-	if prev == nil || prev.Type != token.MappingKeyType || prev.Position.Line != n.Start.Position.Line {
+	if !startsExplicitKey(n.Start) {
 		return false
 	}
 	value := n.Value
@@ -7362,10 +7362,12 @@ func tagAboveNode(n *ast.TagNode) bool {
 // formatTagAboveNode writes n, a tag that tagAboveNode reports. Go-yaml's
 // parser refuses a tag that ends the line of the "?" above the node of the
 // tag, as in "? !t\n  a\n: b", also with an anchor that ends a line between
-// the two. It reads "? !t\n  a" with the tag on a null key. Inside a flow
-// collection, go-yaml refuses that layout or reads another key from it. So
-// the formatter writes the tag, and such an anchor after it, on the line of
-// the node. The anchor goes before the tag, as joinTagNode writes them.
+// the two. It reads "? !t\n  a" with the tag on a null key. It also refuses
+// or misreads a tag on a line of its own below the "?", as in
+// "? \n  !t\n  a\n: b". Inside a flow collection, go-yaml refuses those
+// layouts or reads another key from them. So the formatter writes the tag,
+// and such an anchor after it, on the line of the node. The anchor goes
+// before the tag, as joinTagNode writes them.
 // The lines that held them stay, with their comments, so the text keeps
 // its line count, as formatAnchor does for an anchor before the tag. The
 // parser gives a comment line between the tag and the anchor to the
@@ -7898,7 +7900,10 @@ func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
 			f.spend(cm)
 		}
 		f.write(cm)
-		return commentAfterIndicator(indicator+node, lineBlanks(cm))
+		// The added line break is the one that commentAfterIndicator drops.
+		// A node can start with the empty line of a property that moved to
+		// a later line, and that line break remains.
+		return commentAfterIndicator(indicator+" \n"+node, lineBlanks(cm))
 	}
 	switch {
 	case startsWithLineBreak(node):
@@ -8523,7 +8528,7 @@ func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
 	}
 	// Go-yaml groups an anchor, and an anchor with a tag, only with a
 	// scalar on their line. So the formatter writes the properties of an
-	// explicit key that end the line of its "?" on the line of the node,
+	// explicit key that stand above its node on the line of the node,
 	// unless the node is a block collection.
 	// The lines that held them stay, with their comments, so the text
 	// keeps its line count. Only blanks stand before the anchor in its
@@ -8555,10 +8560,13 @@ func (f *Formatter) anchorWithValue(n *ast.AnchorNode, null *ast.NullNode, value
 }
 
 // liftedLines writes layout, the text from the "?" of an explicit key to
-// the node of the key without the properties that leave the line of the
-// "?". The line of the "?" keeps a space and its comment, and the lines
-// between keep their text without the blanks at their end. Go-yaml reads
-// a "?" that ends its line as a plain scalar, so the space stays.
+// the node of the key without the properties that move to the line of the
+// node. Each line before the last keeps its text without the blanks at its
+// end, and the first line then starts with one space. Go-yaml reads a "?"
+// that ends its line as a plain scalar, so the space remains. When the
+// formatter writes the comment on the line of the "?" before layout, the
+// line below that comment takes the space, as in
+// "{? # c\n \n    &x a : 1}".
 func liftedLines(layout string) string {
 	lines := strings.Split(layout, "\n")
 	for i, l := range lines[:len(lines)-1] {
@@ -8605,16 +8613,26 @@ func hasContent(n *ast.TagNode) bool {
 	return !ok || !outsideParse(null)
 }
 
-// propsAboveNode reports whether the anchor n stands on the line of the "?"
-// of an explicit key and value, its node, starts on a later line. It
-// reports false for a block collection, which starts its own line in any
-// layout. The parser refuses such a collection on the line of the
-// properties, as in "? &x !!map ? a", so the properties stay above it.
+// startsExplicitKey reports whether prop, the "!" of a tag or the "&" of an
+// anchor, is the first token after the `?` of an explicit key. Comments can
+// stand between the two.
+func startsExplicitKey(prop *token.Token) bool {
+	prev := prop.Prev
+	for prev != nil && prev.Type == token.CommentType {
+		prev = prev.Prev
+	}
+	return prev != nil && prev.Type == token.MappingKeyType
+}
+
+// propsAboveNode reports whether the anchor n is the first property of an
+// explicit key and value, its node, starts on a later line. The anchor can
+// stand on the line of the "?" or below it. It reports false for a block
+// collection, which starts its own line in any layout. The parser refuses
+// such a collection on the line of the properties, as in "? &x !!map ? a",
+// so the properties stay above it.
 func propsAboveNode(n *ast.AnchorNode, value ast.Node) bool {
-	prev := n.Start.Prev
 	tk := value.GetToken()
-	return prev != nil && prev.Type == token.MappingKeyType &&
-		prev.Position.Line == n.Start.Position.Line &&
+	return startsExplicitKey(n.Start) &&
 		tk != nil && tk.Position.Line > n.Start.Position.Line &&
 		!blockCollection(value)
 }

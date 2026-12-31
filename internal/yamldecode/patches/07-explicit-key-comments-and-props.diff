@@ -585,7 +585,7 @@
  }
  
  func (f *Formatter) formatAnchor(n *ast.AnchorNode) string {
-@@ -1275,8 +1578,94 @@
+@@ -1275,8 +1578,107 @@
  		return f.origin(n.Start) + trimmed + " " + text + name[len(trimmed):] +
  			f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(n.Value.GetComment())
  	}
@@ -616,7 +616,7 @@
 +	}
 +	// Go-yaml groups an anchor, and an anchor with a tag, only with a
 +	// scalar on their line. So the formatter writes the properties of an
-+	// explicit key that end the line of its "?" on the line of the node,
++	// explicit key that stand above its node on the line of the node,
 +	// unless the node is a block collection.
 +	// The lines that held them stay, with their comments, so the text
 +	// keeps its line count. Only blanks stand before the anchor in its
@@ -637,10 +637,13 @@
 +}
 +
 +// liftedLines writes layout, the text from the "?" of an explicit key to
-+// the node of the key without the properties that leave the line of the
-+// "?". The line of the "?" keeps a space and its comment, and the lines
-+// between keep their text without the blanks at their end. Go-yaml reads
-+// a "?" that ends its line as a plain scalar, so the space stays.
++// the node of the key without the properties that move to the line of the
++// node. Each line before the last keeps its text without the blanks at its
++// end, and the first line then starts with one space. Go-yaml reads a "?"
++// that ends its line as a plain scalar, so the space remains. When the
++// formatter writes the comment on the line of the "?" before layout, the
++// line below that comment takes the space, as in
++// "{? # c\n \n    &x a : 1}".
 +func liftedLines(layout string) string {
 +	lines := strings.Split(layout, "\n")
 +	for i, l := range lines[:len(lines)-1] {
@@ -667,16 +670,26 @@
 +	return !ok || !outsideParse(null)
 +}
 +
-+// propsAboveNode reports whether the anchor n stands on the line of the "?"
-+// of an explicit key and value, its node, starts on a later line. It
-+// reports false for a block collection, which starts its own line in any
-+// layout. The parser refuses such a collection on the line of the
-+// properties, as in "? &x !!map ? a", so the properties stay above it.
++// startsExplicitKey reports whether prop, the "!" of a tag or the "&" of an
++// anchor, is the first token after the `?` of an explicit key. Comments can
++// stand between the two.
++func startsExplicitKey(prop *token.Token) bool {
++	prev := prop.Prev
++	for prev != nil && prev.Type == token.CommentType {
++		prev = prev.Prev
++	}
++	return prev != nil && prev.Type == token.MappingKeyType
++}
++
++// propsAboveNode reports whether the anchor n is the first property of an
++// explicit key and value, its node, starts on a later line. The anchor can
++// stand on the line of the "?" or below it. It reports false for a block
++// collection, which starts its own line in any layout. The parser refuses
++// such a collection on the line of the properties, as in "? &x !!map ? a",
++// so the properties stay above it.
 +func propsAboveNode(n *ast.AnchorNode, value ast.Node) bool {
-+	prev := n.Start.Prev
 +	tk := value.GetToken()
-+	return prev != nil && prev.Type == token.MappingKeyType &&
-+		prev.Position.Line == n.Start.Position.Line &&
++	return startsExplicitKey(n.Start) &&
 +		tk != nil && tk.Position.Line > n.Start.Position.Line &&
 +		!blockCollection(value)
  }

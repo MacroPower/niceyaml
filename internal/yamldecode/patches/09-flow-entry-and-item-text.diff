@@ -800,15 +800,15 @@
 +	return f.formatCommentGroup(f.lineComment(n.Comment, n.Start))
 +}
 +
-+// tagAboveNode reports whether the tag n ends the line of the "?" of an
-+// explicit key and the node of n starts on a later line. The key can stand
-+// in a block mapping or in a flow collection. An anchor between the tag
-+// and its node can stand on either line, or on a line of its own. The node
-+// can be a scalar or a flow collection. It reports false for a block
-+// collection under n, which starts its own line in any layout.
++// tagAboveNode reports whether the tag n is the first property of an
++// explicit key and the node of n starts on a later line. The tag can stand
++// on the line of the "?" or below it. The key can stand in a block mapping
++// or in a flow collection. An anchor between the tag and its node can stand
++// on either line, or on a line of its own. The node can be a scalar or a
++// flow collection. It reports false for a block collection under n, which
++// starts its own line in any layout.
 +func tagAboveNode(n *ast.TagNode) bool {
-+	prev := n.Start.Prev
-+	if prev == nil || prev.Type != token.MappingKeyType || prev.Position.Line != n.Start.Position.Line {
++	if !startsExplicitKey(n.Start) {
 +		return false
 +	}
 +	value := n.Value

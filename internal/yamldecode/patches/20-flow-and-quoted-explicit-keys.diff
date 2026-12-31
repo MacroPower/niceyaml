@@ -233,7 +233,7 @@
  		var above *ast.CommentGroupNode
  		above, inside, after = splitFlowComment(n.Comment, n)
  		ret = f.formatCommentGroup(above)
-@@ -5384,13 +5563,13 @@
+@@ -5384,13 +5563,15 @@
  	return tk != nil && tk.Position.Line > n.Start.Position.Line && !blockCollection(value)
  }
  
@@ -247,10 +247,12 @@
 +// formatTagAboveNode writes n, a tag that tagAboveNode reports. Go-yaml's
 +// parser refuses a tag that ends the line of the "?" above the node of the
 +// tag, as in "? !t\n  a\n: b", also with an anchor that ends a line between
-+// the two. It reads "? !t\n  a" with the tag on a null key. Inside a flow
-+// collection, go-yaml refuses that layout or reads another key from it. So
-+// the formatter writes the tag, and such an anchor after it, on the line of
-+// the node. The anchor goes before the tag, as joinTagNode writes them.
++// the two. It reads "? !t\n  a" with the tag on a null key. It also refuses
++// or misreads a tag on a line of its own below the "?", as in
++// "? \n  !t\n  a\n: b". Inside a flow collection, go-yaml refuses those
++// layouts or reads another key from them. So the formatter writes the tag,
++// and such an anchor after it, on the line of the node. The anchor goes
++// before the tag, as joinTagNode writes them.
  // The lines that held them stay, with their comments, so the text keeps
  // its line count, as formatAnchor does for an anchor before the tag. The
  // parser gives a comment line between the tag and the anchor to the
@@ -279,14 +281,17 @@
  func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
  	indicator := f.keyIndicator(n.Start)
  	start := startToken(n.Value)
-@@ -5899,14 +6079,98 @@
+@@ -5899,14 +6079,101 @@
  	}
 +	if cm := f.unheldLineComment(n.Start); cm != nil && f.existsComment {
 +		if !f.written[cm] {
 +			f.spend(cm)
 +		}
 +		f.write(cm)
-+		return commentAfterIndicator(indicator+node, lineBlanks(cm))
++		// The added line break is the one that commentAfterIndicator drops.
++		// A node can start with the empty line of a property that moved to
++		// a later line, and that line break remains.
++		return commentAfterIndicator(indicator+" \n"+node, lineBlanks(cm))
 +	}
  	switch {
  	case startsWithLineBreak(node):

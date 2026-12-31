@@ -573,7 +573,7 @@
 +	return f.tagLineComment(n)
  }
  
- // tagAboveNode reports whether the tag n ends the line of the "?" of an
+ // tagAboveNode reports whether the tag n is the first property of an
 @@ -2411,7 +2678,7 @@
  // its line count, as formatAnchor does for an anchor before the tag.
  func (f *Formatter) formatTagAboveNode(n *ast.TagNode) string {
