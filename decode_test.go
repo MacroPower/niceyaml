@@ -49700,6 +49700,97 @@ func TestDocument_Decode_TextOfSpacedBase64(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfExplicitKeyWithCRLFBeforeColonLine(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets a CRLF at the end of the line of an
+	// explicit key when the document ends that line with one. The blank
+	// lines before the colon keep their CRLF line breaks too. That holds
+	// also after an alias, a quoted scalar, and a flow collection. A line
+	// break inside a quoted scalar becomes "\n". The text reads as the
+	// document reads.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"plain scalar": {
+			input: "? a\r\n: 2\r\n",
+			want:  "? a\r\n: 2\r\n",
+		},
+		"double-quoted scalar": {
+			input: "? \"a\"\r\n: 2\r\n",
+			want:  "? \"a\"\r\n: 2\r\n",
+		},
+		"single-quoted scalar": {
+			input: "? 'a'\r\n: 2\r\n",
+			want:  "? 'a'\r\n: 2\r\n",
+		},
+		"quoted scalar on two lines": {
+			input: "? \"a\r\n  b\"\r\n: 2\r\n",
+			want:  "? \"a\n  b\"\r\n: 2\r\n",
+		},
+		"quoted scalar on two lines before a lone line feed": {
+			input: "? \"a\r\n  b\"\n: 2\r\n",
+			want:  "? \"a\n  b\"\n: 2\r\n",
+		},
+		"flow sequence": {
+			input: "? [a]\r\n: 2\r\n",
+			want:  "? [a]\r\n: 2\r\n",
+		},
+		"flow mapping": {
+			input: "? {b: 1}\r\n: 2\r\n",
+			want:  "? {b: 1}\r\n: 2\r\n",
+		},
+		"alias": {
+			input: "z: &z 1\r\n? *z\r\n: 2\r\n",
+			want:  "z: &z 1\r\n? 1\r\n: 2\r\n",
+		},
+		"quoted scalar in a sequence key": {
+			input: "? - \"a\"\r\n: 2\r\n",
+			want:  "? - \"a\"\r\n: 2\r\n",
+		},
+		"tag and anchor": {
+			input: "? !!str &x \"a\"\r\n: 2\r\n",
+			want:  "? &x !!str \"a\"\r\n: 2\r\n",
+		},
+		"spaces after the key": {
+			input: "? \"a\"  \r\n: 2\r\n",
+			want:  "? \"a\"\r\n: 2\r\n",
+		},
+		"blank lines before the colon": {
+			input: "? [a]\r\n\r\n\r\n: 2\r\n",
+			want:  "? [a]\r\n\r\n\r\n: 2\r\n",
+		},
+		"nested mapping": {
+			input: "v:\r\n  ? \"a\"\r\n  : 1\r\n  ? [b]\r\n  : 2\r\n",
+			want:  "v:\r\n  ? \"a\"\r\n  : 1\r\n  ? [b]\r\n  : 2\r\n",
+		},
+		"explicit key in an explicit key": {
+			input: "? ? \"a\"\r\n  : 1\r\n: 2\r\n",
+			want:  "? ? \"a\"\r\n  : 1\r\n: 2\r\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, reread)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfQuotedScalarWithCRLF(t *testing.T) {
 	t.Parallel()
 

@@ -121,7 +121,7 @@
  		return strings.TrimRight(text, " \t") + strings.Repeat(" ", n.Start.Position.Column-1)
  	}
 @@ -2791,6 +2847,80 @@
- 	return trimmed + strings.Repeat("\n", breaks) + strings.Repeat(" ", colon.Position.Column-1)
+ 	return trimmed + strings.Repeat(lineBreakIn(gap), breaks) + strings.Repeat(" ", colon.Position.Column-1)
  }
  
 +// propsAboveFlowKey reports whether key, an implicit key of a flow

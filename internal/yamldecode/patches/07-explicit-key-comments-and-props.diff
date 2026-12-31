@@ -365,10 +365,12 @@
  // formatNullProps writes the tags and the anchors of n, a node that
  // nullKey reports, without their comments. It returns the first comment
  // of the tags, the anchors, and the null apart. The nodes share one line,
-@@ -919,14 +1163,34 @@
+@@ -919,16 +1163,36 @@
  // collection. So formatKey writes them from the line of the colon when the
  // text of the key does not end its line. The parser refuses a flow
- // collection with a colon on its line after the `?`.
+ // collection with a colon on its line after the `?`. Each line break that
+ // formatKey writes there is a CRLF when the document holds one between the
+ // key and the colon, as lineBreakIn returns it.
 -func (f *Formatter) formatKey(n *ast.MappingValueNode) string {
 +//
 +// When the text of the key ends its line, formatKey writes the indent of
@@ -413,7 +415,7 @@
 +		}
 +		return trimmed + "\n" + strings.Repeat(" ", key.Start.Position.Column-1)
  	}
- 	return trimmed + strings.Repeat("\n", breaks) + strings.Repeat(" ", colon.Position.Column-1)
+ 	return trimmed + strings.Repeat(lineBreakIn(gap), breaks) + strings.Repeat(" ", colon.Position.Column-1)
  }
 @@ -1021,7 +1289,7 @@
  			ret += f.origin(value.CollectEntry)

@@ -5160,7 +5160,9 @@ func isExplicitKey(key ast.Node) bool {
 // the line breaks out of the text of an alias name, a quoted scalar, and
 // the end of a flow collection. So formatKey writes them from the line of the colon when the
 // text of the key does not end its line. The parser refuses a flow
-// collection with a colon on its line after the `?`.
+// collection with a colon on its line after the `?`. Each line break that
+// formatKey writes there is a CRLF when the document holds one between the
+// key and the colon, as lineBreakIn returns it.
 //
 // When the text of the key ends its line, formatKey writes the indent of
 // the colon line after the line break, in place of any indent that the
@@ -5317,7 +5319,9 @@ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode)
 	}
 	colon := n.Start
 	last := colon.Prev
+	gap := colon.Origin
 	for last != nil && last.Type == token.CommentType {
+		gap = last.Origin + gap
 		last = last.Prev
 	}
 	if last == nil {
@@ -5340,7 +5344,7 @@ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode)
 		}
 		return trimmed + "\n" + strings.Repeat(" ", key.Start.Position.Column-1)
 	}
-	return trimmed + strings.Repeat("\n", breaks) + strings.Repeat(" ", colon.Position.Column-1)
+	return trimmed + strings.Repeat(lineBreakIn(gap), breaks) + strings.Repeat(" ", colon.Position.Column-1)
 }
 
 // propsAboveFlowKey reports whether key, an implicit key of a flow

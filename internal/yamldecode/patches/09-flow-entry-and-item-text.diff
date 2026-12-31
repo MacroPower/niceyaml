@@ -663,7 +663,7 @@
  	if breaks <= 0 {
  		key := n.Key.(*ast.MappingKeyNode)
 @@ -1283,6 +1674,36 @@
- 	return trimmed + strings.Repeat("\n", breaks) + strings.Repeat(" ", colon.Position.Column-1)
+ 	return trimmed + strings.Repeat(lineBreakIn(gap), breaks) + strings.Repeat(" ", colon.Position.Column-1)
  }
  
 +// isEmptyKey reports whether the key of n is the null that the parser
