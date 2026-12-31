@@ -2106,6 +2106,9 @@
 // the key removed, and a higher layer that sets a value there restores the
 // key with only that value.
 //
+// A `!!null` tag directly before such a null does not change what the null
+// does, so `proxy: !!null ~` removes its key like `proxy: ~`.
+//
 // A written null never adds its key. Where the layers below do not hold
 // the key, the merged document lacks it too, at any depth of a mapping
 // that the layer adds. A null of a higher layer keeps that key out as
