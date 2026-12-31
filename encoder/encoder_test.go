@@ -5729,6 +5729,10 @@ func TestMarshal_blockMisreadAST(t *testing.T) {
 			input: "--- >2-\n  first\n second\n",
 			want:  "\" first\\nsecond\"\n",
 		},
+		"indentation indicator of one space above a line without indentation": {
+			input: "--- |1\n x\ny\n",
+			want:  "\" x\\ny\\n\"\n",
+		},
 		"empty with the keep indicator": {
 			input: "a: |+\n",
 			want:  "a: \"\"\n",
