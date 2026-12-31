@@ -171,8 +171,9 @@ type payload struct {
 // [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing] too.
 //
 // A Set of a name that a reference document decides fails with a problem
-// that matches [paths.ErrReferenceAlias], as [Node.At] describes. A panic
-// of a marshaler fails the Apply, as [Doc.Apply] describes.
+// that matches [paths.ErrReferenceAlias], as the Edits section of the
+// package documentation describes. A panic of a marshaler fails the Apply,
+// as [Doc.Apply] describes.
 func (n *Node) Set(ctx context.Context, v any, opts ...SetOption) error {
 	if s, ok := n.d.queues(n, v, opts); ok {
 		return n.d.queueSet(ctx, n, v, s)

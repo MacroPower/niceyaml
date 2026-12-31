@@ -1144,12 +1144,11 @@ func (n note) written() *note {
 }
 
 // callDetails returns the details that name calls for a problem bound at
-// s, by the rule of the Errors section of the package documentation. Each
-// names a call. It holds the label of the Apply of the call, what the call
-// does, and the paths that the caller gave it, as in "v1 moves $.a to
-// $.b". The first names the call that wrote the value at s, as the writer
-// of s holds it. The next names the call that runs, unless the first names
-// it already.
+// s. Each names a call. It holds the label of the Apply of the call, what
+// the call does, and the paths that the caller gave it, as in "v1 moves
+// $.a to $.b". The first names the call that wrote the value at s, as the
+// writer of s holds it. The next names the call that runs, unless the
+// first names it already.
 //
 // A detail says "from this value" where s is the site of a value that its
 // call replaced. For the call that wrote the value at s, that is where s

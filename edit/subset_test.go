@@ -198,6 +198,14 @@ func TestNew_Unsupported(t *testing.T) {
 			// Control.
 			before: stringtest.LinesLF("a: !<tag:example.com,2000:str> {k: 1}"),
 		},
+		"string tag on a mapping": {
+			before:    stringtest.LinesLF("a: !!str {a: 1}", "b: 1"),
+			construct: edit.ConstructConvertingTag,
+			err: stringtest.JoinLF(
+				"test.yaml:1:4: $.a: this program does not edit a document with a tag that converts a collection, such as !!str",
+				"`-- remove the tag !!str, or write the value as a quoted string",
+			),
+		},
 		"int tag on an anchored sequence": {
 			before:    stringtest.LinesLF("a: !!int &x [1]", "b: 1"),
 			construct: edit.ConstructConvertingTag,

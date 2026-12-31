@@ -344,6 +344,8 @@ func TestDoc_Changes_ByteOrderMark(t *testing.T) {
 		// The index of the document in text.
 		doc int
 		fn  edit.Func
+		// The text of the document after the Apply, when set.
+		want string
 	}{
 		"new entry before the mark of the next document": {
 			text: stringtest.LinesLF("a: 1", "\ufeff---", "a: 2"),
@@ -358,6 +360,16 @@ func TestDoc_Changes_ByteOrderMark(t *testing.T) {
 			fn: func(_ context.Context, n *edit.Node) error {
 				return n.At(paths.Current().Child("a")).Remove()
 			},
+			want: stringtest.LinesLF("# c", "\ufeffb: 3"),
+		},
+		"removal of the text after a mark": {
+			// The edit does not keep a byte after the mark, so the text
+			// leaves the mark out.
+			text: stringtest.JoinLF("# c", "\ufeffa: 1"),
+			fn: func(_ context.Context, n *edit.Node) error {
+				return n.At(paths.Current().Child("a")).Remove()
+			},
+			want: stringtest.JoinLF("# c", "{}"),
 		},
 		"set on the line of a mark": {
 			text: stringtest.LinesLF("a: 1", "...", "# c", "\ufeffa: 2"),
@@ -390,6 +402,10 @@ func TestDoc_Changes_ByteOrderMark(t *testing.T) {
 
 			assert.NotEmpty(t, d.Changes())
 			requireChanges(t, src, d)
+
+			if tc.want != "" {
+				assert.Equal(t, tc.want, d.Text())
+			}
 		})
 	}
 }

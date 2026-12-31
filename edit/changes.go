@@ -40,43 +40,18 @@ type Change struct {
 // its Start and its End. Applying the Changes of every Doc that [FileText]
 // takes to that text gives the text that FileText returns.
 //
-// Changes reads from the origin of each byte which bytes the edits kept in
-// place, in the order of the user's text. It leaves those bytes out of the
-// Changes. No Change starts or ends with bytes that match the bytes of the
-// user's text that it replaces. So a Set back to the old value does not
-// leave a Change. A Set of one scalar changes no more than the scalar and
-// keeps the comment after it. A Set of 2 to 20 inserts "0" after the 2.
+// The Changes leave out the text around an edit. So a Set back to the old
+// value does not leave a Change. A Set of one scalar changes no more than
+// the scalar and keeps the comment after it. A Set of 2 to 20 inserts "0"
+// after the 2.
 //
-// An edit can write bytes with the origins of other bytes, as
-// [Node.SetKey] does when it keeps the rest of an entry. The origins then
-// place those bytes away from the text that reads as the user wrote it. So
-// Changes also diffs the lines of the user's text against the lines of the
-// document. It splits the text where the two lists of replacements agree.
-// Between two such splits, it takes the list that removes and writes fewer
-// bytes, and the origins win a tie. Edits that rebuild an entry from the
-// origins of another entry thus do not leave a Change where the text reads
-// as the user wrote it. A Set of a scalar inside that entry changes no
-// more than the scalar.
-//
-// A Change can therefore cover bytes that the edits kept, where fewer
-// replaced bytes give the same text. Two Changes in a row never write back
-// the user's text from the start of the first to the end of the second,
-// with the kept bytes between them.
-//
-// Changes reads the text as the edits leave it, and not the calls that
-// made it. One Change can hold the writes of several calls or Applies. A
-// Move past other text reads as a deletion at one place and an insertion
-// at another. The pair holds the moved text, or the text that the Move
-// passed when that text gives fewer replaced bytes. A Move that keeps its
-// order relative to the kept text can keep its bytes in place and change
-// only the text around them. [Doc.Removals] names the values of the user's
-// text that the calls record as removed. A program that needs the Changes
-// of each Apply reads them after each one and compares them.
-//
-// A Change can take bytes that the edits kept, so that each Range starts
-// and ends where a position of the user's text points. The bytes of a
-// rune, a "\r\n", or a byte order mark and the line break before it can
-// thus fall inside a Change.
+// Changes compares the text as the edits leave it with the user's text,
+// and not the calls that made it. One Change can hold the writes of
+// several calls or Applies. A Move past other text can read as a deletion
+// at one place and an insertion at another. [Doc.Removals] names the
+// values of the user's text that the calls record as removed. A program
+// that needs the Changes of each Apply reads them after each one and
+// compares them.
 //
 // During an Apply, Changes reads the text as [Doc.Text] does.
 func (d *Doc) Changes() []Change {
@@ -131,6 +106,10 @@ func (d *Doc) Changes() []Change {
 
 	add(end, len(cur))
 
+	// An edit can write bytes with the origins of other bytes, as
+	// Node.SetKey does when it keeps the rest of an entry. The origins then
+	// miss text that reads as the user wrote it, and the diff of the lines
+	// finds that text.
 	reps = cheaper(reps, lineReplacements(src, d.start, text[d.start:end], cur))
 
 	changes := make([]Change, 0, len(reps))

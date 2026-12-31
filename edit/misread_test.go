@@ -194,6 +194,10 @@ func TestNew_GoYAMLReading(t *testing.T) {
 		"core tag on a number with a leading zero": {
 			text: "a: !!int 017\n",
 		},
+		"plain number with a leading zero": {
+			// Go-yaml reads the octal number 8, and YAML reads 10.
+			text: "a: 010\n",
+		},
 		"block scalar with strip chomping whose last line ends with spaces": {
 			text: stringtest.LinesLF("m:", "  a: |-", "    x  ", "z: 1"),
 		},

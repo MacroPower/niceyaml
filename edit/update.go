@@ -95,18 +95,12 @@ import (
 // that the place holds, Update ignores the options.
 //
 // Update is one call, so the details of its problems name it, as in "the
-// edit updates $.server". Its checks of the model and of the whole text
-// run once for all its edits. Update parses the text once for each run of
-// scalars that it replaces with scalars. It also parses the text once for
-// each removal of entries or items of one collection. So the time of such
-// changes grows with the size of the text plus their number.
-//
-// Each other edit parses the whole text, such as an insert, a new entry,
-// or a value of another kind. So the time of an Update that adds many
-// entries or items grows with their number times the size of the text. So
-// does the time of an Update that removes entries or items between many
-// values that it changes. The time of the same calls of Remove, Insert,
-// and Set grows that way too.
+// edit updates $.server". The time of an Update that replaces scalars with
+// scalars grows with the size of the text plus their number. So does the
+// time of an Update that removes entries or items of one collection. Each
+// insert and each new entry parses the whole text. So the time of an
+// Update that adds many entries or items grows with their number times the
+// size of the text.
 //
 // [Doc.Removals] lists each entry and each item of the user's text that
 // Update removes as [Node.Remove] removes it. Where a value takes its part

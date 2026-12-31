@@ -3395,6 +3395,20 @@ func TestDoc_Apply(t *testing.T) {
 			err: "test.yaml:3:1: $: the edit sets $.n, which leaves <<: *x at 3:1 reading a value other than a mapping, " +
 				"and cafe does not merge a value other than a mapping",
 		},
+		"set beside a merge key of a scalar, which its own decode rejects": {
+			// The edits do not repair the merge key, so the document is at
+			// fault and the error does not match ErrEngine.
+			before: stringtest.LinesLF("m:", "  <<: 1", "z: 1"),
+			path:   paths.Doc().Child("z"),
+			fn:     set(2),
+			err:    "test.yaml:2:7: $.m.<<: expected mapping, got integer",
+		},
+		"removal of a mapping whose merge key of a scalar its own decode rejects": {
+			before: stringtest.LinesLF("m:", "  <<: 1", "z: 1"),
+			path:   paths.Doc().Child("m"),
+			fn:     remove,
+			want:   "z: 1\n",
+		},
 		"document that its own decode rejects": {
 			before: mergeLists(9),
 			path:   paths.Doc(),

@@ -611,7 +611,9 @@ func (d *Doc) removePlace(p *place) error {
 // placement at, when the arguments of the move decide it whatever the text
 // holds. The problem matches [ErrUsage]. A message names the value that
 // moves as name and the move as named. MoveUsage returns nil for a move
-// that the text decides.
+// that the text decides. An alias on the path of target can lead to the
+// mapping of the entry that moves, and a [Before] can then name that
+// entry. The text decides that problem.
 func (n *Node) moveUsage(target paths.Path, at placement, name, named string) error {
 	d := n.d
 	last, keyed := n.path.Last()

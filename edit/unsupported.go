@@ -57,9 +57,7 @@ const (
 	// "!!str &x {a: 1}".
 	ConstructConvertingTag
 	// ConstructTagKind is the tag "!", or one of the tags !!set, !!omap,
-	// and !!pairs, in the shorthand form, in the verbatim form, as in
-	// "!<tag:yaml.org,2002:set>", or under a %TAG handle that maps to
-	// "tag:yaml.org,2002:", as in "!e!set".
+	// and !!pairs, as in "!!set {a: null}".
 	ConstructTagKind
 	// ConstructReusedAnchor is an anchor name that the document defines
 	// twice, or that it defines and aliases while a reference document
@@ -70,7 +68,7 @@ const (
 	ConstructRecursiveAlias
 	// ConstructKeyProperties is an alias as a mapping key or inside one, or
 	// an anchor or a tag on a key, as in "*k : v", "[*k]: v", "&k a: v",
-	// and "&q <<: *s".
+	// and "&q <<: *s". The tag !!merge on a << key is not one.
 	ConstructKeyProperties
 	// ConstructAnchoredEmpty is an anchor on an empty value or an empty
 	// item, as in "a: &x".
@@ -79,24 +77,13 @@ const (
 	// or with a "\r" alone.
 	ConstructLineBreaks
 	// ConstructKeyText is a key that a decode reads as another value than
-	// its text, as 0x10 reads as 16, or that reads as the null value, as
-	// null and ~ do. A call that reaches the entry of such a key fails
-	// with it, other than a Remove of the entry. Such a key in the YAML of
-	// a value that a Set writes is one as well, and its problem has
-	// InValue set. So is a key of another kind than a string that a SetKey
-	// writes as such text. For example, SetKey writes the float 1.0 as
-	// 1.0, which reads as 1.
+	// its text, as 0x10 reads as 16, or that reads as the null value, as ~
+	// does. A Remove of the entry of such a key passes.
 	ConstructKeyText
 	// ConstructMergeForm is a << merge key in another form than one alias
 	// of an anchored mapping of the document without a merge key of its
-	// own. Such forms are a sequence of aliases, a mapping written in
-	// place, a scalar, an empty value, and a tag on the value or on the
-	// key. An alias of a mapping that holds a merge key is one too, and so
-	// is a mapping with two merge keys. So is a merge key that a call
-	// leaves reading something other than a mapping. A merge key in the
-	// YAML of a value that a Set writes is one as well, and its problem
-	// has InValue set. A merge key whose value is one alias of a reference
-	// document is not such a form.
+	// own, as in "<<: [*a, *b]". A tag on the merge key makes it such a
+	// form too. One alias of a reference document is not such a form.
 	ConstructMergeForm
 	// ConstructMergeKeys is a change to the keys of a merging mapping that
 	// hides or reveals an entry that its merge key brings in.
@@ -106,10 +93,11 @@ const (
 	// documents repeats the key << too.
 	ConstructRepeatedKey
 	// ConstructExplicitKey is an entry with an explicit key, which the
-	// indicator "?" opens.
+	// indicator "?" opens. A Remove of the entry passes.
 	ConstructExplicitKey
 	// ConstructBlockScalar is a change to the string of a block scalar of
-	// the user's text.
+	// the user's text. A line that a call adds after a scalar that ends the
+	// file without a final newline is such a change.
 	ConstructBlockScalar
 	// ConstructFlowLayout is a comment inside a flow collection, a pair
 	// without braces in a flow sequence, or a Move of a block value into a

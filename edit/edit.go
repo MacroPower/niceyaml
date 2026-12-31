@@ -23,29 +23,15 @@ import (
 
 var (
 	// ErrEngine indicates an edit that the engine cannot write so that the
-	// text reads as the calls ask. It marks a bug in the engine, and it
-	// also marks go-yaml behavior that the engine cannot avoid. Go-yaml's
-	// parser can refuse the edited text without its comments, misread it,
-	// or panic on it. Go-yaml's decoder can refuse it. Go-yaml's encoder
-	// can write text that go-yaml's decoder reads as another value. It can
-	// also write a character that YAML does not allow in a text, or both
-	// "\n" and "\r\n" line breaks for YAML of one kind. A call can also
-	// move a byte order mark to a place where the tokenizer of the
-	// [niceyaml.Source] drops it. Go-yaml reads such a mark as text. The
-	// engine wrote that text, so the call fails with ErrEngine. The
-	// message names go-yaml in each of those cases.
+	// text reads as the calls ask. It marks a bug in the engine, or go-yaml
+	// behavior that the engine cannot avoid, and the message then names
+	// go-yaml. A call that writes a key with a byte that is not UTF-8 fails
+	// with ErrEngine too, because YAML does not have an escape for that
+	// byte.
 	//
-	// YAML does not have an escape for a byte that is not UTF-8. So a key
-	// with such a byte that a call writes for a name, as [Node.SetKey]
-	// does, keeps the byte as it is. That call fails with ErrEngine too,
-	// and the message names the byte.
-	//
-	// ErrEngine also indicates new text that differs from the model of the
-	// calls of an Apply, as the Transactions section of the package
-	// documentation describes. It also indicates a call that the model
-	// cannot take. The error binds where the user's text holds the value
-	// that differs, or at the place of the call, as the Errors section of
-	// the package documentation describes. An error that matches ErrEngine
+	// The error binds where the user's text holds the value that reads
+	// otherwise, or at the place of the call, as the Errors section of the
+	// package documentation describes. An error that matches ErrEngine
 	// never matches [ErrUnsupported].
 	ErrEngine = errors.New("the engine cannot write this edit")
 
@@ -85,9 +71,7 @@ var (
 	// [go.jacobcolvin.com/niceyaml.IsInvalid] reports false for the error.
 	// Each of these calls also fails at a place that does not hold a
 	// value, where the call otherwise does nothing. The exceptions are a
-	// Set and an Update, which write a value there. A Before or an After
-	// can name the entry that moves through an alias of the document. The
-	// document decides that problem, so its error does not match ErrUsage.
+	// Set and an Update, which write a value there.
 	ErrUsage = errors.New("the program passes an argument that the package does not take")
 
 	// ErrValue indicates a Go value of [Node.Set] or [Node.Insert] that
@@ -147,22 +131,15 @@ var (
 	// the places of another path with [Node.Nodes] instead.
 	ErrNested = errors.New("Apply runs inside another Apply of the Doc")
 
-	// ErrEnded indicates an edit or a decode through a [Node] after the
-	// Apply that gave the node returned. [Node.Exists] and [Node.Nodes]
-	// return the error then, and so does each method of the node that
-	// edits or decodes. The error binds nowhere, and
+	// ErrEnded indicates a call through a [Node] after the Apply that gave
+	// the node returned, as [Node] describes. The error binds nowhere, and
 	// [go.jacobcolvin.com/niceyaml.IsInvalid] reports false for it.
 	ErrEnded = errors.New("the Apply that gave the node has returned")
 
 	// ErrDisplaced indicates a call through a [Node] that lost its place
-	// to an earlier edit of the Apply, as [Node] describes. The edit
-	// removed the place, or it made the path of the node read another
-	// value. [Node.Exists] returns the error then, and so does a
-	// [Node.Nodes] of an `@` path. So does each method of the node that
-	// edits or decodes. [Doc.Apply] does not call its Func for a node that
-	// lost its place to an earlier call. A [Func] that loops over the
-	// nodes it kept can thus skip each node whose Exists returns the
-	// error. The error binds as [Node] describes, and
+	// to an earlier edit of the Apply, as [Node] describes. A [Func] that
+	// loops over the nodes it kept can skip each node whose Exists returns
+	// the error. The error binds in the user's text, and
 	// [go.jacobcolvin.com/niceyaml.IsInvalid] reports true for it.
 	ErrDisplaced = errors.New("the node lost its place to an earlier edit")
 
@@ -281,16 +258,13 @@ func (e *sentinelError) DetachErrors(detach func(error) error) error {
 // [Doc.Apply] selects. An error fails the Apply, and an error without a
 // location binds at the value of n.
 //
-// A panic that leaves a call of the Func fails the Apply with an error
-// that holds a [*niceyaml.PanicError], as Doc.Apply describes. That error
-// binds at the value of n too, even for a panic in a write through another
-// node. Its message holds the value of the panic, as in "the edit
-// panicked: boom".
+// A panic that leaves a call of the Func fails the Apply, as [Doc.Apply]
+// describes.
 //
 // An edit through a [Node] parses and checks the whole text, unless the
-// edit waits for the edits after it, as [Doc.Apply] describes. Apply
-// checks ctx between calls, not inside one. A Func that makes many edits
-// in one call should check ctx between them and return its error.
+// edit waits for the edits after it, as Doc.Apply describes. Apply checks
+// ctx between calls, not inside one. A Func that makes many edits in one
+// call should check ctx between them and return its error.
 type Func func(ctx context.Context, n *Node) error
 
 // Option configures a [Doc].
@@ -328,26 +302,13 @@ func WithAppName(name string) Option {
 }
 
 // WithProtected is an [Option] that protects the value at each of ps, a
-// `$` path of names and indexes, and every value inside it. Each Apply
-// protects the node of the text that each path reaches when it starts,
-// through an alias or a `<<` merge key too, whichever path names the node.
-//
-// A path of [Doc.Apply] that selects more than one value, such as `.*` or
-// `..name`, passes over each protected value and each value inside one. A
-// path of names and indexes selects such a value as it selects any other.
-//
-// A [Func] cannot set, rename, move, or remove a protected value or a
-// value inside one. It cannot write the comments of such a value either,
-// and it cannot set, move, or remove a value that holds one. An Apply also
-// protects a path that does not hold a value when the Apply starts, as the
-// Apply found the path. So a call that creates a value there fails. A path
-// that a reference document decides protects the alias or the mapping
-// whose lookup reads that document, as a value that holds the protected
-// value.
+// `$` path of names and indexes, and every value inside it. A [Func]
+// cannot change, remove, or create such a value through any path. A path
+// of [Doc.Apply] that selects more than one value passes over it. The
+// Protected Values section of the package documentation gives the rules.
 //
 // Each WithProtected adds to the paths before it. An Apply with
-// [WithoutProtection] runs without the protection. The Protected Values
-// section of the package documentation gives the rules.
+// [WithoutProtection] runs without the protection.
 func WithProtected(ps ...paths.Path) Option {
 	return func(c *config) {
 		c.protected = append(c.protected, ps...)
@@ -737,14 +698,11 @@ type Removal struct {
 // document that holds YAML outside the subset that the engine edits, which
 // the Supported YAML section of the package documentation lists. The
 // problem of that refusal matches [ErrUnsupported]. The error of New holds
-// a problem for each instance that it refuses, as that section describes.
+// a problem for each instance that it refuses.
 //
-// New takes an empty document, which [niceyaml.Node.IsEmpty] reports, such
-// as an empty text or a text of comments alone. Its root does not hold a
-// value, so a [Func] writes the first value with [Node.Set], as the Empty
-// Documents section of the package documentation describes. Go-yaml's
-// parser reads an empty value under a tag, so New takes "!t" with that
-// value as its root.
+// New takes an empty document, such as an empty text or a text of comments
+// alone. A [Func] writes its first value with [Node.Set], as the Empty
+// Documents section of the package documentation describes.
 //
 // New takes a document of [niceyaml.NewSourceFromLayers], whose
 // [niceyaml.Source.Layers] are not empty. Its Doc edits the merged text,
@@ -957,130 +915,53 @@ func headerEnd(src *niceyaml.Source, line int) int {
 // selects the places that Apply selects. All the edits of one Apply then
 // pass or fail together.
 //
-// The one call for each place covers the places that path selects. It does
-// not cover the nodes that [Node.At] returns. Those nodes can reach the
-// same text in two calls. The nodes at `@.retries` reach one value when
-// path selects each mapping that merges one anchored mapping. An fn that
-// sets that value from the value that it reads then edits it one time for
-// each such mapping. [Node.Own] returns the same path for those nodes, so
-// fn can keep the paths that it edited and skip the later calls.
+// Two calls can still reach one value through [Node.At], when an alias or
+// a `<<` merge key shares the value. A Func that sets such a value from
+// the value that it reads must edit it one time, as [Node.Own] describes.
 //
 // A [niceyaml.Source] that [niceyaml.WithAllowDuplicateKeys] gives can
 // hold two entries of one key in a mapping. A path of the key selects the
 // last of them, as a decode reads it. A selector that selects more than
 // one value, such as `.*`, `..*`, or `..name`, selects each entry of the
-// key that it selects, so each takes a call. The selectors after it read
-// below each such entry. The node of an entry that a later entry hides has
-// the path of its key too, and an `@` path of [Node.At] reads below that
-// entry. So the node reads the values of its own entry. A call that edits
+// key. The node of an entry that a later entry hides has the path of its
+// key too, but it reads the value of its own entry. An `@` path of
+// [Node.At] from that node reads below that entry. A call that edits
 // either entry fails with [ErrUnsupported], as [ConstructRepeatedKey]
 // names it.
 //
-// [Node.Own] returns the path of the key for the node of a hidden entry.
-// It can return that path for the node of the last entry too, so fn cannot
-// distinguish those entries by Own.
+// Apply calls fn only on places that hold a value. The root of an empty
+// document is the one exception. The path `$` selects it, so fn writes the
+// first value there, as the Empty Documents section of the package
+// documentation describes.
 //
-// Apply calls fn only on places that hold a value. A recursive selector
-// thus does not select a place below a tag that converts a collection,
-// such as !!str. A decode does not read the collection under that tag as a
-// collection. The root of an empty document is the one place without a
-// value that a path selects. The path `$` selects it, so fn writes the
-// first value there, and no other path selects a place. A `$` path of
-// [WithProtected] protects the root, so `$` then selects it only in an
-// Apply with [WithoutProtection].
+// A path that selects more than one value passes over the protected values
+// of [WithProtected], unless the Apply runs with [WithoutProtection]. A
+// path of names and indexes alone selects a protected value, but each edit
+// there fails with [ErrProtected]. The Protected Values section of the
+// package documentation gives the rules.
 //
-// In an Apply without [WithoutProtection], a path that selects more than
-// one value, such as `.*`, `[*]`, `..name`, or `..*`, passes over each
-// place that is a protected value of [WithProtected] or lies inside one. A
-// path of names and indexes alone selects such a place when it holds a
-// value, so fn runs there and can read the value. Each edit that fn makes
-// there fails with an error that matches [ErrProtected], as an edit
-// through [Node.At] fails. So when WithProtected protects `$.apiVersion`,
-// an Apply at `$.apiVersion` whose fn sets the value fails. The same Apply
-// at `$.*` calls fn on each other value of the root and passes.
+// Each call sees the edits of the calls before it. Apply skips each place
+// that an earlier call removed, either directly or by replacing a value
+// above it.
 //
-// Each call sees the edits of the calls before it. A read after the write
-// of an earlier call thus reads the written value, through an alias too.
-// The calls act in order, so a later call can edit a value that an earlier
-// call edited, through any path. Apply skips each place that an earlier
-// call removed, either directly or by replacing a value above it.
+// Apply parses and checks the text after each write. It returns the first
+// problem, bound in the user's text, and a failed Apply leaves the Doc as
+// it found it. The Transactions section of the package documentation
+// describes which problems fn can handle, and which ones fail the Apply
+// whatever fn returns.
 //
-// When a method of [Node] finds a problem before it writes, it returns the
-// problem to fn and leaves the Doc as it found it. The Apply fails with
-// that problem only when fn returns it or when the problem matches
-// [ErrEngine]. So fn can skip the edit or try another.
-//
-// After the write of each call, Apply parses the text and checks it. The
-// text must hold the values of a model of the calls, and each alias must
-// read the value that the model holds at its place. Otherwise the call
-// fails with [ErrEngine] at the first difference. A call also fails with
-// ErrEngine when it moves a byte order mark to a place where the tokenizer
-// of the Source drops it, such as the start of the text. A call that
-// writes YAML that the engine does not edit fails with [ErrUnsupported],
-// as the Supported YAML section of the package documentation lists it. A
-// Set of a new key after a block scalar that ends the text without a line
-// break is one such call. The lines that it adds change the string of the
-// scalar. A read does not write, so it never fails that check.
-//
-// The method of such a call returns nil and leaves the Doc as it found it.
-// So the reads and the calls after it find the text before it. The Apply
-// fails with the problem of the check whatever fn returns. The problem
-// names the call that failed the check.
-//
-// A Set of some values waits, so that Apply parses and checks the text
-// once for many Sets. Such a Set writes a Go bool, number, or string in
-// place of a scalar on one line of a block collection. The text must not
-// hold an anchor, an alias, or a `<<` merge key, and the Doc must not have
-// a marshaler of [WithMarshalers]. The edit of the Set waits until a later
-// call edits the text or a read reaches a value that a waiting Set writes.
-// An error of fn and the return of the last call end the wait too, and so
-// do [Doc.Text] and the other methods of the Doc. The time of each Set
-// that waits does not grow with the number of Sets that wait before it. So
-// the time of an Apply that sets each of many such scalars grows about
-// linearly with the size of the text and the number of Sets.
-//
-// When the check of the waiting Sets fails, they run again one at a time
-// until one of them fails. The problem thus names the Set that failed the
-// check, as it does for a Set that does not wait. Apply can thus call fn
-// again after the call of that Set, before the Apply fails.
-//
-// The text and the error of the Apply are the same whether a Set waits or
-// not, unless ctx ends during the Apply or a later call of fn panics. A
-// panic fails the Apply without the check of the Sets that wait. Apply
-// checks ctx before each Set that runs again after the first. When ctx has
-// ended, Apply fails with its error. Suppose that ctx ends after the call
-// of a failing Set, and that the Set is not the first that waits. Then the
-// Apply fails with the error of ctx. On a Doc whose Sets do not wait, it
-// fails with the problem of the Set.
-//
-// After the last call, Apply checks the text. The text must decode, and it
-// must hold the values of the model, as the package documentation
-// describes. A difference from the model shows a bug in the engine or a
-// misread of go-yaml. Its error matches [ErrEngine] and binds where the
-// user's text holds the value that differs.
-//
-// Each call that does not wait parses and checks the whole text that it
-// leaves. So the cost of a path that selects several places grows with the
-// number of such calls times the size of the text. A rename of each key of
-// a text of 400 keys, 3.7 KiB, took 0.5 s and allocated more than 900 MiB.
-// A Set of each of 800 counts in 130 KiB of text, half of the default byte
-// limit, took 15.9 s when each Set parsed and checked the text. The Sets
-// that wait parse and check it once, so a similar Apply took 0.12 s.
-//
-// An Apply that set each key of a mapping of 20000 keys, 184 KiB of text,
-// took about 1.5 times as long as an Apply that set one of its keys. The
-// parse and the check of the text, which an Apply of one Set also runs,
-// took most of that time.
+// The time of an Apply grows with the number of its writes times the size
+// of the text. Many Sets of a Go bool, number, or string over a scalar can
+// share one check. Such a Set waits for the check, so Apply can call fn
+// again after a Set that fails it. The text and the error are those of
+// Sets that do not wait, unless ctx ends or fn panics before the check.
 //
 // A program that edits untrusted input should keep the byte limits and the
 // alias limit of its Source on, which [niceyaml.WithByteLimit],
-// [niceyaml.WithDocumentByteLimit], and [niceyaml.WithAliasLimit] set.
-// Those limits bound the text that the Apply starts from, so they bound
-// the cost of each call that does not grow the text. They do not bound the
-// number of calls, so the byte limit alone does not bound the cost of an
-// Apply. The calls read the text without the limits, and Apply checks the
-// limits again only after the last call. A deadline on ctx bounds the
-// number of calls, and the number of Sets that run again.
+// [niceyaml.WithDocumentByteLimit], and [niceyaml.WithAliasLimit] set. It
+// should also set a deadline on ctx. The limits bound the text that the
+// Apply starts from, but they do not bound the number of calls. Apply
+// checks the limits again only after the last call.
 //
 // Apply checks ctx before each call of fn. When ctx has ended, Apply
 // returns its error, bound to the user's Source, and the Doc drops the
@@ -1088,29 +969,17 @@ func headerEnd(src *niceyaml.Source, line int) int {
 // before the Apply. To let an Apply finish after its context ends, pass it
 // the context that [context.WithoutCancel] returns.
 //
-// A panic that leaves a call of fn fails the Apply with an error that
-// holds a [*niceyaml.PanicError] with the value and the stack of the
-// panic. A write of a [Node] lets a panic of a marshaler or of go-yaml's
-// encoder through to fn, so such a panic fails the Apply too. The error of
-// the panic replaces a problem that the call recorded before the panic,
-// and the Sets that wait do not run. The error binds at the place of the
-// call. Its message names the label of [WithLabel], or "the edit", as in
-// "the edit panicked: boom".
-//
-// The error of a panic matches what the value of the panic matches, except
-// the decode and syntax sentinels of the niceyaml package, such as
-// [niceyaml.ErrDecode]. A caller thus tests for the PanicError before a
-// sentinel such as [ErrEngine]. [niceyaml.IsInvalid] does not report the
-// error.
-//
-// Apply returns the first problem, bound in the user's text, and stops
-// there. A failed Apply leaves the Doc as it found it, so the Doc drops
-// every edit of the calls before the problem.
+// A panic that leaves a call of fn, such as a panic of a marshaler, fails
+// the Apply with an error that holds a [*niceyaml.PanicError]. The error
+// binds at the place of the call, and its message holds the value of the
+// panic, as in "the edit panicked: boom". The error can also match a
+// sentinel that the value of the panic matches, such as [ErrEngine]. A
+// caller thus tests for the PanicError first. [niceyaml.IsInvalid] does
+// not report the error.
 //
 // Apply returns an error that matches [ErrUsage], and calls fn zero times,
 // for a path that does not start at `$` or that holds a `~`. It returns an
-// error that matches [ErrNested] for a call from a Func of the same Doc.
-// The outer Apply fails with that error only when its Func returns it. A
+// error that matches [ErrNested] for a call from a Func of the same Doc. A
 // text whose aliases expand past the alias limit also fails before fn
 // runs, with the error that a decode of the text gives. A path whose
 // matches read through an alias that the text does not resolve, such as an
@@ -1300,20 +1169,10 @@ func (d *Doc) endApply() {
 // Text returns the current text of the document. During an Apply, Text
 // returns the text after the last call that passed.
 //
-// The tokenizer can drop a byte order mark after the first line of the
-// document. For example, it drops one after a comment line in the prefix
-// of the document. Text writes such a mark in front of the line where the
-// user wrote it. When an edit removed that line, Text writes the mark in
-// front of the next line of the user's text that the edits kept. Text
-// leaves the mark out when the edits removed all of the text after it. An
-// edit can write content in front of the line of a mark in the prefix of
-// the document. Text then writes the mark in front of that content, where
-// the tokenizer still drops it.
-//
-// A mark at the start of the document stands before the text of the
-// document, so Text leaves it out, and [FileText] keeps it. Before the
-// first edit, Text thus returns the bytes that [niceyaml.Node.Text]
-// returns for the document, without a mark at its start.
+// Text leaves out a byte order mark at the start of the document, and
+// [FileText] keeps it. Before the first edit, Text thus returns the bytes
+// that [niceyaml.Node.Text] returns for the document, without a mark at
+// its start.
 func (d *Doc) Text() string {
 	d.settle()
 
@@ -1328,7 +1187,8 @@ type markPlace struct {
 }
 
 // textMarks returns the places of the marks that [Doc.Text] writes, in the
-// order of the current text.
+// order of the current text. It leaves out a mark when the edits removed
+// all of the user's text after it.
 func (d *Doc) textMarks() []markPlace {
 	if len(d.marks) == 0 {
 		return nil
@@ -1431,15 +1291,10 @@ func (d *Doc) withMarks(places []markPlace) string {
 // document.
 //
 // With one Doc or more, FileText checks the text that it returns against
-// the byte limit of src, which [niceyaml.Source.ByteLimit] reports.
-// [Doc.Apply] checks its document against the other documents as the user
-// wrote them. So the Docs of several documents can each keep the limit and
-// together break it. A text past the limit fails with the message that src
-// gives such a text, as in "app.yaml: file is larger than 256 KiB". The
-// error matches [niceyaml.ErrLimit], and [niceyaml.IsInvalid] does not
-// report it. A program that writes a larger file builds src with a larger
-// limit. Without a Doc, the text is the text of src, and FileText does not
-// check it.
+// the byte limit of src, which [niceyaml.Source.ByteLimit] reports. A text
+// past the limit fails with an error that matches [niceyaml.ErrLimit], and
+// [niceyaml.IsInvalid] does not report it. A program that writes a larger
+// file builds src with a larger limit.
 //
 // During an Apply, FileText reads the text of each Doc as Doc.Text does.
 // That text stands between two calls. So FileText can report the byte
@@ -1470,9 +1325,11 @@ func FileText(src *niceyaml.Source, docs ...*Doc) (string, error) {
 
 	b.WriteString(text[last:])
 
-	// Without a Doc, the text is the user's text, which the check does not
-	// cover. A path binds in one document, not in the file. So the error
-	// names src alone, as the error of a load of the file does.
+	// Doc.Apply checks each document beside the other documents as the user
+	// wrote them. So several Docs can each keep the limit and together
+	// break it. Without a Doc, the text is the user's text, which the check
+	// does not cover. A path binds in one document, not in the file. So the
+	// error names src alone, as the error of a load of the file does.
 	if limit := src.ByteLimit(); len(docs) > 0 && b.Len() > limit {
 		return "", src.Bind(niceyaml.Unchecked(&niceyaml.LimitError{Kind: niceyaml.LimitBytes, Max: limit}))
 	}

@@ -92,9 +92,9 @@ func (n *Node) LineComment() string {
 //
 // A [Func] gives a new entry its comment lines with a Set and then a
 // SetHeadComment on the same Node. SetHeadComment does not change any
-// value, so it does not change the model of the Apply. Apply checks the
-// text after the call as [Doc.Apply] describes. At a place that does not
-// hold a value, SetHeadComment does not change the text.
+// value. Apply checks the text after the call as [Doc.Apply] describes. At
+// a place that does not hold a value, SetHeadComment does not change the
+// text.
 //
 // SetHeadComment fails with [ErrUsage] at the root. It also fails with
 // ErrUsage for a line that holds a line break, or a character that YAML

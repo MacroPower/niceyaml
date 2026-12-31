@@ -83,11 +83,10 @@ type KeyValue interface {
 // option.
 //
 // A rename in a mapping with a `<<` merge key that hides or reveals a
-// merged entry fails with ErrUnsupported too, as the package documentation
-// describes. A reference document of [niceyaml.WithReferences] that a
-// merge key of the mapping reads decides which names the mapping reads. A
-// rename there fails with a problem that matches
-// [paths.ErrReferenceAlias].
+// merged entry fails with ErrUnsupported too, as [ConstructMergeKeys]
+// names it. When the merge key reads a reference document, the rename
+// fails with a problem that matches [paths.ErrReferenceAlias], as the
+// Edits section of the package documentation describes.
 func (n *Node) SetKey[K KeyValue](key K, opts ...EditOption) error {
 	k := newKeyArg(reflect.ValueOf(key))
 	c := n.d.modelStart(n, fmt.Sprintf("renames %s to %s", n.path, k.shown()), false)
@@ -675,11 +674,10 @@ func WithReason(reason string) ReasonOption {
 // Remove fails with [ErrUnsupported] when an alias outside the entry or
 // the item reads an anchor inside it, as [ConstructAliasCopy] names it.
 // The engine does not write a copy of the value at the alias, so a program
-// removes the aliases first, as the package documentation describes. A
-// Remove of an entry of a mapping can meet a merge key that reads a
-// reference document of [niceyaml.WithReferences]. When that document
-// decides which names the mapping reads, the Remove fails with a problem
-// that matches [paths.ErrReferenceAlias].
+// removes the aliases first, as the package documentation describes. In a
+// mapping whose `<<` merge key reads a reference document, a Remove of an
+// entry fails with a problem that matches [paths.ErrReferenceAlias], as
+// the Edits section of the package documentation describes.
 //
 // When an entry or an item starts on the line of the "-" of an item,
 // Remove keeps the "-". The next entry or item then takes that line, with
