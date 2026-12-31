@@ -151,7 +151,7 @@ func NewIndex(src string) Index {
 		at += len(ln)
 	}
 
-	if text == "" || trimLineEnding(text) != text {
+	if text == "" || lineend.Trim(text) != text {
 		x.starts = append(x.starts, at)
 	}
 
@@ -305,12 +305,7 @@ func (x Index) line(line int) (int, int, string, bool) {
 		end = x.starts[line+1]
 	}
 
-	return start, end, trimLineEnding(x.text[start:end]), true
-}
-
-// trimLineEnding returns s without its final line ending, when it has one.
-func trimLineEnding(s string) string {
-	return strings.TrimSuffix(strings.TrimSuffix(s, "\n"), "\r")
+	return start, end, lineend.Trim(x.text[start:end]), true
 }
 
 // Position returns the line and the column of the rune that holds the byte
