@@ -459,19 +459,10 @@ func (b *TokenBuilder) Build() *token.Token {
 // DumpTokenOrigins joins the Origin fields of tks into one string.
 //
 // For a stream from [go.jacobcolvin.com/niceyaml/tokens.Tokenize], the
-// result matches the source without the byte order marks that Tokenize
-// drops. It keeps any other mark, such as one inside a scalar. Each byte
-// of the source that is not valid UTF-8 becomes U+FFFD in the result.
-//
-// For a raw stream from [github.com/goccy/go-yaml/lexer.Tokenize], the
-// result keeps every byte order mark but loses more of the source. It
-// loses the final line ending, trailing spaces, and the spaces of
-// whitespace-only lines. It also loses the letter and hex digits of a
-// "\x", "\u", or "\U" escape, and a tag that ends a file after other text.
-// It repeats the line ending after a tag that ends its line and after text
-// that follows a block scalar header. It repeats the last rune of such
-// text when that text ends the file. It also repeats a tab that indents a
-// later line of a quoted scalar.
+// result matches the source, except for the byte order marks and the
+// invalid bytes that the doc of Tokenize describes. For a raw stream from
+// [github.com/goccy/go-yaml/lexer.Tokenize], the result can differ from
+// the source, because that lexer drops some text and repeats other text.
 //
 // A nil token does not add text or a placeholder such as "<nil>", so the
 // output holds only source text.
