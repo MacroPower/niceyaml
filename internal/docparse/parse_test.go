@@ -538,7 +538,7 @@ func TestParse_TagSequence(t *testing.T) {
 			at:    new(position.New(0, 4)),
 			msg:   tagMsg,
 		},
-		// The run fails with its first invalid token, also after a token
+		// The run fails with its first invalid token, even after a token
 		// that the parser refuses.
 		"after an anchor above a tag": {
 			input: stringtest.LinesLF("a: &x - 1", "b: !t - 1"),
@@ -1942,7 +1942,7 @@ func TestParse_FlowPair(t *testing.T) {
 			pair:  true,
 		},
 		// The scanner refuses a ":" before a "," or a "]" after the value
-		// of a pair. Its message names the pair, also when a flow mapping
+		// of a pair. Its message names the pair, even when a flow mapping
 		// holds the sequence.
 		"colon after a value": {
 			input: "[a: b:]\n",
@@ -2147,7 +2147,7 @@ func TestParse_ExplicitKey(t *testing.T) {
 			input: "{k: [? a]}\n",
 			want:  map[string]any{"k": []any{map[string]any{"a": nil}}},
 		},
-		// A "]" after the ":" ends the pair, also when the ":" stands on a
+		// A "]" after the ":" ends the pair, even when the ":" stands on a
 		// line below and left of the key.
 		"without a value after its colon left of the key": {
 			input: stringtest.LinesLF("[  ? a", " :", " ]"),
@@ -2200,8 +2200,8 @@ func TestParse_ExplicitKey(t *testing.T) {
 			input: stringtest.LinesLF("[? !t", " ]"),
 			want:  []any{map[string]any{"null": nil}},
 		},
-		// A block mapping keeps go-yaml's reading: the tag at the end of
-		// the line of the "?" tags a null key.
+		// In a block mapping, the tag at the end of the line of the "?"
+		// tags a null key, as in go-yaml.
 		"with a tag and no node in a block mapping": {
 			input: stringtest.LinesLF("? !t", "b: c"),
 			want:  map[string]any{"null": nil, "b": "c"},
@@ -2210,8 +2210,8 @@ func TestParse_ExplicitKey(t *testing.T) {
 			input: stringtest.LinesLF("k: [a]", "? !t", "b: c"),
 			want:  map[string]any{"k": []any{"a"}, "null": nil, "b": "c"},
 		},
-		// A ":" before text stays in a key on two lines, as it stays in
-		// the same key on one line.
+		// A ":" before text is part of the key, whether the key is on one
+		// line or on two.
 		"with a colon before text on two lines in a flow sequence": {
 			input: stringtest.LinesLF("[? a", " c:d]"),
 			want:  []any{map[string]any{"a c:d": nil}},
@@ -2282,9 +2282,9 @@ func TestParse_ExplicitKey(t *testing.T) {
 			input: "[? {a: b}: , d]\n",
 			want:  []any{map[string]any{"map[a:b]": nil}, "d"},
 		},
-		// A ":" below a closed flow mapping at the column of its "?" ends
-		// no explicit key, so a comment line between them does not move
-		// the failure.
+		// A ":" below a closed flow mapping does not end the explicit key
+		// inside it, even at the column of the "?". So a comment line
+		// between them does not move the failure to another token.
 		"in a closed flow mapping above a colon at its column": {
 			input: stringtest.LinesLF("{? a}", " : 1"),
 			msg:   "found an invalid key for this map",
@@ -2486,8 +2486,8 @@ func TestParse_EmptyAnchor(t *testing.T) {
 	t.Parallel()
 
 	// The parser gives an anchor without a value an implicit null when
-	// only comment lines follow it up to the end of its document. The
-	// comment lines stay in the tree.
+	// only comment lines follow it up to the end of its document. The tree
+	// keeps the comment lines.
 	tcs := map[string]struct {
 		input string
 		// The text of the first document node.
@@ -2597,8 +2597,8 @@ func TestParse_ErrorSnippetAfterEmptyNode(t *testing.T) {
 
 	// Parse parses the stream run by run, and the parser inserts a null
 	// into a run that holds an empty key or value, as for "a:". The
-	// snippet of the error of another run walks into that run. It stopped
-	// at the null, showed " null", and left out lines of the input.
+	// snippet of the error of another run can reach into that run. It must
+	// show the lines of the input there, not the text of the null.
 	tcs := map[string]struct {
 		input string
 		// The text of the error of the failed run.
@@ -2684,7 +2684,7 @@ func TestParse_Panic(t *testing.T) {
 	assert.Contains(t, string(f.Stack), "internal/yamlparse")
 	assert.Len(t, f.Run, len(tks))
 
-	// The stand-in of the run takes the place of its document.
+	// The file holds the stand-in of the run in place of its document.
 	require.Len(t, r.File.Docs, 1)
 	assert.Nil(t, r.File.Docs[0].Body)
 }
@@ -2954,8 +2954,8 @@ func TestParseWithoutComments(t *testing.T) {
 			want:  []string{"a", "b"},
 		},
 		"a comment line after a converting tag before an anchor": {
-			// The copy reads q beside p, where go-yaml's own parser leaves
-			// q out.
+			// The parser in internal/yamlparse reads the key q. Go-yaml's
+			// own parser leaves it out.
 			input: stringtest.LinesLF("p: !!str &k [1]", "# l", "q: 1"),
 			want:  []string{"p", "q"},
 		},

@@ -16,8 +16,8 @@ import (
 
 // Document is one YAML document of a parsed file.
 type Document struct {
-	// Root is the node the document parsed into. For a document that did
-	// not parse, it is a stand-in with a nil body.
+	// Root is the node of the document. For a document that did not parse,
+	// it is a stand-in with a nil body.
 	Root *ast.DocumentNode
 	// Tokens holds the tokens of the whole document.
 	Tokens token.Tokens
@@ -29,17 +29,20 @@ type Document struct {
 	// Preamble is the number of tokens at the start of Tokens before the
 	// content.
 	Preamble int
-	// Failure is the index in [Result.Failures] of the run the document
-	// failed in, or -1 for a document that parsed.
+	// Failure is the index in [Result.Failures] of the run that the
+	// document failed in, or -1 for a document that parsed.
 	Failure int
 }
 
-// Documents returns each YAML document of the file r holds, in file order.
-// The file holds a stand-in for each document the parser rejected, so that
-// document is one too, and its Failure names its run. The argument tks
-// holds the tokens r parsed, and lines is the number of lines they cover.
-// The comments and directives the parser cut into nodes of their own join
-// the document below them, or the last document when they sit below it.
+// Documents returns each YAML document of the file that r holds, in file
+// order. It also returns each document that did not parse, because the
+// file holds a stand-in for it. The Failure of such a document names its
+// run. The argument tks holds the tokens that r parsed, and lines is the
+// number of lines that they cover.
+//
+// The parser cuts some comments and directives into nodes of their own.
+// Their tokens join the document below them, or the last document when
+// they sit below it.
 func (r *Result) Documents(tks token.Tokens, lines int) []Document {
 	docs := foldPreambles(r.File.Docs, alignDocumentTokens(r.File, tks, r.standIns), r.standIns)
 	liftHeaderComments(docs)
@@ -66,11 +69,12 @@ func (r *Result) Documents(tks token.Tokens, lines int) []Document {
 	return out
 }
 
-// foldPreambles pairs each document node with its token group and folds
-// each node [isPreambleNode] reports into the next document as its
-// preamble, or into the last document when the node follows it. A file of
-// such nodes alone keeps the first as its one document. A stand-in that
-// carries a failure stays a document, and its document takes the failure.
+// foldPreambles pairs each document node with its token group. It folds
+// each node that [isPreambleNode] reports into the next document as its
+// preamble, or into the last document when the node follows it. For a file
+// of such nodes alone, it returns one document with the first node as its
+// root. A stand-in that carries a failure always gets a document of its
+// own, which takes the failure.
 func foldPreambles(
 	nodes []*ast.DocumentNode,
 	groups []token.Tokens,
@@ -115,8 +119,8 @@ func foldPreambles(
 // liftHeaderComments moves the whole-line comments that close the tokens
 // of each document to the front of the document below when that one has a
 // "---" header. The parser leaves them with the document above. Without
-// the move, a schema directive written above a header misses the preamble
-// of the document it describes.
+// the move, a schema directive above a header is not in the preamble of
+// the document that it describes.
 func liftHeaderComments(docs []*Document) {
 	for i := 1; i < len(docs); i++ {
 		if docs[i].Root.Start == nil {
@@ -138,14 +142,15 @@ func liftHeaderComments(docs []*Document) {
 // returnSameLineComments moves the comments that open the tokens of each
 // document back to the document above when they sit on the line of its
 // last token. A comment on the line of a "..." marker is one, because it
-// starts the token group after the marker. It runs after
-// liftHeaderComments, which moves only comments on lines of their own.
+// starts the token group after the marker. Call returnSameLineComments
+// after [liftHeaderComments], which moves only comments on lines of their
+// own.
 func returnSameLineComments(docs []*Document) {
 	for i := 1; i < len(docs); i++ {
 		prev, cur := docs[i-1], docs[i]
 
 		// The lexer gives an empty block scalar a token with no text at
-		// the position of the token after it, so the last token that holds
+		// the position of the token after it. So the last token that holds
 		// text sets the line.
 		var last *token.Token
 
@@ -184,10 +189,11 @@ func returnSameLineComments(docs []*Document) {
 
 // trailingCommentsStart returns the index of the first token in the run of
 // comments that closes tks. Each comment of the run sits on a line below
-// the last token of any other type that holds text. It returns len(tks)
-// when the run is empty. It also returns len(tks) when the token before
-// the run is a "---" header, because the comments below a header belong to
-// its document.
+// the last token of any other type that holds text. When the run is empty,
+// trailingCommentsStart returns len(tks). It also returns len(tks) when
+// that last token is a "---" header, because the comments below a header
+// belong to its document. It does the same when tks does not hold such a
+// token, or when that token does not have a position.
 func trailingCommentsStart(tks token.Tokens) int {
 	last := -1
 
@@ -217,28 +223,29 @@ func trailingCommentsStart(tks token.Tokens) int {
 	return start
 }
 
-// textEndLine returns the line where the text of tk ends, past the line
-// breaks within it. The lexer might end a token with a line break and the
-// indentation of the next line. The spaces, tabs, and line breaks around
-// the text therefore do not count. YAML reads other Unicode spaces as
-// text, so those spaces count. The position of tk must not be nil.
+// textEndLine returns the line where the text of tk ends. The lexer might
+// end a token with a line break and the indentation of the next line. The
+// text of tk therefore does not include the spaces, tabs, and line breaks
+// around it. It includes any other Unicode space, because YAML reads such
+// a space as text. The position of tk must not be nil.
 func textEndLine(tk *token.Token) int {
 	return tk.Position.Line + lineend.CountBreaks(strings.Trim(tk.Origin, " \t\r\n"))
 }
 
-// isPreambleNode reports whether node is one the parser separated from the
-// document it belongs to: a node without a "---" header whose body does
-// not hold a value. A node with a header and a body of comments is an
-// explicit empty document and stays one.
+// isPreambleNode reports whether node is one that the parser separated
+// from the document it belongs to. Such a node does not have a "---"
+// header, and its body does not hold a value. A node with a header and a
+// body of comments is an explicit empty document, not a preamble.
 func isPreambleNode(node *ast.DocumentNode) bool {
 	return node.Start == nil && !astnode.HasContent(node.Body)
 }
 
-// documentSpans returns the lines of a view of total lines that each token
-// group covers. A group runs from the line of its first token to the line
-// the next group starts on. The first group runs from the top of the view,
-// and the last group runs to its end. An empty group after the first gets
-// an empty span at the line where the next group starts.
+// documentSpans returns the lines that each token group covers in a view
+// of total lines. A group runs from the line of its first token to the
+// line where the next group starts. The first group runs from the top of
+// the view, and the last group runs to the end of the view. An empty group
+// after the first gets an empty span at the line where the next group
+// starts, or at the end of the view when no group follows it.
 func documentSpans(groups []token.Tokens, total int) []position.Span {
 	spans := make([]position.Span, len(groups))
 
@@ -253,11 +260,11 @@ func documentSpans(groups []token.Tokens, total int) []position.Span {
 		end = start
 	}
 
-	// The lines above the first group's first token, such as blank lines
-	// or a comment the lexer hangs off a later token, belong to no later
-	// group. The first group takes them the way the last group takes the
-	// lines below its last token. A first group with no tokens takes them
-	// too, which keeps the spans covering every line of the view.
+	// The lines above the first token of the first group, such as blank
+	// lines, do not belong to a later group. The first group takes them,
+	// as the last group takes the lines below its last token. A first
+	// group without tokens takes them too, so the spans cover every line
+	// of the view.
 	if len(groups) > 0 {
 		spans[0] = position.NewSpan(0, spans[0].End)
 	}
@@ -266,13 +273,15 @@ func documentSpans(groups []token.Tokens, total int) []position.Span {
 }
 
 // alignDocumentTokens returns the tokens of each document of file, from
-// the groups [SplitGroups] cuts tks into. It pairs them by offset, because
-// the parser and the splitter might disagree on bounds, such as on a
-// leading "..." marker. A document anchors at the offset that
-// [documentOffset] or its stand-in gives. It takes the groups that earlier
-// documents did not take, up to the one the next document anchors in. A
-// document that anchors in a group an earlier document took does not get
-// any tokens.
+// the groups that [SplitGroups] cuts tks into. It pairs them by offset,
+// because the parser and the splitter might disagree on bounds, such as on
+// a leading "..." marker.
+//
+// A document anchors at the offset that [documentOffset] or its stand-in
+// gives. It takes the groups that earlier documents did not take, up to
+// the group that the next anchored document anchors in. A document that
+// anchors in a group that an earlier document took does not get any
+// tokens, and neither does a document without an anchor.
 func alignDocumentTokens(file *ast.File, tks token.Tokens, standIns map[*ast.DocumentNode]standIn) []token.Tokens {
 	var (
 		groups []token.Tokens
@@ -305,9 +314,9 @@ func alignDocumentTokens(file *ast.File, tks token.Tokens, standIns map[*ast.Doc
 
 	result := make([]token.Tokens, len(file.Docs))
 
-	// The first group that a document has not claimed yet, so a group that
-	// an anchor does not reach back to still joins a document rather than
-	// falling out.
+	// The index of the first group that no document has taken yet. A
+	// document takes its groups from this index on, so the groups before
+	// its anchor join it too.
 	next := 0
 
 	for i := range file.Docs {
@@ -315,24 +324,25 @@ func alignDocumentTokens(file *ast.File, tks token.Tokens, standIns map[*ast.Doc
 			continue
 		}
 
-		// Index of the last group that starts at or before the anchor.
+		// The index of the last group that starts at or before the anchor.
 		idx := sort.Search(len(starts), func(j int) bool { return starts[j] > anchors[i] }) - 1
 		if idx < 0 {
 			continue
 		}
 
-		// An earlier document claimed the group, as for each directive
-		// after the first above one header. The splitter cuts only at
-		// markers, so all of those directives fall in one group. A second
-		// claim copies its tokens into the folded document.
+		// An earlier document took the group, as for each directive after
+		// the first above one header. The splitter cuts only at markers,
+		// so all of those directives are in one group. A group that two of
+		// their nodes take puts its tokens into the folded document twice.
 		if idx < next {
 			continue
 		}
 
 		idx = min(idx, next)
 
-		// The groups before the one the next anchored document starts in
-		// belong to this one, and the last document takes the rest.
+		// This document takes the groups before the one that the next
+		// anchored document starts in. The last anchored document takes
+		// the rest.
 		end := len(starts)
 
 		for j := i + 1; j < len(file.Docs); j++ {
@@ -351,10 +361,11 @@ func alignDocumentTokens(file *ast.File, tks token.Tokens, standIns map[*ast.Doc
 }
 
 // documentOffset returns the offset of the token that anchors doc. That
-// token is its header token, or its body's first token when it does not
-// have a header. When doc does not have either, the token is the "..."
-// marker that ends it, as for the empty document of a stream of markers
-// alone. The boolean is false when doc does not have any of them.
+// token is its header, or the token of its body when it does not have a
+// header. The token of a block mapping is its first ":". When doc does not
+// have a header or a body, the token is the "..." marker that ends it, as
+// for the empty document of a stream of markers alone. The boolean is
+// false when doc does not have any of them.
 func documentOffset(doc *ast.DocumentNode) (int, bool) {
 	if doc.Start != nil && doc.Start.Position != nil {
 		return doc.Start.Position.Offset, true

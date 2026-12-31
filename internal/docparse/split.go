@@ -7,19 +7,19 @@ import (
 )
 
 // SplitGroups cuts a token stream into groups at its document markers. A
-// group is not a document. [Result.Documents] folds and moves groups into
-// the documents it returns.
+// group is not a document. [Result.Documents] builds its documents from
+// the groups.
 //
-// A "---" header that follows any token starts a new group and opens it. A
-// "..." marker closes the current group and ends it, so the tokens after
-// it start a new group. These are the cuts the go-yaml parser makes in a
-// well-formed stream. The comments and directives above a first "---", and
-// the comments after a "...", thus form groups of their own.
+// A "---" header is always the first token of its group, and a "..."
+// marker is always the last token of its group. The go-yaml parser makes
+// the same cuts in a well-formed stream. The comments and directives above
+// a first "---", and the comments after a "...", thus form groups of their
+// own.
 //
 // Each group holds its tokens in their original order and with their
-// original positions. The tokens are the caller's, not copies. They keep
-// the Next and Prev links of the whole stream. So the first token of a
-// group still links back to the group before it. SplitGroups skips nil
+// original positions. The tokens are those of tks, not copies, and they
+// keep the Next and Prev links of the whole stream. So the first token of
+// a group still links back to the group before it. SplitGroups skips nil
 // tokens in the stream.
 func SplitGroups(tks token.Tokens) iter.Seq2[int, token.Tokens] {
 	return func(yield func(int, token.Tokens) bool) {

@@ -28,8 +28,9 @@ func (e *CharacterError) Error() string {
 }
 
 // Unprintable returns the first character of tks that YAML 1.2 does not
-// allow, as a [*CharacterError], or nil when tks holds none. It reads the
-// Origin of every token, an invalid token among them.
+// allow, as a [*CharacterError]. It returns nil when YAML allows every
+// character of tks. It reads the Origin of every token, invalid tokens
+// included.
 //
 // Outside a single-quoted or a double-quoted scalar, YAML allows only the
 // characters of production [1] c-printable. Those are the tab, LF, CR,
@@ -37,12 +38,14 @@ func (e *CharacterError) Error() string {
 // U+FFFD, and U+10000 to U+10FFFF, each inclusive. Inside such a scalar,
 // YAML refuses only a C0 control character other than the tab, LF, and CR.
 // Production [2] nb-json allows every other character there for JSON
-// compatibility. An invalid token counts as a quoted scalar when its
-// Origin starts with a quote after its leading spaces, tabs, and line
-// breaks. So the scanner's error for a quoted scalar that lacks its
-// closing quote wins over a character that YAML allows inside quotes. A
-// byte that is not UTF-8 counts as allowed, because the caller refuses
-// such a text before the parse.
+// compatibility.
+//
+// An invalid token counts as a quoted scalar when its Origin starts with a
+// quote after its leading spaces, tabs, and line breaks. So a quoted
+// scalar that lacks its closing quote fails with the error of the scanner,
+// even when it holds a character that YAML allows only inside quotes. A
+// byte that is not valid UTF-8 counts as allowed, because the caller
+// refuses such a text before the parse.
 func Unprintable(tks token.Tokens) *CharacterError {
 	for _, tk := range tks {
 		if tk == nil {
@@ -100,7 +103,8 @@ func printable(r rune) bool {
 }
 
 // c0Control reports whether r is a C0 control character other than the
-// tab, LF, and CR, which YAML does not allow even inside quotes.
+// tab, LF, and CR. YAML does not allow such a character even inside
+// quotes.
 func c0Control(r rune) bool {
 	return r < 0x20 && r != '\t' && r != '\n' && r != '\r'
 }

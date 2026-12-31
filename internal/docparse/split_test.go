@@ -34,9 +34,9 @@ func TestSplitGroups(t *testing.T) {
 		return tkb.Clone().Type(token.CommentType).Value(value).Build()
 	}
 
-	// RequireGroups requires each of groups to hold the next tokens of
-	// input, as many as want gives for it, and returns the tokens of input
-	// after them.
+	// RequireGroups requires groups to hold the tokens of input in order.
+	// Each number of want is the number of tokens in the group at the same
+	// index. RequireGroups returns the tokens of input after the groups.
 	requireGroups := func(t *testing.T, input token.Tokens, want []int, groups []token.Tokens) token.Tokens {
 		t.Helper()
 
@@ -91,7 +91,7 @@ func TestSplitGroups(t *testing.T) {
 			input: token.Tokens{comment("c"), header(), str("a")},
 			want:  []int{1, 2},
 		},
-		// A comment above a later header stays with the group above it.
+		// A comment above a later header belongs to the group above it.
 		"comment above a later header": {
 			input: token.Tokens{str("a"), comment("c"), header(), str("b")},
 			want:  []int{2, 2},

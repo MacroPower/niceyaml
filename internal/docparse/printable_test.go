@@ -16,7 +16,8 @@ func TestUnprintable(t *testing.T) {
 	tcs := map[string]struct {
 		input string
 		// The Origin of the token that holds the character, with the line
-		// break that ends it, or "" when the input holds none.
+		// break that ends it. It is empty when YAML allows every character
+		// of the input.
 		origin string
 		// The byte index of the character in origin.
 		index int

@@ -8,8 +8,8 @@ import (
 )
 
 // DepthError is the failure of a run that holds a document that nests more
-// levels than the limit allows. [Parse] reports it in place of a parse of
-// the run, so the parser never reads such a document.
+// levels than the limit allows. [ParseLimits] reports it in place of a
+// parse of the run, so the parser never reads such a document.
 type DepthError struct {
 	// Token is the token that opens the first level past the limit.
 	Token *token.Token
@@ -23,25 +23,27 @@ func (e *DepthError) Error() string {
 	return "document nests more than " + strconv.Itoa(e.Limit) + " levels"
 }
 
-// blockLevel is one block collection that the scan in [TooDeep] is inside
-// of.
+// blockLevel is one block collection that is open at a point of the scan
+// in [TooDeep].
 type blockLevel struct {
 	col int
 	seq bool
 }
 
 // TooDeep returns the first token of run that opens a level past limit,
-// and true, or nil and false when the documents of run do not nest that
-// deep. A limit of [math.MaxInt] disables the check. [ParseLimits] runs
-// the check on each run of documents.
+// and true. It returns nil and false when the documents of run do not nest
+// that deep. A limit of [math.MaxInt] disables the check. [ParseLimits]
+// runs the check on each run of documents, and each document counts from
+// zero.
 //
 // A flow collection opens a level at its "[" or "{". A block collection
-// opens one at its first key or "-" when that token stands in a column
-// deeper than the block collection that holds it. A sequence that is the
-// value of a mapping entry also opens one in the column of its key. The
-// aliasing package bounds the levels that aliases add where a reader
-// expands them, so an alias does not open a level. Each document counts
-// from zero.
+// opens one at its first entry when that entry starts in a column deeper
+// than the block collection that holds it. The entry starts at its "-",
+// its "?", its key, or the ":" of an empty key. A sequence that is the
+// value of a mapping entry also opens one in the column of its key.
+//
+// An alias does not open a level. The aliasing package bounds the levels
+// that aliases add where a reader expands them.
 func TooDeep(run token.Tokens, limit int) (*token.Token, bool) {
 	if limit == math.MaxInt {
 		return nil, false
@@ -93,8 +95,8 @@ func TooDeep(run token.Tokens, limit int) (*token.Token, bool) {
 			}
 
 		default:
-			// Every other token, a scalar, an alias, or a tag among them,
-			// does not open a level.
+			// Other tokens, such as a scalar, an alias, or a tag, do not
+			// open a level.
 		}
 
 		if entry != nil {
@@ -112,11 +114,11 @@ func TooDeep(run token.Tokens, limit int) (*token.Token, bool) {
 	return nil, false
 }
 
-// enterBlock returns stack after a block entry at level opens, and whether
-// the entry opened a level of its own rather than joining the collection
-// that holds it. An entry at a column left of a collection ends that
-// collection, and so does a key in the column of a sequence that is the
-// value of a mapping entry.
+// enterBlock returns stack after a block entry at level opens. It also
+// reports whether the entry opened a level. An entry that joins an open
+// collection does not open one. An entry at a column left of a collection
+// ends that collection. A key in the column of a sequence that is the
+// value of a mapping entry ends that sequence.
 func enterBlock(stack []blockLevel, level blockLevel) ([]blockLevel, bool) {
 	for len(stack) > 0 {
 		top := stack[len(stack)-1]
@@ -140,10 +142,10 @@ func enterBlock(stack []blockLevel, level blockLevel) ([]blockLevel, bool) {
 }
 
 // blockKeyStart returns the token that starts the key of colon, a block
-// mapping value indicator. The argument prev is the index in run of the
-// token before colon, or -1. The token is the first anchor or tag in front
-// of the key on its line, or the key itself. A colon that opens its line,
-// as after an explicit key, starts its own entry.
+// mapping value indicator. That token is the first anchor or tag in front
+// of the key on its line, or the key itself. For a colon that opens its
+// line, as after an explicit key, blockKeyStart returns colon. The
+// argument prev is the index in run of the token before colon, or -1.
 func blockKeyStart(run token.Tokens, prev int, colon *token.Token) *token.Token {
 	if prev < 0 || run[prev].Position == nil || run[prev].Position.Line != colon.Position.Line {
 		return colon

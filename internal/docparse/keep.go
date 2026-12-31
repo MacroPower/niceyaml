@@ -11,14 +11,16 @@ import (
 
 // keepEmptyLines rewrites the Origin of the content of each block scalar
 // in f with the keep indicator "+", as [blankline.Keep] rewrites it. The
-// go-yaml printer then writes each empty line that the scalar keeps.
+// go-yaml printer then writes each empty line at the end of the scalar.
+// Keep does not change a scalar whose content is not indented, so the
+// printer drops the empty lines of that scalar.
 //
-// The printer can write a blank line after such a scalar that does not
-// hold an empty line for the blank line to stand for. Such a scalar ends
-// at its last line with content, as [blankline.EndsAtContent] finds, and
-// that line holds only spaces. The blank line then reads as one more line
-// break of the value. So [blankline.Drop] rewrites the links back to the
-// content of that scalar, and the printer does not write the blank line.
+// The printer can also write a blank line after a scalar that does not end
+// in an empty line. It does so when the last line with content holds only
+// spaces and ends the scalar, as [blankline.EndsAtContent] finds. The
+// blank line then reads as one more line break of the value. So
+// [blankline.Drop] rewrites the links back to the content of that scalar,
+// and the printer does not write the blank line.
 func keepEmptyLines(f *ast.File) {
 	for _, doc := range f.Docs {
 		var blank map[*token.Token]bool
@@ -52,7 +54,7 @@ func keepEmptyLines(f *ast.File) {
 	}
 }
 
-// visitor is an [ast.Visitor] that calls itself on each node.
+// visitor is an [ast.Visitor] that calls the function on each node.
 type visitor func(node ast.Node)
 
 // Visit implements [ast.Visitor].
