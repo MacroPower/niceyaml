@@ -45769,6 +45769,11 @@ func TestDocument_Decode_TextOfReferenceAlias(t *testing.T) {
 			input: "v:\n  a: *m\n",
 			want:  "a: > # c\n  text\n",
 		},
+		"root value left of its tag": {
+			ref:   "  &m !t\n- k: 1\n  j: 2\n",
+			input: "v: *m\n",
+			want:  "!t\n- k: 1\n  j: 2\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -68574,6 +68579,112 @@ func TestDocument_Decode_TextOfTagAboveEmptyKey(t *testing.T) {
 			again, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, all["v"], again)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfRootLeftOfTag(t *testing.T) {
+	t.Parallel()
+
+	// The value at the root of a document can start left of its tag. The
+	// text that a type gets keeps the indentation of each line below the tag,
+	// relative to the first line of the value. So the text reads back as the
+	// document. The content of a block scalar at the root can also start left
+	// of its header, with or without a tag.
+	tcs := map[string]struct {
+		input string
+		want  string
+		// The goYAMLRefuses field marks a text that go-yaml refuses. It
+		// refuses an explicit key that holds a block mapping of two pairs. It
+		// also refuses a root block scalar without a tag whose content starts
+		// in the first column.
+		goYAMLRefuses bool
+	}{
+		"mapping in a sequence": {
+			input: "  !t\n- k: 1\n  j: 2\n",
+			want:  "!t\n- k: 1\n  j: 2\n",
+		},
+		"mapping below a dash": {
+			input: "  !t\n-\n  k: 1\n",
+			want:  "!t\n-\n  k: 1\n",
+		},
+		"sequence in a sequence": {
+			input: "  !t\n- - 1\n  - 2\n",
+			want:  "!t\n- - 1\n  - 2\n",
+		},
+		"sequence with an indent": {
+			input: "  !t\n - k: 1\n   j: 2\n",
+			want:  "!t\n- k: 1\n  j: 2\n",
+		},
+		"mapping in an explicit key": {
+			input:         "    !t\n? k: a\n  j: 1\n",
+			want:          "!t\n? k: a\n  j: 1\n: null\n",
+			goYAMLRefuses: true,
+		},
+		"mapping in a mapping": {
+			input: "    !t\nk:\n  j: 1\n",
+			want:  "!t\nk:\n  j: 1\n",
+		},
+		"mapping below an anchored key": {
+			input: "    !t\n&a k:\n  j: 1\n",
+			want:  "!t\n&a k:\n  j: 1\n",
+		},
+		"anchor before the tag": {
+			input: "  &x !t\n- k: 1\n  j: 2\n",
+			want:  "!t\n- k: 1\n  j: 2\n",
+		},
+		"anchor after the tag": {
+			input: "  !t &x\n- k: 1\n  j: 2\n",
+			want:  "&x !t\n- k: 1\n  j: 2\n",
+		},
+		"block scalar": {
+			input: "    !!str\n|\n  a\n   b\n",
+			want:  "\n!!str |\n  a\n   b\n",
+		},
+		"block scalar with content left of its header": {
+			input: "   !t\n  |-\n l1\n   l2\n l3\n",
+			want:  "!t\n |-\nl1\n  l2\nl3\n",
+		},
+		"block scalar on the tag line with content left of the tag": {
+			input: "  !t |\nl1\n l2\nl3\n",
+			want:  "!t |\nl1\n l2\nl3\n",
+		},
+		"block scalar of blank lines below the tag": {
+			input: "  !t\n  |\n\n",
+			want:  "!t\n\"\"\n",
+		},
+		"block scalar without a tag": {
+			input:         "  |\nl1\n l2\nl3\n",
+			want:          "|\nl1\n l2\nl3\n",
+			goYAMLRefuses: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			again, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, again)
+
+			if tc.goYAMLRefuses {
+				return
+			}
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.text), &reread))
+			assert.Equal(t, want, reread)
 		})
 	}
 }

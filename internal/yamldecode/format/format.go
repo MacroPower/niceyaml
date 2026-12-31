@@ -991,8 +991,16 @@ func getIndentNumByFirstLineToken(tk *token.Token) int {
 func (f *Formatter) format(n ast.Node) string {
 	f.hold(n)
 	indent := getIndentNum(n)
-	if column, ok := tagAboveColonIndent(n, indent); ok {
-		indent = column
+	// niceyaml: A value can start left of its tag, as in
+	// "  !t\n- k: 1\n  j: 2" at the root. An indent at the column of the
+	// tag takes too many spaces off the lines of the value.
+	if first := getFirstToken(nodeUnderProps(n)); first != nil {
+		indent = min(indent, first.Position.Column-1)
+	}
+	// niceyaml: The content of a block scalar at the root can start left of
+	// its header, as in "  !t |\na\n b".
+	if lit, ok := blockScalarOf(n); ok {
+		indent = min(indent, lit.Value.Token.Position.Column-1)
 	}
 	if pair := flowSequencePair(n); pair != nil {
 		f.pair, f.pairIndent = pair, indent+1
@@ -1059,47 +1067,6 @@ func entryIndent(text string) int {
 	})
 	least, _ := leastIndent(lines)
 	return least
-}
-
-// tagAboveColonIndent reports whether n, under any anchor, is a tag of a
-// block mapping whose first colon stands on a later line than the tag and
-// left of indent, the indent that getIndentNum gives n. That holds for the
-// tag of "v: !t\n : 1\n b:\n  c: 1". tagAboveColonIndent then returns the
-// indent of that colon. The text starts at the tag, so the line of the tag
-// needs no indent. An indent at the column of the tag trims the lines of
-// the mapping by more than their own indent, so a nested block collection
-// or the content of a block scalar falls out of its pair.
-func tagAboveColonIndent(n ast.Node, indent int) (int, bool) {
-	if anchor, ok := n.(*ast.AnchorNode); ok {
-		n = anchor.Value
-	}
-	tag, ok := n.(*ast.TagNode)
-	if !ok {
-		return 0, false
-	}
-	value := tag.Value
-	if anchor, ok := value.(*ast.AnchorNode); ok {
-		value = anchor.Value
-	}
-	var colon *token.Token
-	switch nn := value.(type) {
-	case *ast.MappingNode:
-		if nn.IsFlowStyle || len(nn.Values) == 0 {
-			return 0, false
-		}
-		colon = nn.Values[0].Start
-	case *ast.MappingValueNode:
-		if nn.IsFlowStyle {
-			return 0, false
-		}
-		colon = nn.Start
-	default:
-		return 0, false
-	}
-	if colon == nil || colon.Position.Line <= tag.Start.Position.Line || colon.Position.Column-1 >= indent {
-		return 0, false
-	}
-	return colon.Position.Column - 1, true
 }
 
 // flowSequencePair returns the pair of n when n is the single pair of a
