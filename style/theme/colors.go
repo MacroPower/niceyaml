@@ -83,17 +83,6 @@ type Colors struct {
 //
 // A Token decodes from text, such as a YAML or JSON string, through
 // [Token.UnmarshalText], which rejects a spec that [style.Parse] rejects.
-// A program that decodes a theme file into a [Palette] or a map of Tokens
-// thus gets the error from the decode.
-//
-// A type that holds a Token reads text. A niceyaml decode into such a type
-// counts the text that the aliases of the decoded value write out against
-// the alias limit. It also counts the text that it writes for the aliases
-// of each Token against the document byte limit and the depth limit. The
-// Decoding section of [go.jacobcolvin.com/niceyaml] describes both counts.
-// A config loader whose documents repeat large anchors decodes the tokens
-// as strings and converts them to Tokens, which [FromColors] and
-// [Palette.Theme] check.
 type Token string
 
 // UnmarshalText sets t to text when [style.Parse] accepts it. Otherwise it
@@ -120,27 +109,13 @@ func (t *Token) UnmarshalText(text []byte) error {
 // [Dark], such as the unset zero Mode, gives an error that wraps
 // [ErrUnknownMode]. Each token that [style.Parse] rejects gives an error
 // that names the kind of the token and wraps the error from style.Parse.
-// FromColors sorts these errors by kind.
+// The Theme Files section of the package documentation describes which
+// tokens a decode rejects earlier.
 //
-// A decoder that calls [Token.UnmarshalText], such as niceyaml, go-yaml,
-// or encoding/json, rejects such a token earlier, when it decodes the
-// theme file. A niceyaml decode also reports where the file holds the
-// token. A [Token] that a program sets any other way reaches FromColors
-// unchecked, and the error for it does not name a place in a file. One
-// example is a Token that a program converts from a string with
-// theme.Token(spec). Another is a Token from a decoder that does not call
-// UnmarshalText, such as mapstructure without its
-// TextUnmarshallerHookFunc.
-//
-// A token for a custom kind layers over the style of its parent. For a
-// kind below a predefined one, such as
-// kind.GenericHighlight.Child("match"), that parent is the predefined
-// kind, so a token of "bold" keeps the highlight. The parent of a custom
-// kind without a '.' in its name, such as a misspelled "literalStrin", is
-// [kind.Text]. The token for such a kind thus layers over the body text.
-// Only a renderer or an overlay that names the kind draws it.
-// [Palette.Theme] accepts a token for a custom kind only below a
-// predefined one.
+// A token for a custom kind layers over the style of its parent, which
+// [kind.Parent] returns. FromColors accepts every custom kind, so it does
+// not report a misspelled kind such as "literalStrin". [Palette.Theme]
+// accepts a token for a custom kind only below a predefined one.
 func FromColors(name string, c Colors, tokens map[kind.Kind]Token) (Theme, error) {
 	err := check(c.Mode, tokens)
 	if err != nil {
@@ -226,50 +201,32 @@ func fromColors(name string, c Colors, tokens map[kind.Kind]Token) Theme {
 //     the italics or bold of the comments. A UI token layers over that
 //     color, and the kinds below UI inherit from it.
 //
-// Derive picks the two highlight tints against the finished token styles.
-// Each tint stands apart from the color beneath it, whether a renderer
-// paints the highlight over the text or blends it into the background of
-// the text. On each tint, the body text and the comments remain readable.
-// The text of a diff line or a badge that paints a fill of its own can
-// lose contrast there and become hard to read. When a renderer blends the
-// tint into the fill, the text keeps about the contrast that it has on an
-// even mix of the fill and Bg. A tint that replaces the fill can hide
-// text drawn in Bg.
-//
-// The search for the hue of the tints starts from the hue of Accent. An
-// Accent without a hue, such as gray, white, or black, starts the search
-// from blue. The tints take the starting hue when a tint of that hue meets
-// these rules. Otherwise Derive turns away from that hue in steps, on
-// alternate sides, out to the opposite hue, and takes the first hue that
-// meets them. When no hue meets the rules, the tints keep the starting
-// hue, and the stronger tint reaches as far from Bg as the rules allow.
-//
-// The hue that the search takes can sit far from Accent. At the luminance
-// of Bg, the gamut leaves some hues little color, such as yellow and
-// orange near black and blue near white. An amber Accent on a dark Bg can
-// thus give magenta highlights.
+// The two highlight tints take the hue of Accent where a tint of that hue
+// stands apart from the color beneath it and keeps the text on it
+// readable. Otherwise they take another hue. Near black, for example, an
+// amber tint hardly shows, so an amber Accent on a dark Bg can give
+// magenta highlights. On each tint, the body text and the comments remain
+// readable. The text of a diff line or a badge that paints a fill of its
+// own can become hard to read there.
 //
 // A token that sets a background for [kind.GenericHighlight] or
-// [kind.GenericHighlightDim] replaces that tint, and Derive does not hold
-// it to these rules. A token without a background, such as "bold", keeps
-// the derived tint. [kind.GenericHeadingAccent] and
+// [kind.GenericHighlightDim] replaces that tint, and Derive does not check
+// that text on it remains readable. A token without a background, such as
+// "bold", keeps the derived tint. [kind.GenericHeadingAccent] and
 // [kind.GenericHeadingSubtle] draw on the derived tints unless tokens set
 // their backgrounds too.
 //
 // Bg becomes the surface of the styles, as [style.WithSurface] sets it, so
 // a kind holds a background of its own only when it paints one.
 //
-// The rules and the constants behind the derived colors might change in a
-// later release. A test that pins the exact output of Derive might then
-// fail.
+// The derived colors might change in a later release. A test that pins the
+// exact output of Derive might then fail.
 //
 // Derive returns an error that wraps [ErrUnknownMode] for a Mode in c
 // other than [Light] and [Dark], such as the unset zero Mode. It also
-// returns an error for each token that [style.Parse] rejects, sorted by
-// kind. Each such error names the kind of its token and wraps the error
-// from style.Parse. Derive joins the errors with [errors.Join]. A decoder
-// that calls [Token.UnmarshalText] rejects such a token earlier, as
-// [FromColors] describes.
+// returns an error for each token that [style.Parse] rejects. Each such
+// error names the kind of its token and wraps the error from style.Parse.
+// Derive joins the errors with [errors.Join].
 func Derive(c Colors, tokens map[kind.Kind]Token) (style.Styles, error) {
 	err := check(c.Mode, tokens)
 	if err != nil {
@@ -610,11 +567,11 @@ func (c Colors) surface() (color.Color, color.Color) {
 // The search tries the hues that [hues] returns for accent, in order, and
 // takes the first that reaches both distances within these floors. The
 // gamut holds less chroma for some hues than for others at a given
-// luminance, such as blue near white. The hue of accent alone thus might
-// not reach them. When none of the hues reaches both distances, the
-// surfaces take the first hue. The highlight then takes the surface
-// farthest from bg, and the dim highlight takes the surface that splits
-// the room most evenly.
+// luminance, such as yellow near black or blue near white. The hue of
+// accent alone thus might not reach them. When none of the hues reaches
+// both distances, the surfaces take the first hue. The highlight then
+// takes the surface farthest from bg, and the dim highlight takes the
+// surface that splits the room most evenly.
 //
 // Text that the theme draws on a fill of its own, such as an inserted line
 // or an error mark, keeps less contrast. A highlight that the printer

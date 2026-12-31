@@ -19,20 +19,10 @@ import (
 // "dark", so a Mode decodes from a YAML or JSON string, and [flag.TextVar]
 // reads one from a flag.
 //
-// The zero Mode is unset and names neither background. A decoder calls
-// [Mode.UnmarshalText] neither for a missing value nor for a plain null,
-// so a Mode that a file leaves out remains unset. For a YAML null with an
-// anchor or a tag, the decoder does call the method, which rejects that
-// null. [Palette.Theme], [FromColors], and [Derive] reject an unset Mode
-// with [ErrUnknownMode]. [New] does not check the Mode it gets.
-//
-// A type that holds a Mode reads text. A niceyaml decode into such a type
-// counts the text that the aliases of the decoded value write out against
-// the alias limit. It also counts the text that it writes for the aliases
-// of each Mode against the document byte limit and the depth limit. The
-// Decoding section of [go.jacobcolvin.com/niceyaml] describes both counts.
-// A config loader whose documents repeat large anchors decodes the mode as
-// a string and calls [Mode.UnmarshalText] itself.
+// The zero Mode is unset and names neither background. The decode of a
+// file that leaves out the mode leaves it unset. [Palette.Theme],
+// [FromColors], and [Derive] reject an unset Mode with [ErrUnknownMode].
+// [New] does not check the Mode it gets.
 type Mode int
 
 // Background modes.

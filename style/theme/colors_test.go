@@ -91,6 +91,14 @@ func TestDerive(t *testing.T) {
 			kind:   kind.Kind("mine"),
 			want:   "#00ffff bg:#101820",
 		},
+		// A custom kind without a '.' in its name, such as a misspelled
+		// one, has Text as its parent.
+		"token for a misspelled kind layers over the body text": {
+			colors: brand,
+			tokens: map[kind.Kind]theme.Token{kind.Kind("literalStrin"): "bold"},
+			kind:   kind.Kind("literalStrin"),
+			want:   "bold #e6e6e6 bg:#101820",
+		},
 		// A kind below a predefined one takes the style of that kind, and
 		// a token for it layers over that style.
 		"kind below a predefined kind takes the style of its parent": {
@@ -261,6 +269,50 @@ func TestDerive_Surface(t *testing.T) {
 
 			// The highlights paint a fill of their own on either surface.
 			assert.False(t, unset(got.Style(kind.GenericHighlight).GetBackground()))
+		})
+	}
+}
+
+func TestDerive_HighlightHue(t *testing.T) {
+	t.Parallel()
+
+	// The hues are HSV hues in degrees. Green is 120, and blue is 240. The
+	// cases depend on the constants behind Derive, so a change to those
+	// constants might fail them.
+	tcs := map[string]struct {
+		bg     string
+		accent string
+		mode   theme.Mode
+		want   float64
+	}{
+		"accent hue that meets the rules": {bg: "#101820", accent: "#00ff00", mode: theme.Dark, want: 120},
+
+		// An accent without a hue starts the search from blue.
+		"gray accent":  {bg: "#101820", accent: "#808080", mode: theme.Dark, want: 240},
+		"white accent": {bg: "#101820", accent: "#ffffff", mode: theme.Dark, want: 240},
+		"black accent": {bg: "#101820", accent: "#000000", mode: theme.Dark, want: 240},
+
+		// Near black, the gamut leaves amber little color, so the search
+		// turns away to magenta.
+		"amber accent on black": {bg: "#000000", accent: "#ffb000", mode: theme.Dark, want: 286},
+
+		// A light theme darkens its background for a highlight. This
+		// background is too dark for that at every hue, so the tints keep
+		// the hue of the accent.
+		"no hue meets the rules": {bg: "#080808", accent: "#00ff00", mode: theme.Light, want: 120},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			styles := theme.MustDerive(theme.Colors{
+				Bg:     lipgloss.Color(tc.bg),
+				Accent: lipgloss.Color(tc.accent),
+				Mode:   tc.mode,
+			}, nil)
+
+			assert.InDelta(t, tc.want, hue(styles.Style(kind.GenericHighlight).GetBackground()), 1)
 		})
 	}
 }

@@ -11,6 +11,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"charm.land/tone"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/lucasb-eyer/go-colorful"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -180,6 +181,21 @@ func TestMode_Encoding(t *testing.T) {
 			assert.NotEqual(t, theme.Dark, decoded.Mode, text)
 
 			_, err = decoded.Mode.MarshalText()
+			require.ErrorIs(t, err, theme.ErrUnknownMode, text)
+		}
+	})
+
+	// The decoder calls UnmarshalText for a null with an anchor or a tag,
+	// and the method rejects the text of that null.
+	t.Run("null with a property is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		type file struct {
+			Mode theme.Mode `yaml:"mode"`
+		}
+
+		for _, text := range []string{"mode: &a ~\n", "mode: &a\n", "mode: !t ~\n", "mode: !!null ~\n"} {
+			_, err := niceyaml.NewSourceFromString(text).Decode[file](t.Context())
 			require.ErrorIs(t, err, theme.ErrUnknownMode, text)
 		}
 	})
@@ -500,6 +516,104 @@ func TestBuiltin_Surface(t *testing.T) {
 	dracula := builtin(t, "dracula").Styles()
 	assert.Equal(t, yamltest.ColorHex(lipgloss.Color("#282a36")), yamltest.ColorHex(dracula.Surface()))
 	assert.Nil(t, builtin(t, "pygments").Styles().Surface())
+}
+
+func TestBuiltin_ColorProfiles(t *testing.T) {
+	t.Parallel()
+
+	// A profile with few colors draws each color as an entry of its table,
+	// so two colors of a theme can become one.
+	tcs := map[string]struct {
+		a, b    func(styles style.Styles) color.Color
+		theme   string
+		profile colorprofile.Profile
+	}{
+		"16 colors, comments on the surface": {
+			theme:   "solarized-dark",
+			profile: colorprofile.ANSI,
+			a:       foregroundOf(kind.Comment),
+			b:       style.Styles.Surface,
+		},
+		"16 colors, the two highlights": {
+			theme:   "github",
+			profile: colorprofile.ANSI,
+			a:       backgroundOf(kind.GenericHighlight),
+			b:       backgroundOf(kind.GenericHighlightDim),
+		},
+		"256 colors, the two highlights": {
+			theme:   "catppuccin-mocha",
+			profile: colorprofile.ANSI256,
+			a:       backgroundOf(kind.GenericHighlight),
+			b:       backgroundOf(kind.GenericHighlightDim),
+		},
+		"256 colors, dim highlight on the surface": {
+			theme:   "monokai",
+			profile: colorprofile.ANSI256,
+			a:       backgroundOf(kind.GenericHighlightDim),
+			b:       style.Styles.Surface,
+		},
+		"256 colors, subtle heading on the surface": {
+			theme:   "gruvbox",
+			profile: colorprofile.ANSI256,
+			a:       backgroundOf(kind.GenericHeadingSubtle),
+			b:       style.Styles.Surface,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			styles := builtin(t, tc.theme).Styles()
+			a, b := tc.a(styles), tc.b(styles)
+
+			assert.NotEqual(t, yamltest.ColorHex(a), yamltest.ColorHex(b))
+			assert.Equal(t,
+				yamltest.ColorHex(tc.profile.Convert(a)),
+				yamltest.ColorHex(tc.profile.Convert(b)),
+			)
+		})
+	}
+
+	// A terminal with 256 colors keeps the text of every theme visible.
+	t.Run("256 colors, text on the surface", func(t *testing.T) {
+		t.Parallel()
+
+		for _, th := range theme.Builtin().All() {
+			styles := th.Styles()
+
+			surface := styles.Surface()
+			if surface == nil {
+				continue
+			}
+
+			for k := range kind.All() {
+				st := styles.Style(k)
+				if yamltest.ColorHex(st.GetBackground()) != yamltest.ColorHex(surface) {
+					continue
+				}
+
+				assert.NotEqual(t,
+					yamltest.ColorHex(colorprofile.ANSI256.Convert(surface)),
+					yamltest.ColorHex(colorprofile.ANSI256.Convert(st.GetForeground())),
+					"%s hides %s", th.Name, k)
+			}
+		}
+	})
+}
+
+// foregroundOf returns a function that returns the foreground of k.
+func foregroundOf(k kind.Kind) func(style.Styles) color.Color {
+	return func(styles style.Styles) color.Color {
+		return styles.Style(k).GetForeground()
+	}
+}
+
+// backgroundOf returns a function that returns the background of k.
+func backgroundOf(k kind.Kind) func(style.Styles) color.Color {
+	return func(styles style.Styles) color.Color {
+		return styles.Style(k).GetBackground()
+	}
 }
 
 func TestThemeStyles(t *testing.T) {

@@ -400,6 +400,18 @@ tokens:
 		assert.Equal(t, theme.Palette{Name: "fika", Mode: theme.Dark}, got)
 	})
 
+	// The comment starts at the "#", so the token keeps the text ahead of
+	// it.
+	t.Run("unquoted token loses its color", func(t *testing.T) {
+		t.Parallel()
+
+		source := niceyaml.NewSourceFromString("tokens:\n  nameTag: bold #ff6f00\n")
+
+		got, err := source.Decode[theme.Palette](t.Context(), strict)
+		require.NoError(t, err)
+		assert.Equal(t, map[kind.Kind]theme.Token{kind.NameTag: "bold"}, got.Tokens)
+	})
+
 	// A Palette nests in the config type of a program, and the decode
 	// reports each error under the key that holds the palette.
 	t.Run("nested in a config", func(t *testing.T) {

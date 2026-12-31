@@ -166,10 +166,9 @@
 // that wants a place for one of them adds a validator for it to the
 // decode.
 //
-// A decode does not report an unquoted color. YAML reads the color in bg:
-// #2b1d14 as a comment, so the key holds null, and a null leaves the field
-// unset. To report such a key, a program checks each color node that the
-// file holds, for example with [go.jacobcolvin.com/niceyaml.Each].
+// Because a Mode, a Hex, and a Token read text, a niceyaml decode of a
+// document that repeats large anchors can fail. The Decoding section of
+// [go.jacobcolvin.com/niceyaml] describes the limits on such a decode.
 //
 // A Hex names an RGB color, so a Palette cannot hold a color of the
 // terminal's own palette. A program that wants one sets it in a [Colors]
@@ -226,13 +225,10 @@
 // style does.
 //
 // Under the 16-color profile,
-// [github.com/charmbracelet/colorprofile.ANSI], the writer maps each color
-// to one of the 16 basic ANSI colors through a fixed table. The terminal
-// then draws each of those from its own palette. Most dark surfaces become
-// ANSI black, and a token color near the surface can become the same color
-// and vanish. For example, the surface and the comments of solarized-dark
-// both become ANSI blue. A program that can print under that profile
-// removes the surface there:
+// [github.com/charmbracelet/colorprofile.ANSI], text can take the color of
+// the surface and vanish. For example, the surface and the comments of
+// solarized-dark both become ANSI blue. A program that can print under that
+// profile removes the surface there:
 //
 //	styles := t.Styles()
 //	if profile == colorprofile.ANSI {
@@ -243,14 +239,8 @@
 // of [lipgloss.Writer], or from a
 // [charm.land/bubbletea/v2.ColorProfileMsg] in a Bubble Tea program.
 //
-// Under the 16-color profile, the two highlights of some themes, such as
-// github and solarized-dark, become one color. The current search match
-// then looks like the others. Under the 256-color profile,
-// [github.com/charmbracelet/colorprofile.ANSI256], the text of each
-// built-in theme keeps a color apart from its surface. The dim highlight
-// of some dark themes, such as monokai and gruvbox, becomes the color of
-// the surface there. So does the background of
-// [kind.GenericHeadingSubtle].
+// Under the 16-color and 256-color profiles, a highlight can also become
+// the color of the surface or of the other highlight.
 //
 // Most themes in this package derive from the Chroma syntax highlighter:
 // https://github.com/alecthomas/chroma

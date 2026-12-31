@@ -28,16 +28,11 @@ var (
 //
 // A Hex decodes from text, such as a YAML or JSON string, through
 // [Hex.UnmarshalText], which rejects text that style.ParseColor rejects. A
-// niceyaml decode thus reports a mistyped color where the file holds it.
-// [Hex.Color] checks the text again, so it also rejects a mistyped Hex
-// that a program sets any other way.
+// conversion from a string does not check the text, but [Hex.Color] does.
 //
 // A Hex names an RGB color and cannot name a color of the terminal's own
 // palette. A program that wants an ANSI color in a theme sets it in a
 // [Colors] value and calls [FromColors].
-//
-// A type that holds a Hex reads text, so the bound on alias text that
-// [Token] describes applies to a niceyaml decode into it.
 type Hex string
 
 // UnmarshalText sets h to text when [style.ParseColor] accepts it. An
@@ -92,18 +87,14 @@ func (h Hex) Color() (color.Color, error) {
 //
 //	corp, err := pal.Theme()
 //
-// The decode rejects a mode that [Mode.UnmarshalText] rejects, a color
-// that [Hex.UnmarshalText] rejects, and a token that [Token.UnmarshalText]
-// rejects. A niceyaml decode reports each of them where the file holds it.
-// Theme then rejects what a decode cannot, such as a file that leaves out
-// the name or the mode.
+// The Theme Files section of the package documentation describes which
+// errors the decode reports and which ones Theme reports.
 //
-// YAML reads an unquoted # after a space as the start of a comment. The
-// color in bg: #101820 is thus a comment, the key holds null, and the
-// decode leaves Bg unset without an error. To report such a key, a program
-// checks each color node that the file holds, for example with
-// [go.jacobcolvin.com/niceyaml.Each]. Unquoted, the token bold #ff6f00
-// reads as bold and loses its color the same way.
+// Quote every color and every token, because YAML reads an unquoted # after
+// a space as the start of a comment. The key bg: #101820 thus holds null,
+// and the decode leaves Bg unset without an error. To report such a key, a
+// program checks each color node that the file holds, for example with
+// [go.jacobcolvin.com/niceyaml.Each].
 //
 // Each Token layers over another style of its theme, as [Token] describes.
 // In a Palette, "nobold" thus turns off the bold of the style beneath. A
@@ -141,11 +132,9 @@ type Palette struct {
 // [Hex.Color] converts it and with the [Mode] of p.
 //
 // Colors returns an error for each color that [style.ParseColor] rejects,
-// in the order of the fields and joined with [errors.Join]. Each error
-// names the key of its color in quotes, such as color "bg", and wraps
-// [style.ErrInvalidColor]. A decoder that calls [Hex.UnmarshalText]
-// rejects such a color earlier, when it decodes the file. Colors does not
-// check the Mode, which [FromColors] and [Derive] check.
+// joined with [errors.Join]. Each error names the key of its color in
+// quotes, such as color "bg", and wraps [style.ErrInvalidColor]. Colors
+// does not check the Mode, which [FromColors] and [Derive] check.
 //
 // [Palette.Theme] rejects a token for a custom kind that is not below a
 // predefined one, such as kind.Kind("mine"). A program whose theme file
@@ -186,15 +175,9 @@ func (p Palette) Colors() (Colors, error) {
 //   - A token that [style.Parse] rejects gives an error that names the
 //     kind and wraps the error from style.Parse.
 //
-// The errors for the name, the mode, and the colors come first, in that
-// order. The errors for the tokens follow, sorted by kind. A kind with
-// both token errors gives the [ErrUnknownKind] error first.
-//
-// These errors name a field or a kind and not a place in a file. A decode
-// reports a bad mode, color, or token earlier and at its place, as
-// [Palette] describes. An empty name, an unset mode, and an unknown kind
-// reach Theme from any decode. A program that wants one of them reported
-// at its place in the file adds a validator for it to the decode.
+// These errors name a field or a kind and not a place in a file. The Theme
+// Files section of the package documentation describes which problems a
+// decode reports at their place in the file.
 func (p Palette) Theme() (Theme, error) {
 	var errs []error
 
