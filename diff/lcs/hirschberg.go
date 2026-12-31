@@ -7,53 +7,27 @@ import (
 )
 
 // Hirschberg implements [Algorithm] with a space-efficient search for a
-// longest common subsequence.
+// longest common subsequence. The result is always a shortest edit script,
+// so no other script keeps more lines.
 //
-// [Hirschberg.Diff] splits the inputs in two at a point that some shortest
-// edit script passes through. It then solves each half the same way, as
-// Hirschberg's divide-and-conquer algorithm does. It finds that point with
-// the linear-space search from Myers' "An O(ND) Difference Algorithm". The
-// search walks from both ends of the inputs at once and stops where the
-// two walks meet. Before the search, Diff marks each line that the other
-// input does not hold as changed and excludes it from the search. No
-// common subsequence can hold such a line.
+// Within each run of changes, the deletions come before the insertions. A
+// replaced line sits next to its replacement. When the only change removes
+// or adds one of two equal blocks in a row, the later block shows as the
+// change. The earlier block can show instead when other lines stand
+// between the two, or when other lines change too.
 //
-// The search takes O((m+n)*d) time. In that bound, m and n are the lengths
-// of before and after. The value d counts the lines that the shortest edit
-// script deletes or inserts among the lines both inputs hold. A diff of
-// large inputs that differ in a few lines therefore runs in close to
-// linear time, wherever those lines sit. So does a diff of inputs whose
-// changed lines each appear in only one of them.
+// The Complexity section of the package doc describes the time and the
+// memory that a diff takes.
 //
-// A diff takes O(m+n) space for its working buffers and its result. The
-// result holds one [Op] per changed line and one per pair of kept lines.
-//
-// Repeated lines often allow several shortest edit scripts. When the
-// inputs hold the same lines in a different order, several longest common
-// subsequences might exist. The split points of the search decide which
-// one the result keeps.
-//
-// After the search, Hirschberg slides each run of changed lines among the
-// kept lines as GNU diff does. A run moves down as far as the content
-// allows. It then moves back up to the last place where it aligns with a
-// run of changes in the other input, if such a place exists. A removed or
-// added copy of a repeated block therefore shows as the later copy, and a
-// replaced line sits next to its replacement. Within each run of changes,
-// the deletions come before the insertions.
-//
-// A Hirschberg is safe for concurrent use. Each call borrows a set of
-// working buffers from a pool, so concurrent calls never share one. The
-// pool keeps the buffers for later calls until the garbage collector
-// clears it.
+// A Hirschberg is safe for concurrent use. It keeps its working memory for
+// later calls until the garbage collector frees it.
 //
 // Create instances with [NewHirschberg].
 type Hirschberg struct {
 	pool sync.Pool
 }
 
-// NewHirschberg creates a new [*Hirschberg]. It does not allocate the
-// working buffers, because [Hirschberg.Diff] allocates them to fit its
-// inputs and pools them for later calls.
+// NewHirschberg creates a new [*Hirschberg].
 func NewHirschberg() *Hirschberg {
 	return &Hirschberg{}
 }
@@ -61,10 +35,10 @@ func NewHirschberg() *Hirschberg {
 // Diff returns operations that transform before into after. Each call
 // returns a fresh slice, so later calls do not change it.
 //
-// Diff checks ctx when it starts and before each round of its search. When
-// ctx has ended at a check, Diff returns nil with the error of ctx, which
-// matches [context.Canceled] or [context.DeadlineExceeded]. It does not
-// return any other error.
+// Diff checks ctx when it starts and while it searches. When ctx has ended
+// at a check, Diff returns nil with the error of ctx, which matches
+// [context.Canceled] or [context.DeadlineExceeded]. It does not return any
+// other error.
 func (h *Hirschberg) Diff(ctx context.Context, before, after []string) ([]Op, error) {
 	err := ctx.Err()
 	if err != nil {
@@ -266,8 +240,9 @@ func commonEnds(before, after []string) (int, int) {
 // recurse marks the input lines behind b.beforeIDs[bStart:bEnd] and
 // b.afterIDs[aStart:aEnd] that a shortest edit script of those ranges
 // deletes or inserts. It splits both ranges at the point that midpoint
-// finds and solves each half the same way. It returns the error of
-// midpoint as it is.
+// finds and solves each half the same way, as Hirschberg's
+// divide-and-conquer algorithm does. It returns the error of midpoint as
+// it is.
 func (b *buffers) recurse(ctx context.Context, bStart, bEnd, aStart, aEnd int) error {
 	before, after := b.beforeIDs, b.afterIDs
 

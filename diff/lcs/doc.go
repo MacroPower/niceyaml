@@ -7,38 +7,20 @@
 //
 // # Complexity
 //
-// [Hirschberg] finds a longest common subsequence (LCS) of the two inputs.
-// For inputs of m and n lines, the standard dynamic programming approach
-// fills an m by n table. So it takes O(m*n) time and space whatever the
-// inputs hold. [Hirschberg] splits the inputs at a point that some
-// shortest edit script passes through and solves each half the same way.
-// It finds each split point with Myers' O(ND) search, which takes time in
-// proportion to the input lengths times the number of changed lines. A
-// diff of large inputs that differ in a few lines therefore runs in close
-// to linear time, however far apart those lines sit.
+// [Hirschberg] runs in close to linear time when large inputs differ in a
+// few lines, wherever those lines sit. The same holds when each changed
+// line appears in only one of the inputs. Inputs that share many lines in
+// a different order take time close to the square of their length. A
+// deadline on the context bounds that time, as [Hirschberg.Diff]
+// describes.
 //
-// A line that only one input holds is always a change, so [Hirschberg]
-// marks it and excludes it from the search. Such lines do not add search
-// time. Inputs that share many lines in a different order still take time
-// close to the square of their length.
-//
-// The context that [Algorithm.Diff] takes bounds that time. [Hirschberg]
-// checks the context before each round of its search and returns the error
-// of the context when the context has ended. A diff that runs out of time
-// thus fails and does not return a longer edit sequence.
-//
-// [Hirschberg] takes O(m+n) space. Its working memory grows with the
-// lengths of the inputs, and the result holds at most one operation per
-// line of each input.
+// The memory of a diff grows with the number of lines in both inputs
+// together.
 //
 // # Usage
 //
 // Create a [Hirschberg] instance once and reuse it for multiple
-// comparisons, from any number of goroutines.
-//
-// The instance pools its working buffers. Each call borrows one set from
-// the pool, returns the set when it finishes, and gives the caller a fresh
-// slice:
+// comparisons, from any number of goroutines:
 //
 //	h := lcs.NewHirschberg()
 //	ops, err := h.Diff(ctx, before, after)
