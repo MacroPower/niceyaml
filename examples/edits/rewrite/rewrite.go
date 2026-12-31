@@ -44,9 +44,9 @@ func main() {
 		return
 	}
 
-	// A label names the edits of an Apply in its messages and its
-	// removals. An upgrade names its edits by the version that it brings
-	// the file to.
+	// A label names the edits of an Apply in error messages and in the list
+	// of removals. The edits with this label upgrade the file to v2, so
+	// the label is that version.
 	label := edit.WithLabel("v2")
 
 	// Apply calls the Func once on each place that the path selects, so
@@ -64,8 +64,8 @@ func main() {
 	// that does not hold a value yet.
 	err = d.Apply(ctx, paths.Doc(), func(ctx context.Context, root *edit.Node) error {
 		// Move takes the value and its comment to the new path. It also
-		// deletes one of the blank lines around wifi, so restaurant and
-		// menu stay one blank line apart.
+		// deletes one of the two blank lines around wifi, so one blank
+		// line still separates restaurant from menu.
 		err := root.At(paths.Doc().Child("wifi")).Move(restaurantPath.Child("wifi"))
 		if err != nil {
 			return err
@@ -80,7 +80,7 @@ func main() {
 			return err
 		}
 
-		// The node of the new entry also writes its comments.
+		// The same node writes the comment of the new entry.
 		err = currency.SetLineComment("ISO 4217 code")
 		if err != nil {
 			return err
@@ -96,13 +96,15 @@ func main() {
 		return
 	}
 
-	// A command such as `cafe set` applies the value that its user typed,
-	// here a closing time that does not exist. Its label names the command
-	// in the errors that the value causes. An Apply at the path itself
-	// calls the Func zero times on a file without that key. So the command
-	// applies at the root, and Set creates the key when the file lacks it.
-	// A Go string keeps the quotes of the scalar that it replaces, and the
-	// comment stays on its line.
+	// This Apply stands in for a command such as cafe set, which writes a
+	// value that its user typed. The value here is a closing time that does
+	// not exist. The label names the command in the errors that the value
+	// causes.
+	//
+	// An Apply at closePath calls the Func zero times on a file without
+	// that key. So the command calls Apply at the root, and Set creates the
+	// key when the file lacks it. When Set replaces a scalar with a Go
+	// string, it keeps the quotes of the scalar and the comment after it.
 	err = d.Apply(ctx, paths.Doc(), func(ctx context.Context, root *edit.Node) error {
 		return root.At(closePath).Set(ctx, "25:00")
 	}, edit.WithLabel("the cafe set command"))
@@ -123,8 +125,9 @@ func main() {
 
 	fmt.Println("\nPrint what the edits changed:")
 
-	// Every line that the edits leave alone keeps the bytes that the owner
-	// wrote. Hunks shows each change with one line of context around it.
+	// The edits keep every byte that they do not target, so the diff finds
+	// changes only on the lines that they edit. Hunks(1) shows each change
+	// with one line of context on each side.
 	edited := niceyaml.NewSourceFromString(text)
 
 	result, err := diff.Diff(ctx, source.Lines(), edited.Lines())
@@ -138,19 +141,20 @@ func main() {
 
 	fmt.Println("\nList the removals:")
 
-	// The removal of stars names the entry by the path that the owner's
-	// text spells, so a program can warn the owner. The path of an entry
-	// ends in ~, which selects its key.
+	// The removal of stars holds the path of the entry and the range of its
+	// key in the owner's text. A program can thus warn the owner about it.
+	// The path of an entry ends in ~, which selects its key.
 	for _, rm := range d.Removals() {
 		fmt.Printf("line %d: %s removes %s: %s\n", rm.Range.Start.Line+1, rm.Label, rm.Path, rm.Reason)
 	}
 
 	fmt.Println("\nList the changes:")
 
-	// Changes returns each edit as a range of the owner's text, 0-indexed,
-	// and the text that replaces it. An editor or a review bot takes them
-	// as text edits. The comment after the closing time stays out of its
-	// change.
+	// Changes returns the net result of the edits. Each change holds a
+	// 0-indexed range of the owner's text and the text that replaces it.
+	// An editor or a review bot can thus take it as a text edit. The change
+	// of the closing time replaces only the digits of the hour, because the
+	// rest of the scalar and its comment do not change.
 	for _, c := range d.Changes() {
 		fmt.Printf("%s: %q\n", c.Range, c.Text)
 	}
@@ -161,8 +165,10 @@ func main() {
 	// that the owner wrote. An error keeps the path that the program
 	// checked. So an error at a price binds where the owner wrote the
 	// price under cost, and it shows $.menu.breakfast[0].price. An error
-	// at a value that an edit wrote also names the edit. Each runs
-	// affordable on every price and reports each one that fails.
+	// at a value that an edit wrote also names the edit by its label.
+	//
+	// The validator that Each returns runs affordable on every price and
+	// reports each price that fails.
 	prices := paths.MustParse("$.menu.*[*].price")
 	rules := niceyaml.MultiValidator(
 		niceyaml.Each(prices, niceyaml.ValidatorFunc(affordable)),
