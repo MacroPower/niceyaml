@@ -1455,13 +1455,13 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // the line of the first `-` of a block sequence. For a sequence, the
 // decoder keeps only the group of the sequence.
 //
-// The walk visits every node below node, except in the value of a `<<`
-// merge key. It thus also files the comments of the nodes that the decoder
-// does not read, such as the name of an anchor or the value under a
-// `!!null` tag. In the value of a merge key, it files only the comments
-// that the decoder files, those of the entries of each mapping that the
-// key merges. It does not follow an alias, so it leaves out the comments
-// of the anchors that aliases name.
+// The walk visits every node below node, except inside a collection key
+// and in the value of a `<<` merge key. It thus also files the comments of
+// the nodes that the decoder does not read, such as the name of an anchor
+// or the value under a `!!null` tag. In the value of a merge key, it files
+// only the comments that the decoder files, those of the entries of each
+// mapping that the key merges. It does not follow an alias, so it leaves
+// out the comments of the anchors that aliases name.
 //
 // The parser gives an alias key the step `*` and the name of its anchor,
 // as in `$.m.*x`, which [yaml.PathString] refuses. The walk files the
@@ -1517,10 +1517,8 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 //
 // The walk leaves out the comments below such a key, as it does below an
 // empty key, because [yaml.PathString] misreads each step after an escape.
-// When the key is a flow collection, the walk also leaves out the comments
-// of the nodes inside it, whose paths run through `?`. Such a key in the
-// value of an alias key takes a path below the new path of that alias key,
-// as an empty key does.
+// Such a key in the value of an alias key takes a path below the new path
+// of that alias key, as an empty key does.
 //
 // The parser gives a key that is a collection, in flow style or as a block
 // collection behind `?`, its source text in its path. The walk names such
@@ -1529,10 +1527,19 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 // the comment of `? [a, b]` in `m` under `$.m.'[a b]'`, and the comments
 // below the key under paths below that step. When the name holds `'` or
 // `\`, the step takes the spelling of [quotedKeyStep]. The walk then
-// leaves out the comments below the key and inside it, as it does for a
-// key that go-yaml's path syntax misreads. A collection key that does not
-// decode keeps the path that the parser gives it, unless the path syntax
-// misreads that path.
+// leaves out the comments below the key, as it does for a key that
+// go-yaml's path syntax misreads. A collection key that does not decode
+// keeps the path that the parser gives it, unless the path syntax misreads
+// that path.
+//
+// The parser gives the nodes inside a collection key paths through `?`,
+// such as `$.m.?[0]` for the `a` of `? [a, b]`. In go-yaml's path syntax,
+// the step `?` names a value. It names the value of a key `"?"`, or that
+// of an explicit key that the encoder writes with its `?`. So the walk
+// leaves out the comments inside a collection key, and it files only those
+// of the collection itself and of the key node, at the path of the key.
+// For a key without a `:`, the key node holds the comment on the last line
+// of the key, as in `? - a # c`.
 func commentMap(
 	node, base ast.Node,
 	resolve func(*ast.AliasNode) (ast.Node, error),
@@ -1696,10 +1703,8 @@ func commentMap(
 
 	// While the walk is in the entry of a key that the map renames, under
 	// holds the path of that key. UnderKey holds the map key of the
-	// comments of that entry, or "" when the map leaves them out. When
-	// that key is a flow collection, underInside holds the path through
-	// `?` of the nodes inside it, or "" otherwise.
-	var under, underKey, underInside string
+	// comments of that entry, or "" when the map leaves them out.
+	var under, underKey string
 
 	// Record fills renames for the keys of the mapping at path that holds
 	// values, where a decode names a key otherwise than the step that the
@@ -1846,11 +1851,6 @@ func commentMap(
 		}
 	}
 
-	// KeyMappingParent holds the path through `?` of the entries of each
-	// mapping that is the node of an explicit key. The parser gives such a
-	// mapping the path of the key, but its entries keep paths through `?`.
-	keyMappingParent := map[*ast.MappingNode]string{}
-
 	// RecordRename returns the path of the key of entry and the map key of
 	// the comments of its entry when go-yaml's path syntax misreads that
 	// path. The path is the one that rename gives. The map key is "" when
@@ -1971,7 +1971,6 @@ func commentMap(
 		step := "'" + name + "'"
 		if r.escaped {
 			step = quotedKeyStep(name)
-			r.inside = parent + ".?"
 
 			if key, ok := cut(parent); ok && !strings.HasSuffix(key, ".") {
 				r.key = key + "." + step
@@ -2043,20 +2042,13 @@ func commentMap(
 		// The map files the comments of the entry of a renamed key under
 		// the new key. Go-yaml's path syntax does not name a value below
 		// that key, so the map leaves out the comments of the paths below
-		// it. It also leaves out those inside a flow collection key, whose
-		// paths run through `?` and can hold a key that the syntax
-		// misreads.
+		// it.
 		if under != "" {
 			switch {
 			case path == under:
 				key, ok = underKey, underKey != ""
 			case strings.HasPrefix(path, under):
 				ok = false
-			case underInside != "":
-				if rest, inside := strings.CutPrefix(path, underInside); inside &&
-					rest != "" && (rest[0] == '.' || rest[0] == '[') {
-					ok = false
-				}
 			}
 		}
 
@@ -2203,6 +2195,10 @@ func commentMap(
 	// key from nodes below the key. The nodes that hold them skip them.
 	taken := map[*ast.CommentGroupNode]bool{}
 
+	// KeyContent holds the collection that is the key of the entry that
+	// the walk entered last, or nil when that key is not a collection.
+	var keyContent ast.Node
+
 	var visit func(ast.Node) bool
 
 	visit = func(n ast.Node) bool {
@@ -2248,8 +2244,8 @@ func commentMap(
 			entry   *ast.MappingValueNode
 			spelled bool
 			// The walk restores these after the entry of a renamed key.
-			prevUnder, prevUnderKey, prevUnderInside = under, underKey, underInside
-			prevSeal                                 = sealFrom
+			prevUnder, prevUnderKey = under, underKey
+			prevSeal                = sealFrom
 		)
 
 		// The walk renames a flow collection key that decodes before it
@@ -2263,7 +2259,7 @@ func commentMap(
 				spells = append(spells, r.keySpelling)
 
 				if r.escaped {
-					under, underKey, underInside = r.path, r.key, r.inside
+					under, underKey = r.path, r.key
 				}
 			}
 		}
@@ -2275,6 +2271,23 @@ func commentMap(
 		colon, _ := astnode.SplitColonComment(n)
 		if colon != nil && !taken[n.GetComment()] && holdsColon(colon) {
 			addLine(n.GetPath(), colon)
+		}
+
+		// The parser gives the nodes inside a collection key paths through
+		// `?`, as in `$.?[0]`. Go-yaml's path syntax reads such a path as
+		// a path into the value of a key, so the walk files only the
+		// comments at the path of the key itself. A line comment of a flow
+		// collection has that path. FlowKeyHeadComments gives the lines
+		// above the bracket. The other comments belong to the first entry.
+		if n == keyContent {
+			path, c, ok := headOrLineComment(n)
+			seq, isSeq := n.(*ast.SequenceNode)
+
+			if ok && !taken[n.GetComment()] && c.Position == yaml.CommentLinePosition && (!isSeq || seq.IsFlowStyle) {
+				addHeadOrLine(path, n, c)
+			}
+
+			return false
 		}
 
 		switch n := n.(type) {
@@ -2382,13 +2395,8 @@ func commentMap(
 		case *ast.MappingNode:
 			foot = n.FootComment
 
-			p := n.GetPath()
-			if kp, ok := keyMappingParent[n]; ok {
-				p = kp
-			}
-
 			for _, e := range n.Values {
-				parentOf[e] = p
+				parentOf[e] = n.GetPath()
 			}
 
 			record(n.GetPath(), n.Values)
@@ -2397,8 +2405,11 @@ func commentMap(
 		case *ast.MappingValueNode:
 			foot = yamlparse.ValueFootComment(n)
 
-			if m, ok := astnode.Content(n.Key).(*ast.MappingNode); ok {
-				keyMappingParent[m] = parentOf[n] + ".?"
+			keyContent = nil
+
+			switch c := astnode.Content(n.Key).(type) {
+			case *ast.MappingNode, *ast.SequenceNode:
+				keyContent = c
 			}
 
 			// The first renamed key above a path renames it, so a key
@@ -2408,13 +2419,6 @@ func commentMap(
 				if path, key := recordRename(n); path != "" {
 					entry = n
 					under, underKey = path, key
-
-					switch astnode.Content(n.Key).(type) {
-					case *ast.MappingNode, *ast.SequenceNode:
-						if mapping, ok := rename(parentOf[n], true); ok {
-							underInside = spell(mapping) + ".?"
-						}
-					}
 				}
 			}
 
@@ -2454,7 +2458,7 @@ func commentMap(
 				spells = spells[:len(spells)-1]
 			}
 
-			under, underKey, underInside = prevUnder, prevUnderKey, prevUnderInside
+			under, underKey = prevUnder, prevUnderKey
 			sealFrom = prevSeal
 
 			return false
@@ -2535,10 +2539,9 @@ type keySpelling struct {
 // holds `'` or `\`, so the new path ends in the spelling of
 // [quotedKeyStep]. Go-yaml's path syntax reads that spelling only as the
 // last step of a path. For such a key, key holds the map key of the
-// comments of its entry, or "" when the map leaves them out. Inside holds
-// the path through `?` of the nodes inside such a key.
+// comments of its entry, or "" when the map leaves them out.
 type collectionKeyRename struct {
-	key, inside string
+	key string
 	keySpelling
 	escaped bool
 }
@@ -4574,10 +4577,13 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // comments at a path into one line comment, in the order of the document.
 // It keeps one head comment and one foot comment at a path. It leaves out
 // the comments that no path of go-yaml's syntax names, such as those
-// inside the value of an empty key. It also leaves out the comments of
-// each anchor outside the node that an alias or a `<<` merge key in the
-// node reads. In the value of a merge key, it holds only the comments of
-// the entries of a mapping, so it leaves out the comment of
+// inside the value of an empty key. No such path names a value inside a
+// collection key either. So for `? - a # c` above `: b`, it leaves out the
+// comment. When no `:` follows the key, the map holds the comment on the
+// last line of the key at the path of the key. The map also leaves out the
+// comments of each anchor outside the node that an alias or a `<<` merge
+// key in the node reads. In the value of a merge key, it holds only the
+// comments of the entries of a mapping, so it leaves out the comment of
 // `<<: *base # c`.
 //
 // The map also leaves out the comments that belong to a document and not
