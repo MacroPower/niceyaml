@@ -107,7 +107,7 @@ func TestIndex_PathAt_Unselected(t *testing.T) {
 func TestIndex_PathAt_Converted(t *testing.T) {
 	t.Parallel()
 
-	doc := yamltest.FirstDocument(t, stringtest.LinesLF("a: !!str [x, {k: v}]", "b: *none", "c: !t [y]"))
+	doc := yamltest.FirstDocument(t, stringtest.LinesLF("a: !!str [x, {k: v}]", "b: *none", "c: !t [y, *z]"))
 	idx := pathindex.New(doc.AST())
 	tks := doc.Tokens()
 
@@ -117,14 +117,24 @@ func TestIndex_PathAt_Converted(t *testing.T) {
 		want string
 		// The path of SpelledPathAt.
 		spelled string
+		// The path of HolderPath, and whether it skips the innermost node.
 		holder  string
+		skipped bool
 	}{
 		"the bracket of a converted sequence": {text: "[", want: "$.a", spelled: "$.a", holder: "$.a"},
-		"an element of a converted sequence":  {text: "x", spelled: "$.a[0]", holder: "$.a"},
-		"a key below a converted sequence":    {text: "k", spelled: "$.a[1].k~", holder: "$.a"},
-		"a value below a converted sequence":  {text: "v", spelled: "$.a[1].k", holder: "$.a"},
-		"an alias that does not resolve":      {text: "*", want: "$.b", spelled: "$.b", holder: "$.b"},
-		"an element under a local tag":        {text: "y", want: "$.c[0]", spelled: "$.c[0]", holder: "$.c[0]"},
+		"an element of a converted sequence":  {text: "x", spelled: "$.a[0]", holder: "$.a", skipped: true},
+		"a key below a converted sequence":    {text: "k", spelled: "$.a[1].k~", holder: "$.a", skipped: true},
+		"a value below a converted sequence":  {text: "v", spelled: "$.a[1].k", holder: "$.a", skipped: true},
+		"an alias that does not resolve":      {text: "*", want: "$.b", spelled: "$.b", holder: "$", skipped: true},
+		"the key of such an alias":            {text: "b", want: "$.b~", spelled: "$.b~", holder: "$", skipped: true},
+		"an element that is such an alias": {
+			text:    "z",
+			want:    "$.c[1]",
+			spelled: "$.c[1]",
+			holder:  "$.c",
+			skipped: true,
+		},
+		"an element under a local tag": {text: "y", want: "$.c[0]", spelled: "$.c[0]", holder: "$.c[0]"},
 	}
 
 	for name, tc := range tcs {
@@ -145,7 +155,9 @@ func TestIndex_PathAt_Converted(t *testing.T) {
 			assert.True(t, ok)
 			assert.Equal(t, tc.spelled, spelled.String())
 
-			assert.Equal(t, tc.holder, idx.HolderPath(r, off).String())
+			holder, skipped := idx.HolderPath(r, off)
+			assert.Equal(t, tc.holder, holder.String())
+			assert.Equal(t, tc.skipped, skipped)
 		})
 	}
 }

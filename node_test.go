@@ -2670,6 +2670,69 @@ func TestNode_NodeAt(t *testing.T) {
 			input: "!!str [x, {k: v}]",
 			want:  "0:0 $",
 		},
+		"blank line after a block mapping that a tag converts": {
+			input: stringtest.JoinLF("s:", "  a: !!str", "    k: v", "", "b: 1"),
+			want: stringtest.JoinLF(
+				"0:0 $.s",
+				"1:0 $.s.a",
+				"2:0 $.s.a",
+				"3:0 $.s",
+				"4:0 $.b",
+			),
+		},
+		"alias that does not resolve gives its collection": {
+			input: stringtest.JoinLF("s:", "  a: *none", "", "  b: 1", "f: [x, *none]"),
+			want: stringtest.JoinLF(
+				"0:0 $.s",
+				"1:0 $.s",
+				"2:0 $.s",
+				"3:0 $.s.b",
+				"4:0 $.f",
+				"4:4 $.f[0]",
+				"4:5 $.f",
+			),
+		},
+		"blank line after an alias that does not resolve": {
+			input: stringtest.JoinLF("s:", "  a: 1", "  b: *none", "", "q:", "  - *none", "", "c: 1"),
+			want: stringtest.JoinLF(
+				"0:0 $.s",
+				"1:0 $.s.a",
+				"2:0 $.s",
+				"3:0 $.s",
+				"4:0 $.q",
+				"5:0 $.q",
+				"6:0 $.q",
+				"7:0 $.c",
+			),
+		},
+		"scoped node around an alias that does not resolve": {
+			input: stringtest.JoinLF("s:", "  a: *none", "b: 1"),
+			path:  paths.Doc().Child("s"),
+			want: stringtest.JoinLF(
+				"0:0 $.s",
+				"1:0 $.s",
+				"2:0 -",
+			),
+		},
+		"blank line after a merge of an alias that does not resolve": {
+			input: stringtest.JoinLF("s:", "  <<: *none", "", "b: 1"),
+			want: stringtest.JoinLF(
+				"0:0 $.s",
+				"1:0 $.s",
+				"2:0 $.s",
+				"3:0 $.b",
+			),
+		},
+		"blank line after an entry whose key lacks a name": {
+			input: stringtest.JoinLF("s:", "  ? [k]", "  : 1", "", "b: 1"),
+			want: stringtest.JoinLF(
+				"0:0 $.s",
+				"1:0 $.s",
+				"2:0 $.s",
+				"3:0 $.s",
+				"4:0 $.b",
+			),
+		},
 	}
 
 	for name, tc := range tcs {
@@ -2694,6 +2757,7 @@ func TestNode_NodeAt_NoNode(t *testing.T) {
 		"nil node":           {node: nil},
 		"unparsed":           {node: yamltest.UnparsedDocument(t, "a: [")},
 		"empty document":     {node: yamltest.FirstDocument(t, "")},
+		"root alias":         {node: yamltest.FirstDocument(t, "*none\n")},
 		"line before source": {node: yamltest.FirstDocument(t, "a: 1\n"), pos: position.New(-1, 0)},
 		"line past source":   {node: yamltest.FirstDocument(t, "a: 1\n"), pos: position.New(5, 0)},
 		"negative column":    {node: yamltest.FirstDocument(t, "a: 1\n"), pos: position.New(0, -1)},

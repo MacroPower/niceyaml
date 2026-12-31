@@ -288,25 +288,31 @@ func (x *Index) SpelledPathAt(r *paths.Resolver, off int) (paths.Path, bool) {
 	return x.ownPath(r, at, x.inKey(at, off))
 }
 
-// HolderPath returns the path of the node that [Index.PathAt] finds for
-// the offset off, with r resolving the keys of the document. An offset in
-// the key of an entry gives the path of the entry, without the `~` that
-// PathAt adds. Where PathAt reports false for the innermost node,
-// HolderPath returns the path of the nearest entry or element around it
-// whose path PathAt returns. It returns the root path when no such entry
-// or element holds the offset, and for an offset outside the body.
-func (x *Index) HolderPath(r *paths.Resolver, off int) paths.Path {
+// HolderPath returns the path of the innermost entry or element around the
+// offset off that r selects by its path. An offset in the key of an entry
+// gives the path of the entry, without the `~` that [Index.PathAt] adds.
+// HolderPath skips an entry or an element whose value is an alias that
+// does not resolve, because r returns an error for its path. PathAt
+// returns that path. HolderPath returns the root path when r does not
+// select any entry or element around the offset, and for an offset outside
+// the body.
+//
+// The bool result reports whether HolderPath skipped an entry or an
+// element that holds the offset.
+func (x *Index) HolderPath(r *paths.Resolver, off int) (paths.Path, bool) {
 	if !x.body.Holds(off) {
-		return paths.Doc()
+		return paths.Doc(), false
 	}
 
-	for i := x.stepAt(off); i >= 0; i = x.steps[i].parent {
-		if path, ok := x.nodePath(r, i, false); ok {
-			return path
+	at := x.stepAt(off)
+
+	for i := at; i >= 0; i = x.steps[i].parent {
+		if path, selected, _ := x.selectPath(r, i, false); selected {
+			return path, i != at
 		}
 	}
 
-	return paths.Doc()
+	return paths.Doc(), at >= 0
 }
 
 // SitePath returns the path of the node that holds the token at offset

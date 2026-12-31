@@ -1751,15 +1751,21 @@ func (n *Node) PathOf(node ast.Node) (paths.Path, bool) {
 // the earlier of two entries with one key, gives the nearest node around
 // it that a path selects. A position inside a collection that a tag
 // converts to a scalar, such as `!!str [x, 4]`, thus gives the node that
-// holds the collection. A Node from [Node.At] answers for the positions
-// of the nodes it holds, and reports false elsewhere in the document, as
-// Node.PathAt does. A position that the root path holds gives the root
-// that [Node.Document] returns, as Node.At gives it.
+// holds the collection. No path selects an entry or an element whose value
+// is an alias that does not resolve. A position on it thus gives the
+// collection that holds it. PathAt still returns the path that spells it.
+//
+// A Node from [Node.At] answers for the positions of the nodes it holds,
+// and reports false elsewhere in the document, as Node.PathAt does. A
+// position that the root path holds gives the root that [Node.Document]
+// returns, as Node.At gives it.
 //
 // NodeAt reports false for a nil Node, for a document that did not parse
 // or that does not hold content, and for a position outside the lines of
-// the document. [Source.DocumentAt] picks the document of a position in a
-// [Source] that holds several.
+// the document. It also reports false for a document whose root is an
+// alias that does not resolve, because Node.At returns an error for the
+// root path there. [Source.DocumentAt] picks the document of a position in
+// a [Source] that holds several.
 func (n *Node) NodeAt(pos position.Position) (*Node, bool) {
 	if n == nil || n.doc.err != nil || n.doc.node.IsEmpty() || pos.Col < 0 {
 		return nil, false
@@ -1793,26 +1799,29 @@ func (n *Node) pathHolding(pos position.Position) (paths.Path, bool) {
 	lines := n.source.lines
 	index, r := n.doc.pathIndex(), n.doc.pathResolver()
 
-	if tk := contentTokenAt(lines, pos); tk != nil {
-		return index.HolderPath(r, tk.Position.Offset), true
+	tk := contentTokenAt(lines, pos)
+	if tk == nil {
+		tk = lastContentTokenOn(lines.Line(pos.Line), pos.Col)
 	}
 
-	if tk := lastContentTokenOn(lines.Line(pos.Line), pos.Col); tk != nil {
-		return index.HolderPath(r, tk.Position.Offset), true
+	if tk != nil {
+		path, _ := index.HolderPath(r, tk.Position.Offset)
+
+		return path, true
 	}
 
 	// The line does not hold any text before pos. Find the node of the
 	// last text on an earlier line of the document. That node holds the
 	// line when its own lines run past it, as the lines of a collection or
-	// a block scalar do. Otherwise the collection that holds that node
-	// holds the line.
+	// a block scalar do. Otherwise the collection that holds the last
+	// entry or element holds the line.
 	for i := pos.Line - 1; i >= n.span.Start; i-- {
 		tk := lastContentTokenOn(lines.Line(i), lines.Line(i).Width())
 		if tk == nil {
 			continue
 		}
 
-		path := index.HolderPath(r, tk.Position.Offset)
+		path, skipped := index.HolderPath(r, tk.Position.Offset)
 
 		before, err := n.At(path)
 		if err != nil {
@@ -1820,6 +1829,13 @@ func (n *Node) pathHolding(pos position.Position) (paths.Path, bool) {
 		}
 
 		if before.span.Contains(pos.Line) {
+			return path, true
+		}
+
+		// When no path selects the last entry or element, before is
+		// already the collection that holds it. A collection that a tag
+		// converts is a scalar, so before is then the last entry itself.
+		if skipped && before.Kind() != NodeScalar {
 			return path, true
 		}
 
