@@ -133,11 +133,13 @@ func (w *problemWriter) write(err error) {
 
 // report returns the error of a run whose errors are errs, or nil when the
 // run does not have an error. The caller passed each of errs to
-// [problemWriter.write] already. When every write succeeded, report
-// returns the errors in a [reportedError], so stderr does not repeat them.
-// Otherwise the output lacks problems, so report returns the errors with
-// the error of the write, for stderr to show them all. A nil problemWriter
-// returns the errors alone, because it did not write them.
+// [problemWriter.write] already.
+//
+// When every write succeeded, report returns the errors in a
+// [reportedError], so stderr does not repeat them. Otherwise the output
+// lacks problems, so report returns the errors with the error of the
+// write, for stderr to show them all. A nil problemWriter returns the
+// errors alone, because it did not write them.
 func (w *problemWriter) report(errs []error) error {
 	err := errors.Join(errs...)
 

@@ -79,8 +79,8 @@ func addViewerFlags(cmd *cobra.Command) *viewerFlags {
 	f := &viewerFlags{}
 
 	// A bare shorthand on a flag that defaults to true can repeat only the
-	// default, so the long flag stands alone. With --line-numbers=false,
-	// the gutter shows only diff markers.
+	// default, so --line-numbers does not have one. With
+	// --line-numbers=false, the gutter shows only diff markers.
 	cmd.Flags().BoolVar(&f.lineNumbers, "line-numbers", true, "show line numbers")
 	cmd.Flags().StringVarP(&f.search, "search", "s", "", "initial search term of the interactive viewer")
 	cmd.Flags().BoolVarP(&f.print, "print", "p", false,
@@ -89,9 +89,9 @@ func addViewerFlags(cmd *cobra.Command) *viewerFlags {
 	return f
 }
 
-// loadFiles expands the glob patterns of args and reads each file it names
-// with [loadSources]. It returns the paths of the files, each as the user
-// typed it or as the glob matched it, and their sources.
+// loadFiles expands the glob patterns of args and reads each file that
+// they name with [loadSources]. It returns the paths of the files, each as
+// the user typed it or as the glob matched it, and their sources.
 func loadFiles(args []string) ([]string, []*niceyaml.Source, error) {
 	paths, err := expandPaths(args...)
 	if err != nil {
@@ -110,11 +110,11 @@ func loadFiles(args []string) ([]string, []*niceyaml.Source, error) {
 // user quits or ctx ends.
 func runViewer(ctx context.Context, tty io.Writer, m tea.Model) error {
 	// The context that notifyContext in main cancels on SIGINT or SIGTERM
-	// ends the viewer the way it ends validate. The program runs without
-	// Bubble Tea's own signal handler, because that handler turns SIGTERM
-	// into a clean quit with exit status 0. Ctrl+C at the keyboard still
-	// reaches the model as a key press, because Bubble Tea puts the
-	// terminal in raw mode.
+	// ends the viewer as it ends validate. The program runs without Bubble
+	// Tea's own signal handler, because that handler turns SIGTERM into a
+	// clean quit with exit status 0. Ctrl+C at the keyboard still reaches
+	// the model as a key press, because Bubble Tea puts the terminal in
+	// raw mode.
 	p := tea.NewProgram(m,
 		tea.WithContext(ctx),
 		tea.WithoutSignalHandler(),
@@ -131,8 +131,8 @@ func runViewer(ctx context.Context, tty io.Writer, m tea.Model) error {
 
 // loadSources reads the file at each path into a [*niceyaml.Source] and
 // names each Source with the status bar label that [revisionLabels] gives
-// its path. A read error from [niceyaml.NewSourceFromFile] names the path
-// as the user typed it, so loadSources does not add a name of its own.
+// its path. A read error from [niceyaml.NewSourceFromFile] names the file
+// by its path already, so loadSources does not add a name of its own.
 //
 // The view and diff commands show the lines of each file and never parse
 // them, so loadSources reads each file with [niceyaml.WithoutLimits]. The
@@ -150,9 +150,8 @@ func loadSources(paths []string) ([]*niceyaml.Source, error) {
 			return nil, err //nolint:wrapcheck // The error names the file that did not read.
 		}
 
-		// The label replaces the path only after the read, so a read error
-		// names the file as the user typed it rather than by its base
-		// name.
+		// The label replaces the path only after the read. So a read error
+		// names the file by its path rather than by its base name.
 		source = source.WithText(source.Text(), niceyaml.WithName(labels[i]))
 
 		sources = append(sources, source)
@@ -203,8 +202,9 @@ func printFiles(ctx context.Context, w io.Writer, lineNumbers bool, paths []stri
 
 // newPrintOutput returns a writer to w that fits colors to w, and the
 // printer that highlights what the commands print to it. The writer
-// converts each color to one that w supports. It drops the colors under
-// NO_COLOR, and it drops every escape sequence when w is not a terminal.
+// converts each color to one that w supports. It drops the colors when
+// NO_COLOR is set, and it drops every escape sequence when w is not a
+// terminal.
 //
 // The printer draws the theme from [theme.Charm] on a dark terminal and
 // the theme from [theme.CharmLight] on a light one. It leaves out the
@@ -249,11 +249,12 @@ func terminal(w io.Writer) (term.File, bool) {
 	return f, true
 }
 
-// replyInput returns the file that [lipgloss.HasDarkBackground] reads the
-// reply of the terminal behind f from. On Unix, the terminal device of f
-// reads as well as it writes, so f serves, even when stdin is a pipe. On
-// Windows, a console reads its replies from its input handle and never
-// from the output handle of f. Stdin is that input handle.
+// replyInput returns the file from which [lipgloss.HasDarkBackground]
+// reads the reply of the terminal behind f. On Unix, a program can both
+// read and write the terminal device of f, so replyInput returns f, even
+// when stdin is a pipe. On Windows, a program reads the replies of a
+// console from its input handle and never from the output handle of f.
+// Stdin is that input handle.
 func replyInput(f term.File) term.File {
 	if runtime.GOOS == "windows" {
 		return os.Stdin

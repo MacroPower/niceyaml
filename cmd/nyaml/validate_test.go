@@ -126,9 +126,10 @@ func TestValidateFile(t *testing.T) {
 
 	tcs := map[string]struct {
 		content string
-		// Positions of every document the joined error reports, in file
-		// order, each as the "line:col:" that follows the file path. Valid
-		// documents have no entry, and a valid file has none.
+		// Positions of every document that the joined error reports, in
+		// file order, each as the "line:col:" that follows the file path.
+		// Valid documents do not have an entry, so want is empty for a
+		// valid file.
 		want []string
 	}{
 		"every document valid": {content: stringtest.LinesLF("name: a", "---", "name: b", "---", "name: c")},
@@ -188,7 +189,7 @@ func TestValidateFile(t *testing.T) {
 			want:    []string{"1:8:", "3:7:", "5:1:"},
 		},
 		// The directive keeps the header in the parse of the document
-		// above it, so both documents carry the one error, and the file
+		// above it. So both documents carry the same error, and the file
 		// reports it once.
 		"directive between two documents": {
 			content: stringtest.LinesLF("---", "%YAML 1.2", "---", "name: [", "---", "value: 5"),
@@ -312,7 +313,7 @@ func TestValidateFileDotDotAfterSymlink(t *testing.T) {
 	yamltest.WriteFile(t, sub, "s.json", string(nameSchema))
 	yamltest.WriteFile(t, sub, "x.yaml", yamltest.SchemaDirective("./s.json", "name: a\n"))
 
-	// Joining the name with filepath.Join would clean it to x.yaml.
+	// A call of filepath.Join cleans this name to x.yaml.
 	path := dir + "/ldir/../x.yaml"
 
 	reg := schema.NewRegistry(schema.WithAccess(schema.Unrestricted()), schema.WithResolvers(schema.Directive()))
@@ -323,7 +324,7 @@ func TestValidateFileDotDotAfterSymlink(t *testing.T) {
 func TestBuildRegistryRefs(t *testing.T) {
 	t.Parallel()
 
-	// The schema names a file that does not exist from a property a
+	// The schema has a $ref to a missing file in a property that a
 	// document can leave out.
 	dir := t.TempDir()
 	schemaPath := filepath.Join(dir, "s.json")
@@ -362,8 +363,8 @@ func TestBuildRegistrySchemaDotDotAfterSymlink(t *testing.T) {
 	t.Parallel()
 
 	// With ldir linking to sub/deep, the OS reads ldir/../schema.json as
-	// sub/schema.json, which accepts a string. The schema.json beside
-	// ldir, which cleaning the path as text would name, rejects one.
+	// sub/schema.json, which accepts a string. Cleaning the path as text
+	// names the schema.json beside ldir, which rejects a string.
 	dir := linkedDir(t, "ldir")
 
 	yamltest.WriteFile(t, dir, "sub/schema.json", `{"type": "string"}`)
@@ -372,8 +373,8 @@ func TestBuildRegistrySchemaDotDotAfterSymlink(t *testing.T) {
 	yamlPath := yamltest.WriteFile(t, dir, "x.yaml", "hello\n")
 	rel := relToWorkDir(t, dir)
 
-	// The test builds each ref as text, since filepath.Join would clean
-	// it.
+	// The test builds each ref as text, because filepath.Join cleans its
+	// result.
 	tcs := map[string]struct {
 		ref string
 	}{
@@ -393,14 +394,15 @@ func TestBuildRegistrySchemaDotDotAfterSymlink(t *testing.T) {
 	}
 }
 
-// A relative ref needs a colon in its first element to test this, so the
-// test changes the working directory and does not run in parallel.
+// TestBuildRegistrySchemaColonDotDotAfterSymlink checks refs that have a
+// colon in their first element. Only a relative ref can have one there, so
+// the test changes the working directory and does not run in parallel.
 //
 //nolint:paralleltest // See above.
 func TestBuildRegistrySchemaColonDotDotAfterSymlink(t *testing.T) {
 	// Every link leads to sub/deep, so the OS reads each ref as
 	// sub/schema.json, which accepts a string. Cleaning a ref as text
-	// would name a schema.json beside the link, which rejects one or does
+	// names a schema.json beside the link, which rejects a string or does
 	// not exist.
 	dir := linkedDir(t, "v1:ldir")
 
@@ -486,9 +488,9 @@ func TestValidateCmdSchemaError(t *testing.T) {
 
 			switch {
 			case tc.url:
-				// A test in another process can dial a port it released,
-				// and this server might hold that port by then, so the
-				// handler counts only requests for the schema path.
+				// A test in another process can dial a port that it
+				// released, and this server might hold that port by then.
+				// So the handler counts only requests for the schema path.
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.URL.Path == "/schema.json" {
 						fetches.Add(1)
@@ -504,8 +506,8 @@ func TestValidateCmdSchemaError(t *testing.T) {
 				yamltest.WriteFile(t, dir, "schema.json", tc.content)
 			}
 
-			// Three documents across two files, so a schema loaded per
-			// document would report three times.
+			// The two files hold three documents, so a command that loads
+			// the schema for each document reports three errors.
 			yamlPaths := []string{
 				yamltest.WriteFile(t, dir, "one.yaml", "a: 1\n"),
 				yamltest.WriteFile(t, dir, "two.yaml", stringtest.LinesLF("a: 1", "---", "b: 2")),
@@ -538,11 +540,11 @@ func TestValidateCmdHelp(t *testing.T) {
 	t.Parallel()
 
 	// The help names every source of a document's schema, so a reader
-	// learns that a run without --schema can still download one. It also
-	// names each exit status, so a script tells an invalid document from a
-	// run that could not check one, and names what each stream carries in
-	// each format of --output. It
-	// names each flag that confines what a run reads and fetches.
+	// learns that a run without --schema can still download one. It names
+	// each exit status, so a script can distinguish an invalid document
+	// from a run that could not check one. It names what each stream
+	// carries in each format of --output, and each flag that confines what
+	// a run reads and fetches.
 	long := validateCmd().Long
 	for _, want := range []string{
 		"--schema", "$schema=", "$schema=none", "SchemaStore", "$ref", "--strict",
@@ -828,8 +830,8 @@ func TestValidateCmdCanceled(t *testing.T) {
 	// A canceled run stops and reports the cancellation once, however many
 	// files and documents are left.
 	tcs := map[string]struct {
-		// When set, the run is canceled while the first document fetches
-		// its schema. Otherwise it is canceled before it starts.
+		// Cancels the run during the fetch of the schema of the first
+		// document. Otherwise the test cancels the run before it starts.
 		midRun bool
 	}{
 		"before the first file": {},
@@ -878,10 +880,10 @@ func TestValidateCmdCanceled(t *testing.T) {
 func TestValidateCmdOutput(t *testing.T) {
 	t.Parallel()
 
-	// The result lines go to the stdout writer the caller set on the
-	// command, so embedding the command and redirecting its output
-	// captures them. Stdout carries only one result line for each file, in
-	// the order of the arguments.
+	// The command writes the result lines to the stdout writer that the
+	// caller set on it. So a caller that embeds the command and redirects
+	// its output captures them. Stdout carries only one result line for
+	// each file, in the order of the arguments.
 	tcs := map[string]struct {
 		// Contents of the files to write to the test directory, by name.
 		files map[string]string
@@ -1346,9 +1348,10 @@ func TestValidateCmdErrorNames(t *testing.T) {
 
 	// Every error names a matched file as escape.Line draws it, as the
 	// library names a source. The error handler keeps each line break in a
-	// message as a row break. So a raw newline in this name would start a
-	// row that reads as a branch for a file named "other.yaml". The tab
-	// reads as spaces in every error, as it does in a result line.
+	// message as a row break. Without that escape, the newline in this
+	// name starts a row that reads as a branch for a file named
+	// "other.yaml". The tab reads as spaces in every error, as it does in
+	// a result line.
 	const file = "evil\t\n└── other.yaml"
 
 	tcs := map[string]struct {
@@ -1471,7 +1474,7 @@ func TestValidateCmdDetaches(t *testing.T) {
 }
 
 // closedWriter fails every write as a closed pipe does, so tests can reach
-// the error a command reports when it cannot write its output.
+// the error that a command reports when it cannot write its output.
 type closedWriter struct{}
 
 func (closedWriter) Write([]byte) (int, error) {

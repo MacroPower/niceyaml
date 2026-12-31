@@ -15,8 +15,8 @@ Hide
   Sleep 500ms
 Show
 
-# VHS takes no repeat count for modifier key combinations, so each
-# Shift+Tab gets its own line.
+# VHS does not take a repeat count for modifier key combinations, so
+# each Shift+Tab gets its own line.
 Shift+Tab Sleep 25ms
 Shift+Tab Sleep 25ms
 Shift+Tab Sleep 25ms

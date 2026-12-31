@@ -32,9 +32,9 @@ func main() {
 
 	code := exitCode(err)
 
-	// The error handler of fang.Execute renders only the errors it
-	// returns, so main prints the error of a profile that fails to write
-	// this late.
+	// The error handler renders only the errors that fang.Execute returns.
+	// The profiler stops after fang.Execute returns, so main prints the
+	// error of a profile that does not write.
 	stopErr := stopProfiler()
 	if stopErr != nil {
 		fmt.Fprintln(os.Stderr, "stop profiler:", stopErr)
@@ -62,7 +62,7 @@ const (
 )
 
 // exitCode returns the status nyaml exits with for err, the error a
-// command returned. It is 0 when err is nil, [exitInvalid] when
+// command returned. The status is 0 when err is nil, [exitInvalid] when
 // [niceyaml.IsInvalid] reports err, and [exitFailure] otherwise. A run
 // thus exits 1 only when its documents are at fault for every problem of
 // err. A script can then distinguish a document to fix from a check to
@@ -128,8 +128,8 @@ func newRootCmd() (*cobra.Command, func() error) {
 
 	// NewProfiler copies the config, so PersistentPreRunE builds the
 	// profiler after Cobra has parsed the flags bound to cfg. A profiler
-	// built here would carry the empty paths cfg starts with and write
-	// nothing.
+	// built here carries the empty paths that cfg starts with, so it does
+	// not write a profile.
 	var p *profile.Profiler
 
 	rootCmd := &cobra.Command{

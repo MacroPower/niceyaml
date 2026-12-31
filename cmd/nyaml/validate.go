@@ -16,7 +16,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/schema/schemastore"
 )
 
-// The error for a flag that names a directory with an empty value.
+// The error for an empty value of a flag that names a directory.
 var errEmptyPath = errors.New("empty path")
 
 func validateCmd(storeOpts ...schemastore.Option) *cobra.Command {
@@ -117,11 +117,11 @@ func validateCmd(storeOpts ...schemastore.Option) *cobra.Command {
 				return err
 			}
 
-			// The registry reads through the root, so the root stays open
-			// for the whole run. The flag decides whether the run has a
-			// root, not its value. An empty value, such as from an unset
-			// shell variable, then fails the run rather than lift the
-			// confinement.
+			// The registry reads through the root, so the run keeps the
+			// root open until it ends. The run has a root when the user
+			// sets the flag, whatever its value is. So an empty value,
+			// such as from an unset shell variable, fails the run rather
+			// than lifting the confinement.
 			var root *os.Root
 
 			if cmd.Flags().Changed("schema-root") {
@@ -321,13 +321,12 @@ func fileResult(diag io.Writer, name string, err error, warnings *niceyaml.Warni
 // and the error reports the cancellation once.
 //
 // Each error it returns is bound to the source. The source takes yamlPath
-// as the user typed it for its name. A message draws the name as
-// [escape.Line] draws it, as the result line of the command does. Each
-// message then opens with "path:line:col:" when the error has a position
-// in the file. The error handler in main renders the excerpt with the
-// terminal width. A document without tokens, such as an empty or
-// comment-only file, does not have a position, so its messages open with
-// "path:" alone.
+// for its name. A message draws that name as [escape.Line] draws it, as
+// the result line of the command does. Each message opens with
+// "path:line:col:" when the error has a position in the file. An empty
+// file, or one that holds only comments, does not have a position, so its
+// messages open with "path:" alone. The error handler in main renders the
+// excerpt with the terminal width.
 //
 // Each call hands the warnings of the file to the collector of ctx,
 // whether the file passes or fails, and returns only its errors. A
@@ -337,20 +336,22 @@ func fileResult(diag io.Writer, name string, err error, warnings *niceyaml.Warni
 // absolute path of the file that the read opened. SchemaStore patterns
 // that name parent directories, such as "**/.github/workflows/*.yml", then
 // match whatever the working directory is. Schema directives resolve
-// against the directory of that file. When the read fails, the error of
-// NewSourceFromFile names the file already, as [escape.Line] draws it. So
-// validateFile does not add a name of its own. A glob match takes its name
-// from the file system. The escape keeps a line feed in that name from
-// starting a row of its own in the output of the error handler in main.
-// The error of a file past the byte limit ends with a hint that names
-// --byte-limit.
+// against the directory of that file.
+//
+// When the read fails, the error of NewSourceFromFile names the file
+// already, as [escape.Line] draws it. So validateFile does not add a name
+// of its own. A glob match takes its name from the file system. The escape
+// keeps a line feed in that name from starting a row of its own in the
+// output of the error handler in main. The error of a file past the byte
+// limit ends with a hint that names --byte-limit.
 func validateFile(ctx context.Context, yamlPath string, reg *schema.Registry, extra ...niceyaml.SourceOption) error {
-	// WithName keeps messages naming the file as the user typed it. The
-	// read uses the typed path, so a read error names the file that way
-	// too. The library draws the name in a message as escape.Line draws
-	// it, and so does every result line of --output text. Every line of a
-	// text run thus spells the file one way. The lines of --output json
-	// hold the name as it is, which the JSON encoding escapes.
+	// WithName names the source by yamlPath, so its messages name the file
+	// as the user typed it or as the glob matched it. The read uses that
+	// path too, so a read error names the file the same way. The library
+	// draws the name in a message as escape.Line draws it, and so does
+	// every result line of --output text. Every line of a text run thus
+	// spells the file one way. The lines of --output json hold the name as
+	// it is, which the JSON encoding escapes.
 	opts := append([]niceyaml.SourceOption{niceyaml.WithName(yamlPath)}, extra...)
 
 	source, err := niceyaml.NewSourceFromFile(yamlPath, opts...)
@@ -370,10 +371,10 @@ func validateFile(ctx context.Context, yamlPath string, reg *schema.Registry, ex
 }
 
 // newAccess returns the [*schema.Access] of the --schema-root and
-// --offline flags. Each schema that the run reads from disk must lie under
-// the directory of root, or anywhere when root is nil. Offline, the Access
-// does not allow any URL. Otherwise it allows every HTTP and HTTPS URL.
-// Without either flag, the Access allows what the Access from
+// --offline flags. The Access allows the schema files under the directory
+// of root, or every file when root is nil. When offline is set, it does
+// not allow any URL. Otherwise it allows every HTTP and HTTPS URL. Without
+// either flag, the Access allows what the Access from
 // [schema.Unrestricted] allows.
 func newAccess(root *os.Root, offline bool) (*schema.Access, error) {
 	fileOpt := schema.AllowAnyFile()
@@ -401,29 +402,32 @@ func newAccess(root *os.Root, offline bool) (*schema.Access, error) {
 // When schemaRef is not empty, buildRegistry loads and compiles that
 // schema once, before the command reads any file. The compiled schema is
 // then the only resolver, so every document validates against it, and
-// store goes unused. A schema that does not load or compile fails the
-// command with one "--schema:" error. A schema path resolves relative to
-// the current working directory, as [schema.FileOrURL] resolves it, so it
-// names the file that the OS opens for it. A $ref inside the schema
-// resolves relative to the schema's own file or URL. A $ref that names a
-// file or URL that does not load, or that access does not allow, fails the
-// command the same way.
+// buildRegistry ignores store. A schema that does not load or compile
+// fails the command with one "--schema:" error.
 //
-// Otherwise a registry of its own resolves the schema directives under
-// access, as the Untrusted Documents section of the schema package
-// describes. The reference of each directive resolves relative to its own
-// YAML file. A document that does not have a schema directive goes to
-// store, which discovers a schema by file path. The outer registry holds
-// store, so access does not confine the schemas of the catalog. Such a
-// schema comes from SchemaStore rather than from the files the run checks.
-// The store fetches its catalog for the first document that reaches it.
-// When it cannot fetch the catalog for a file, the error of that file
-// reports the failure.
+// A schema path resolves relative to the current working directory, as
+// [schema.FileOrURL] resolves it, so it names the file that the OS opens
+// for it. A $ref inside the schema resolves relative to the schema's own
+// file or URL. A $ref that names a file or URL that does not load, or that
+// access does not allow, fails the command the same way.
+//
+// When schemaRef is empty, a separate registry resolves the schema
+// directives under access, as the Untrusted Documents section of the
+// schema package describes. The reference of each directive resolves
+// relative to its own YAML file.
+//
+// For a document without a schema directive, store discovers a schema by
+// file path. The registry that buildRegistry returns holds store itself,
+// so access does not confine the schemas of the catalog. Such a schema
+// comes from SchemaStore rather than from the files the run checks. The
+// store fetches its catalog for the first document that reaches it. When
+// it cannot fetch the catalog for a file, the error of that file reports
+// the failure.
 //
 // Schema validation is optional here, so a document that the resolvers do
-// not claim passes rather than failing the file. A catalog schema is not
-// the user's to fix. A public schema might name a document that is gone
-// under a branch few documents take. The registries therefore compile a
+// not claim passes rather than failing the file. The user cannot fix a
+// schema of the catalog, which might name a missing document under a
+// branch that few documents take. The registries therefore compile a
 // schema without the documents that its $refs fail to load, and only a
 // document that reaches such a $ref fails.
 func buildRegistry(
@@ -433,8 +437,8 @@ func buildRegistry(
 	store schema.Resolver,
 ) (*schema.Registry, error) {
 	if schemaRef != "" {
-		// A relative ref resolves relative to the working directory. If
-		// cwd fails, use ".".
+		// A relative ref resolves relative to the working directory. When
+		// Getwd does not return that directory, use ".".
 		cwd, err := os.Getwd()
 		if err != nil {
 			cwd = "."
@@ -463,8 +467,9 @@ func buildRegistry(
 
 	refs := schema.WithCompileOptions(schema.WithRequireRefs(false))
 
-	// The directive registry hands each schema to the outer registry
-	// compiled, so the outer registry does not need an Access of its own.
+	// The directive registry compiles each schema before the returned
+	// registry gets it, so the returned registry does not need an Access
+	// of its own.
 	directives := schema.NewRegistry(
 		schema.WithAccess(access),
 		schema.WithResolvers(schema.Directive()), // Resolves schemas relative to each YAML file.

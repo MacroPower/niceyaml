@@ -93,10 +93,10 @@ func TestRootCmdProfileFlags(t *testing.T) {
 			// runtime does not record any blocking events.
 			before := blockEvents()
 
-			// The runtime counts the wait only if the receive parks. In a
-			// synctest bubble the sleep ends only once every goroutine in
-			// the bubble has durably blocked, so done closes only after
-			// the receive has parked on it.
+			// The runtime counts the wait only when the receive parks. In
+			// a synctest bubble, the sleep ends only after every goroutine
+			// in the bubble durably blocks. So done closes only after the
+			// receive parks on it.
 			synctest.Test(t, func(*testing.T) {
 				done := make(chan struct{})
 				go func() {

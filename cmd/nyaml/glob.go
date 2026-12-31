@@ -10,7 +10,7 @@ import (
 
 	"github.com/bmatcuk/doublestar/v4"
 
-	// The rest of nyaml builds on the public API of niceyaml, so an
+	// The rest of nyaml uses only the public API of niceyaml, so an
 	// application outside this module compiles when written the same way.
 	// This import is the exception. ExpandBraces expands the braces of a
 	// pattern and stops at a limit on that work. A copy of it here repeats
@@ -36,18 +36,23 @@ var (
 //
 // Wildcards do not follow symlinked directories, so a symlink loop cannot
 // repeat a file or make a recursive pattern walk forever. The function
-// still follows a symlink in the literal part of the pattern, before any
-// metacharacter. The OS resolves a ".." there, so "link/../*.yaml" steps
-// up from the directory the link leads to, as the shell does. A ".."
-// element after a metacharacter is an error wrapping [errDotDotAfterMeta].
+// expands the braces of the pattern first. In each alternative, only the
+// literal part, before the first metacharacter that is left, follows a
+// symlink to a directory. The OS resolves a ".." there, so
+// "link/../*.yaml" steps up from the directory that the link leads to, as
+// in the shell. A ".." element after that metacharacter is an error
+// wrapping [errDotDotAfterMeta].
 //
 // Unlike [path/filepath.Glob], glob supports ** for recursive directory
 // matching. The pattern syntax follows doublestar conventions:
 //   - `*` matches any sequence of non-separator characters.
-//   - `**` matches any sequence including separators (recursive).
+//   - `**` matches zero or more directories when it forms a whole path
+//     element. As the last element, it matches every file at any depth.
+//     Inside a longer element, it matches as `*` does.
 //   - `?` matches any single non-separator character.
 //   - `[abc]` matches any character in the set.
 //   - `[a-z]` matches any character in the range.
+//   - `[!abc]` or `[^abc]` matches any character not in the set.
 //   - `{a,b}` matches any of the comma-separated alternatives. An
 //     alternative can hold "." and ".." elements, as in
 //     "app/{../shared,.}/*.yaml".
@@ -55,9 +60,9 @@ var (
 //     and `{a\,b,c}` matches "a,b" or "c". On Windows, `\` is a separator
 //     instead.
 //
-// The function returns an error when the pattern syntax is invalid. It
-// returns an error wrapping [filepaths.ErrBraceLimit] when the braces
-// expand past the limits of [filepaths.ExpandBraces].
+// glob returns an error when the pattern syntax is invalid. It returns an
+// error wrapping [filepaths.ErrBraceLimit] when the braces expand past the
+// limits of [filepaths.ExpandBraces].
 func glob(pattern string) ([]string, error) {
 	// Doublestar matches a brace group through io/fs, which rejects "."
 	// and ".." elements. So an alternative that holds one of them matches
@@ -104,11 +109,12 @@ func glob(pattern string) ([]string, error) {
 // slash separators and does not have a brace group left to expand. The
 // paths might include directories.
 //
-// The literal part of the pattern, before the first metacharacter, loses
-// its escapes and otherwise stays as typed, both where the walk starts and
-// in each match. Cleaning that part as text, as [doublestar.FilepathGlob]
-// does, drops a ".." together with a symlinked directory before it. The OS
-// instead steps up from the directory the link leads to.
+// The walk starts at the literal part of the pattern, before the first
+// metacharacter, and each match keeps that part. The function removes only
+// the escapes of that part. Cleaning that part as text, as
+// [doublestar.FilepathGlob] does, drops a ".." together with a symlinked
+// directory before it. The OS instead steps up from the directory that the
+// link leads to.
 func globAlternative(pattern string) ([]string, error) {
 	base, rest, literal := splitLiteral(pattern)
 
@@ -118,9 +124,9 @@ func globAlternative(pattern string) ([]string, error) {
 		base += "/"
 	}
 
-	// A pattern without a literal part walks from ".", and its matches do
-	// not get a prefix. A typed "./" stays in each match, as the shell
-	// keeps it.
+	// The walk of a pattern without a literal part starts at ".", and its
+	// matches do not get a prefix. Each match keeps a typed "./", as in
+	// the shell.
 	prefix := base
 	switch {
 	case rest == pattern:
@@ -150,8 +156,8 @@ func globAlternative(pattern string) ([]string, error) {
 	// The rest starts at the element holding the first metacharacter. The
 	// walk matches it through io/fs, which rejects empty, "." and ".."
 	// elements. An empty or "." element inside the rest names the
-	// directory before it, so it can go. The walk has no way to step up
-	// out of a directory a wildcard matched, so a ".." is an error.
+	// directory before it, so the loop drops it. The walk cannot step up
+	// out of a directory that a wildcard matched, so a ".." is an error.
 	elems := strings.Split(rest, "/")
 	last := elems[len(elems)-1]
 	kept := elems[:0]
@@ -228,7 +234,7 @@ func splitLiteral(pattern string) (string, string, bool) {
 }
 
 // unescape returns s with each backslash escape replaced by the character
-// it escapes. A trailing backslash stays.
+// it escapes. It keeps a trailing backslash.
 func unescape(s string) string {
 	var b strings.Builder
 
@@ -301,8 +307,8 @@ func (s *fileSet) add(info os.FileInfo) bool {
 // Arguments without metacharacters join the list as typed. An argument
 // with metacharacters joins the list as typed too when it names an
 // existing file or a dangling symlink, even when it also matches other
-// files as a pattern. So files such as "cfg[1].yaml" and "report[2024.txt"
-// stay reachable. Every other argument with metacharacters expands as a
+// files as a pattern. So a user can name files such as "cfg[1].yaml" and
+// "report[2024.txt". Every other argument with metacharacters expands as a
 // pattern.
 //
 // An argument that names a directory is an error wrapping
@@ -317,14 +323,15 @@ func expandPaths(args ...string) ([]string, error) {
 	)
 
 	add := func(path string) {
-		// One file named two ways, such as by a relative and an absolute
-		// path, or by a symlink and its target, is one file. So add
-		// compares the files that the names reach rather than their text.
-		// Cleaning a name as text drops a ".." together with a symlinked
-		// directory before it. But the OS steps up from the directory that
-		// the link leads to, so two different files might look like one. A
-		// dangling symlink does not reach a file, so the link itself
-		// stands in for one, and two names of one link count once.
+		// Two names can reach one file, such as a relative and an absolute
+		// path, or a symlink and its target. So add compares the files
+		// that the names reach rather than their text. Cleaning a name as
+		// text drops a ".." together with a symlinked directory before it.
+		// But the OS steps up from the directory that the link leads to,
+		// so two different files might look like one.
+		//
+		// A dangling symlink does not reach a file. So add compares the
+		// link itself, and two names of one link count once.
 		info, err := os.Stat(path)
 		if err != nil {
 			info, err = os.Lstat(path)
@@ -338,8 +345,8 @@ func expandPaths(args ...string) ([]string, error) {
 			return
 		}
 
-		// A name with no file behind it counts once as typed, and the read
-		// reports it.
+		// A name that does not reach a file counts once as typed, and the
+		// read reports it.
 		if seenNames[path] {
 			return
 		}
@@ -350,17 +357,21 @@ func expandPaths(args ...string) ([]string, error) {
 	}
 
 	for _, arg := range args {
-		// A directory is no file to read, and the glob path excludes one
-		// too. So a name that names a directory is an error, with or
-		// without a metacharacter, rather than a pattern that might select
-		// an unrelated file. A name that names an existing file is that
-		// file, even when it also matches others as a pattern. So a
-		// pattern match never shadows the file that the user named. That
-		// also holds for a name that is not a valid pattern, such as one
-		// with a stray bracket. It holds for a dangling symlink too, which
-		// add counts as a file. A name without metacharacters that names
-		// nothing passes through to the read, which reports it. Any other
-		// name expands as a pattern.
+		// A run cannot read a directory as a file, and glob excludes
+		// directories too. So an argument that names a directory is an
+		// error, with or without a metacharacter, rather than a pattern
+		// that might select an unrelated file.
+		//
+		// An argument that names an existing file selects that file, even
+		// when it also matches other files as a pattern. So a pattern
+		// match never shadows the file that the user named. The same holds
+		// for a name that is not a valid pattern, such as one with a stray
+		// bracket. It also holds for a dangling symlink, which add counts
+		// as a file.
+		//
+		// An argument without metacharacters that does not name a file
+		// joins the list, and the read reports it. Any other argument
+		// expands as a pattern.
 		info, err := os.Stat(arg)
 		if err == nil && info.IsDir() {
 			return nil, fmt.Errorf("%w: %q", errIsDirectory, arg)

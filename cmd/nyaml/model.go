@@ -22,7 +22,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/style/theme"
 )
 
-// statusBarHeight is the number of terminal rows the status bar occupies
+// statusBarHeight is the number of terminal rows that the status bar takes
 // below the viewport.
 const statusBarHeight = 2
 
@@ -31,14 +31,14 @@ type modelOptions struct {
 	sources     []*niceyaml.Source
 	lineNumbers bool
 	// Opens the viewer on the diff of the last two sources, as the diff
-	// command does. Without it the viewer opens on the first source and
+	// command does. Without it, the viewer opens on the first source and
 	// does not show a diff, as the view command does.
 	diff bool
 }
 
 type model struct {
 	searchInput string
-	// The themes the picker lists, in the order it lists them.
+	// The themes that the picker lists, in the order it lists them.
 	themeList []theme.Theme
 	// The styles of the current theme. The model builds them once per
 	// theme switch, and the printer, the status bar, and the theme picker
@@ -92,9 +92,9 @@ func newModel(opts *modelOptions) model {
 }
 
 // revisionLabels names each file for the status bar. Each label is the
-// base name of its file, so a full path stays out of the bar. Files that
-// share a base name, such as a/config.yaml and b/config.yaml, each take
-// the path as the user typed it instead. The bar then distinguishes the
+// base name of its file, so the bar does not show the full path. Files
+// that share a base name, such as a/config.yaml and b/config.yaml, each
+// take their path from paths instead. The bar then distinguishes the
 // revisions.
 func revisionLabels(paths []string) []string {
 	labels := make([]string, len(paths))
@@ -130,15 +130,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		m.viewport.SetWidth(msg.Width)
-		// Reserve rows for the status bar. A terminal shorter than the
-		// status bar leaves the viewport no rows rather than a negative
-		// height.
+		// Reserve rows for the status bar. On a terminal shorter than the
+		// status bar, the height of the viewport is 0 rather than
+		// negative.
 		m.viewport.SetHeight(max(0, msg.Height-statusBarHeight))
 
 	case tea.PasteMsg:
 		// The terminal hands pasted text over as one message rather than
 		// as key presses, so the search prompt reads it here. The theme
-		// picker and the viewport have no use for it.
+		// picker and the viewport ignore it.
 		if m.searching {
 			m.searchInput += pastedSearchText(msg.Content)
 		}
@@ -146,8 +146,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.MouseWheelMsg:
-		// The theme picker takes the wheel, so the document under it stays
-		// where it is and the wheel moves the selection instead.
+		// While the theme picker is open, the wheel moves its selection
+		// instead of the document under it.
 		if m.themePicking {
 			m.updateThemeWheel(msg)
 
@@ -203,9 +203,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // pastedSearchText returns the part of pasted text that the search prompt
 // takes: the first line, without control characters. The first line ends
 // at the first carriage return or line feed, because terminals deliver
-// pasted line breaks as either. The prompt shows the term on one line. A
-// line break or tab in the term then makes the viewport search for a term
-// that differs from the one the prompt shows.
+// pasted line breaks as either. The prompt shows the term on one line. So
+// with a line break or a tab in the term, the viewport searches for a term
+// that differs from the one that the prompt shows.
 func pastedSearchText(s string) string {
 	first := s
 	if i := strings.IndexAny(s, "\r\n"); i >= 0 {
@@ -259,11 +259,12 @@ func trimLastCluster(s string) string {
 func (m *model) updateThemeInput(msg tea.KeyPressMsg) {
 	switch {
 	case key.Matches(msg, key.NewBinding(key.WithKeys("enter"))):
-		// Confirm selection and close.
+		// Keep the selected theme and close the picker.
 		m.themePicking = false
 
 	case key.Matches(msg, key.NewBinding(key.WithKeys("esc"))):
-		// Revert to previous theme and close.
+		// Restore the theme that the picker opened with and close the
+		// picker.
 		m.themePicking = false
 		m.selectTheme(m.previousIndex)
 
@@ -284,8 +285,8 @@ func (m *model) updateThemeWheel(msg tea.MouseWheelMsg) {
 		m.moveThemeSelection(-1)
 
 	default:
-		// The picker lists themes in one column, so it has no use for
-		// horizontal scrolling.
+		// The picker lists themes in one column, so it ignores horizontal
+		// scrolling.
 	}
 }
 
@@ -314,7 +315,7 @@ func (m *model) applySearch(term string) {
 func (m model) View() tea.View {
 	base := m.baseView()
 
-	// Overlay theme picker if active.
+	// Overlay the theme picker when it is open.
 	if m.themePicking {
 		overlay := m.renderThemeOverlay()
 		overlayWidth := lipgloss.Width(overlay)
@@ -394,14 +395,14 @@ type titleSegment struct {
 }
 
 func (m *model) titleLine() string {
-	// Diff stats for OK/Error segments.
+	// The diff stats fill the OK and Error segments.
 	stats := m.viewport.DiffStats()
 
 	revisionInfo := m.revisionLabel()
 
 	// Show the top line rather than the top row, so the position counts
-	// lines as the line count beside it does. A view with no lines has no
-	// top line, so it shows 0.
+	// lines as the line count beside it does. A view without lines does
+	// not have a top line, so the position is 0.
 	topLine := 0
 	if m.viewport.TotalLineCount() > 0 {
 		topLine = m.viewport.TopLine() + 1
@@ -426,8 +427,8 @@ func (m *model) titleLine() string {
 		titleSegment{titleText, kind.GenericHeadingAccent},
 	)
 
-	// Width the fixed segments take, each with a separator after it, plus
-	// the trailing separator after the subtitle.
+	// The width that the fixed segments take, each with a separator after
+	// it, plus the trailing separator after the subtitle.
 	usedWidth := 1
 	for _, seg := range segments {
 		usedWidth += lipgloss.Width(seg.text) + 1 // +1 for separator.
@@ -470,7 +471,7 @@ func (m *model) titleLine() string {
 
 	segments = append(segments, titleSegment{subtitleContent, kind.GenericHeadingSubtle})
 
-	// Render all segments with powerline separators.
+	// Render the segments with a powerline separator between each two.
 	var sb strings.Builder
 
 	for i, seg := range segments {
@@ -483,8 +484,8 @@ func (m *model) titleLine() string {
 		}
 	}
 
-	// The trailing separator transitions from the last Title bg to the
-	// Text bg.
+	// The trailing separator leads from the background of the last segment
+	// to the background of the text line.
 	lastStyle := m.styles.Style(segments[len(segments)-1].styleKey)
 	textStyle := m.styles.Style(kind.Text)
 	sb.WriteString(powerlineSep(lastStyle, textStyle))
@@ -493,16 +494,15 @@ func (m *model) titleLine() string {
 }
 
 // clampWidth truncates a status bar row to the terminal width. A row whose
-// fixed segments outgrow a narrow terminal then ends at that width. A row
-// without the clamp wraps onto a second row and pushes the rows below it
-// off the screen.
+// fixed segments are wider than the terminal then ends at that width. A
+// row without the clamp wraps onto a second row and pushes the rows below
+// it off the screen.
 func (m *model) clampWidth(row string) string {
 	return lipgloss.NewStyle().MaxWidth(m.width).Render(row)
 }
 
-// revisionLabel returns the revision position for the title line, numbered
-// 1-based, or an empty string when the viewport holds at most one
-// revision.
+// revisionLabel returns the revision position for the title line, counted
+// from 1, or an empty string when the viewport holds at most one revision.
 func (m *model) revisionLabel() string {
 	count := m.viewport.RevisionCount()
 	if count <= 1 {
@@ -551,7 +551,7 @@ func (m *model) textLine() string {
 		return m.clampWidth(searchContent + textStyle.Render(strings.Repeat(" ", remaining)))
 	}
 
-	// Build search info label.
+	// Build the search label.
 	var searchLabel string
 
 	switch {
@@ -567,7 +567,7 @@ func (m *model) textLine() string {
 		searchLabel = "/"
 	}
 
-	// Wrap status.
+	// Build the wrap label.
 	wrapLabel := "no wrap"
 	if m.viewport.WordWrap() {
 		wrapLabel = "wrap"
@@ -604,7 +604,7 @@ func (m *model) textLine() string {
 
 	result := sb.String()
 
-	// Right-pad with Text style to fill width.
+	// Pad the right end with the text style to fill the width.
 	contentWidth := lipgloss.Width(result)
 	remaining := max(0, m.width-contentWidth)
 
@@ -621,9 +621,9 @@ func buildPrinterOpts(lineNumbers bool, styles style.Styles) []printer.Option {
 	return opts
 }
 
-// selectTheme switches the model to the theme at index i of themeList. It
-// is the one place that moves the picker's selection and builds the styles
-// and printer of a theme. It runs for the first frame and for each change
+// selectTheme switches the model to the theme at index i of themeList.
+// Only selectTheme moves the picker's selection and builds the styles and
+// the printer of a theme. It runs for the first frame and for each change
 // of theme in the picker. The selection and the styles therefore always
 // name the same theme.
 func (m *model) selectTheme(i int) {
@@ -634,28 +634,30 @@ func (m *model) selectTheme(i int) {
 }
 
 func (m *model) renderThemeOverlay() string {
-	// Calculate overlay dimensions (roughly 25% of screen).
+	// The overlay takes a quarter of the terminal in each dimension, with
+	// a minimum size for small terminals.
 	overlayWidth := max(30, m.width/4)
 	overlayHeight := max(10, m.height/4)
 
-	// Calculate visible items (accounting for header, footer, borders).
-	// Ensure odd number for perfect centering.
+	// The header, the footer, and the borders take four rows of the
+	// overlay. With an odd number of visible items, the selection can sit
+	// exactly in the middle.
 	visibleItems := overlayHeight - 4
 	if visibleItems%2 == 0 {
 		visibleItems++
 		overlayHeight++
 	}
 
-	// Calculate scroll offset to keep selection centered when possible.
+	// Scroll to center the selection, except near either end of the list.
 	maxScroll := max(0, len(m.themeList)-visibleItems)
 	scrollOffset := min(maxScroll, max(0, m.themeIndex-visibleItems/2))
 
-	// Use the current theme styles for the overlay appearance.
+	// The overlay takes the styles of the current theme.
 	baseStyle := m.styles.Style(kind.Text)
 	titleStyle := m.styles.Style(kind.GenericHeading)
 	dimStyle := m.styles.Style(kind.TextSubtleDim)
 
-	// Build theme list content.
+	// Build the rows of the theme list.
 	var items []string
 
 	for i := scrollOffset; i < len(m.themeList) && len(items) < visibleItems; i++ {
@@ -665,7 +667,7 @@ func (m *model) renderThemeOverlay() string {
 			prefix = "> "
 		}
 
-		// Truncate name if too long.
+		// Truncate a name that does not fit in the overlay.
 		maxNameLen := overlayWidth - 6
 		if len(name) > maxNameLen {
 			name = name[:maxNameLen-1] + "~"
@@ -676,7 +678,7 @@ func (m *model) renderThemeOverlay() string {
 
 	content := strings.Join(items, "\n")
 
-	// Style the overlay using theme colors.
+	// Color the overlay with the current theme.
 	overlayStyle := baseStyle.
 		Width(overlayWidth).
 		Height(overlayHeight).
@@ -685,7 +687,7 @@ func (m *model) renderThemeOverlay() string {
 		BorderBackground(baseStyle.GetBackground()).
 		Padding(0, 1)
 
-	// Content width inside the border and padding.
+	// The width of the content inside the border and the padding.
 	contentWidth := overlayWidth - 4
 
 	headerStyle := titleStyle.Width(contentWidth)

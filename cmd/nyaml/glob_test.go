@@ -65,8 +65,8 @@ func TestExpand(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	// Create test files with predictable names for sorting. The files
-	// share one size and modification time, so telling them apart takes
-	// more than those two.
+	// share one size and modification time, so a comparison of those two
+	// cannot distinguish them.
 	files := []string{"002.yaml", "000.yaml", "001.yaml"}
 	for _, name := range files {
 		path := yamltest.WriteFile(t, tmpDir, name, "test")
@@ -74,22 +74,23 @@ func TestExpand(t *testing.T) {
 	}
 
 	// Create a subdirectory with a file for recursive glob testing. Create
-	// another subdirectory whose path sorts between the files above it,
-	// which a directory walk reports after them.
+	// another subdirectory whose path sorts between the files of its
+	// parent directory. A directory walk reports the subdirectory after
+	// those files.
 	subdir := filepath.Join(tmpDir, "subdir")
 	yamltest.WriteFile(t, tmpDir, "subdir/003.yaml", "test")
 	yamltest.WriteFile(t, tmpDir, "000dir/x.yaml", "test")
 
-	// Create a file whose name contains a glob metacharacter, and one its
-	// name matches when read as a pattern.
+	// Create a file whose name contains a glob metacharacter, and a file
+	// that this name matches as a pattern.
 	bracketFile := yamltest.WriteFile(t, tmpDir, "cfg[1].txt", "test")
 	yamltest.WriteFile(t, tmpDir, "cfg1.txt", "test")
 
 	// Create a directory whose name contains a glob metacharacter.
 	bracketDir := makeDir(t, tmpDir, "data[1]")
 
-	// Create a file whose name is no valid pattern, out of the way of the
-	// wildcard cases.
+	// Create a file whose name is not a valid pattern, in a subdirectory
+	// that the wildcard cases do not match.
 	strayFile := yamltest.WriteFile(t, tmpDir, "stray/report[2024.txt", "test")
 
 	tcs := map[string]struct {
@@ -150,8 +151,8 @@ func TestExpand(t *testing.T) {
 			wantNames: []string{"000.yaml", "001.yaml", "002.yaml", "cfg1.txt", "cfg[1].txt"},
 		},
 		"literal name with metacharacter": {
-			// The name also matches cfg1.txt as a pattern, and the file
-			// the user named wins.
+			// The name also matches cfg1.txt as a pattern, but expandPaths
+			// selects the file that the name names.
 			args:      []string{bracketFile},
 			wantNames: []string{"cfg[1].txt"},
 		},
@@ -180,8 +181,8 @@ func TestExpand(t *testing.T) {
 			err:  errIsDirectory,
 		},
 		"nonexistent file passes": {
-			// Glob expansion does not check file existence, so expandPaths
-			// accepts a path with no file behind it.
+			// A path without metacharacters that does not name a file
+			// joins the list, and the read reports it.
 			args:      []string{filepath.Join(tmpDir, "nonexistent.yaml")},
 			wantNames: []string{"nonexistent.yaml"},
 		},
@@ -238,9 +239,9 @@ func TestExpandPathsSymlinks(t *testing.T) {
 	danglingMeta := filepath.Join(tmpDir, "cfg[1].txt")
 	danglingMetaAlone := filepath.Join(tmpDir, "only[1].txt")
 
-	// The OS steps up from the directory deeplink leads to, so this name
-	// reaches sub/x.yaml. A call of filepath.Join cleans such a name to
-	// x.yaml.
+	// The OS steps up from the directory that deeplink leads to, so this
+	// name reaches sub/x.yaml. A call of filepath.Join cleans such a name
+	// to x.yaml.
 	dotDot := tmpDir + "/deeplink/../x.yaml"
 
 	makeDir(t, subdir, "deep")
@@ -322,8 +323,8 @@ func TestFileSet(t *testing.T) {
 	t.Parallel()
 
 	tcs := map[string]struct {
-		// The second func changes the file at first, or creates another
-		// file, and returns the name to add next.
+		// The second func can change the file named first or create
+		// another file. It returns the name to add next.
 		second func(t *testing.T, first string) string
 		want   bool
 	}{
@@ -685,8 +686,8 @@ func TestGlobSymlinks(t *testing.T) {
 			wantFiles: []string{filepath.Join(tmpDir, "file.yaml")},
 		},
 		"dot-dot after a symlinked directory": {
-			// The OS steps up from the directory deeplink leads to, so the
-			// pattern matches sub/x.yaml rather than file.yaml.
+			// The OS steps up from the directory that deeplink leads to,
+			// so the pattern matches sub/x.yaml rather than file.yaml.
 			pattern:   tmpDir + "/deeplink/../*.yaml",
 			wantFiles: []string{tmpDir + "/deeplink/../x.yaml"},
 		},

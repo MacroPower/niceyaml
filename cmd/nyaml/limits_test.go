@@ -21,8 +21,8 @@ func TestLimitFlags(t *testing.T) {
 	// The shallow file nests 6 levels in 14 bytes. The deep file nests
 	// past [niceyaml.DefaultDepthLimit]. The stream holds more bytes than
 	// [niceyaml.DefaultByteLimit] in two documents that each fit
-	// [niceyaml.DefaultDocumentByteLimit], and the large file holds one
-	// document past that limit, in a comment.
+	// [niceyaml.DefaultDocumentByteLimit]. The large file holds one
+	// document whose comment takes it past that limit.
 	nested := func(n int) string {
 		return "a: " + strings.Repeat("[", n) + strings.Repeat("]", n) + "\n"
 	}

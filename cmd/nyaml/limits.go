@@ -14,9 +14,9 @@ import (
 var errNegativeLimit = errors.New("limit is negative")
 
 // limitFlags holds the --byte-limit, --document-byte-limit, and
-// --depth-limit flags of a command, which hand their values to
-// [niceyaml.WithByteLimit], [niceyaml.WithDocumentByteLimit], and
-// [niceyaml.WithDepthLimit].
+// --depth-limit flags of a command. The [limitFlags.options] method passes
+// their values to [niceyaml.WithByteLimit],
+// [niceyaml.WithDocumentByteLimit], and [niceyaml.WithDepthLimit].
 type limitFlags struct {
 	cmd      *cobra.Command
 	bytes    int

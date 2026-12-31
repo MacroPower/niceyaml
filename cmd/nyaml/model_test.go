@@ -21,8 +21,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/style/theme"
 )
 
-// sourcesOf returns a source for each input, named a.yaml, b.yaml, and so
-// on.
+// sourcesOf returns a source for each input. It names the first source
+// a.yaml, and each later one by the next letter.
 func sourcesOf(inputs ...string) []*niceyaml.Source {
 	sources := make([]*niceyaml.Source, 0, len(inputs))
 	for i, input := range inputs {
@@ -445,7 +445,8 @@ func TestBaseViewHeight(t *testing.T) {
 	t.Parallel()
 
 	// A render taller than the terminal scrolls the alt screen, so every
-	// height must fit. Heights of 1 and 2 leave the viewport no rows.
+	// height must fit. Heights of 1 and 2 do not leave any rows for the
+	// viewport.
 	for height := 1; height <= 10; height++ {
 		t.Run(fmt.Sprintf("height %d", height), func(t *testing.T) {
 			t.Parallel()
@@ -461,7 +462,7 @@ func TestBaseViewHeight(t *testing.T) {
 func TestBaseViewNoRows(t *testing.T) {
 	t.Parallel()
 
-	// A terminal with no rows, as before the first window size arrives,
+	// A terminal without rows, as before the first window size arrives,
 	// renders nothing rather than a status bar that takes up rows.
 	m := newModel(&modelOptions{sources: sourcesOf("a: 1\n")})
 
@@ -507,7 +508,7 @@ func TestBaseViewFillsTerminal(t *testing.T) {
 func TestBaseViewNoColumns(t *testing.T) {
 	t.Parallel()
 
-	// A viewport with rows but no columns renders blank rows, and the
+	// A viewport with rows but without columns renders blank rows, and the
 	// status bar still sits on the bottom rows of the terminal.
 	tcs := map[string]struct {
 		mode  yamlviewport.ViewMode
@@ -571,10 +572,10 @@ func TestOverlayOffset(t *testing.T) {
 func TestStatusBarWidth(t *testing.T) {
 	t.Parallel()
 
-	// Both status bar rows fill the terminal exactly. One cell over and a
-	// row wraps onto another row, which pushes the rows below it out of
-	// the alt screen. So a terminal narrower than the fixed segments
-	// truncates them.
+	// Both status bar rows fill the terminal exactly. A row that is one
+	// cell wider wraps onto another row, which pushes the rows below it
+	// out of the alt screen. So the model truncates the fixed segments
+	// when they are wider than the terminal.
 	tcs := map[string]struct {
 		width int
 	}{
@@ -630,8 +631,8 @@ func TestTitleLinePosition(t *testing.T) {
 			lines: 3,
 			want:  " [3] ",
 		},
-		// A view with no lines has no top line, so the bracket shows 0 to
-		// match the line count beside it.
+		// A view without lines does not have a top line, so the bracket
+		// shows 0 to match the line count beside it.
 		"empty file": {
 			srcs:  []string{""},
 			mode:  yamlviewport.ViewModeFull,
@@ -764,8 +765,8 @@ func TestThemePicker(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			// The document is long enough to scroll, so a wheel that
-			// reached the viewport would move it.
+			// The document is long enough to scroll, so a wheel message
+			// that reaches the viewport moves it.
 			m := newModel(&modelOptions{sources: sourcesOf(yamltest.GenerateYAML(100))})
 
 			before := update(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})

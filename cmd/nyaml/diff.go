@@ -63,8 +63,8 @@ func diffCmd() *cobra.Command {
 				return err
 			}
 
-			// A glob pattern can name several files, so the count of files
-			// counts after the expansion.
+			// A glob pattern can name several files, so this check counts
+			// the files after the expansion.
 			if len(sources) < 2 {
 				return fmt.Errorf("%w, got %d", errTooFewFiles, len(sources))
 			}
@@ -152,7 +152,8 @@ func printDiffs(ctx context.Context, w io.Writer, lineNumbers bool, paths []stri
 type pairJSON struct {
 	// The type is an interface so that the build fails against a niceyaml
 	// version whose [*diff.Result] does not encode itself. A field of type
-	// *diff.Result compiles there and encodes every diff as {}.
+	// *diff.Result compiles against that version and encodes every diff as
+	// {}.
 	Diff   json.Marshaler `json:"diff"`
 	Before string         `json:"before"`
 	After  string         `json:"after"`
@@ -161,14 +162,15 @@ type pairJSON struct {
 // encodeDiffs writes the diff of each pair of adjacent sources to w as
 // JSON Lines, one [pairJSON] object for each pair. A pair without changes
 // gets a line too, so a script can tell it from a pair that the run did
-// not reach. The path at the index of a source in paths names its file. A
-// line holds that path without [escape.Line], so a script reads the name
+// not reach. The path at the index of a source in paths names its file.
+//
+// A line holds that path without [escape.Line], so a script reads the name
 // that the file has. The JSON encoding escapes a line feed in the path, so
 // each object takes one line. It writes U+FFFD for a byte that is not
 // valid UTF-8.
 //
-// It writes each line when the diff of its pair is done. When ctx ends or
-// a write fails, encodeDiffs stops and returns an error that wraps the
+// The function writes each line when the diff of its pair is done. When
+// ctx ends or a write fails, it stops and returns an error that wraps the
 // cause. The lines that it wrote before remain in w.
 func encodeDiffs(ctx context.Context, w io.Writer, paths []string, sources []*niceyaml.Source) error {
 	enc := json.NewEncoder(w)

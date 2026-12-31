@@ -23,7 +23,7 @@ import (
 )
 
 // notifyHelperEnv tells the test binary to run [runNotifyHelper] in place
-// of [TestNotifyContext], so the signals the test sends reach a child
+// of [TestNotifyContext]. So the signals that the test sends reach a child
 // process rather than the test binary itself.
 const notifyHelperEnv = "NYAML_NOTIFY_CONTEXT_HELPER"
 
@@ -80,7 +80,8 @@ func TestNotifyContext(t *testing.T) {
 			return
 
 		case <-tick.C:
-			// The process may end between ticks, which fails the send.
+			// The process might end between ticks, and then the send
+			// fails.
 			_ = cmd.Process.Signal(syscall.SIGINT) //nolint:errcheck // See above.
 
 		case <-timeout:
@@ -374,8 +375,8 @@ func TestViewSignal(t *testing.T) {
 
 			var exitErr *exec.ExitError
 
-			// A canceled run is no fault of the document, so it exits with
-			// the status of a failure.
+			// A canceled run is not a fault of the document, so it exits
+			// with the status of a failure.
 			require.ErrorAs(t, err, &exitErr, "the viewer exited with status 0")
 			assert.Equal(t, exitFailure, exitErr.ExitCode())
 			assert.Contains(t, stderr.String(), context.Canceled.Error())

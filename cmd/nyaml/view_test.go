@@ -121,8 +121,8 @@ func TestViewCmdLineNumbersFlag(t *testing.T) {
 func TestViewerCmdsLimits(t *testing.T) {
 	t.Parallel()
 
-	// The view and diff commands never parse a file, so they read files
-	// past every limit of a Source and take none of the limit flags of
+	// The view and diff commands never parse a file. So they read files
+	// past every limit of a Source and do not take the limit flags of
 	// validate. The large file holds more than [niceyaml.DefaultByteLimit]
 	// in one document, and the deep file nests past
 	// [niceyaml.DefaultDepthLimit].
