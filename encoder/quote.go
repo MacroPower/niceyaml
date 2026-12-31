@@ -340,13 +340,20 @@ func (q quoter) unblock(node ast.Node, col int, set func(ast.Node)) ast.Node {
 // Go-yaml's encoder double-quotes a Go string of such a text that does not
 // read back unquoted, such as "a: b". BlockString double-quotes the string
 // of such a block by the same rule. It double-quotes that string in a flow
-// collection too.
+// collection too. A program can build a block without a position, and the
+// string then does not have one either.
 func (q quoter) blockString(lit *ast.LiteralNode, col int) *ast.StringNode {
-	pos := *lit.Start.Position
-	pos.Column = col
-	pos.IndentNum = q.indent
+	var pos *token.Position
+
+	if p := lit.Start.Position; p != nil {
+		moved := *p
+		moved.Column = col
+		moved.IndentNum = q.indent
+		pos = &moved
+	}
+
 	s := lit.Value.Value
-	tk := token.New(s, s, &pos)
+	tk := token.New(s, s, pos)
 
 	if !strings.ContainsAny(s, "\n\r") && (q.flow || token.IsNeedQuoted(s)) {
 		tk.Type = token.DoubleQuoteType
@@ -416,7 +423,13 @@ func (q quoter) keySafe(key ast.MapKeyNode) ast.MapKeyNode {
 	case *ast.StringNode:
 		q.quote(k, true)
 	case *ast.LiteralNode:
-		s := q.blockString(k, k.Start.Position.Column)
+		var col int
+
+		if pos := k.Start.Position; pos != nil {
+			col = pos.Column
+		}
+
+		s := q.blockString(k, col)
 		q.quote(s, true)
 
 		return s
@@ -883,6 +896,29 @@ func blockText(origin, value string) (string, bool) {
 	return strings.Join(lines[:last+1], "\n"), true
 }
 
+// blockValue returns the value of lit with the spaces at the end of its
+// last line. The go-yaml parser drops those spaces from the value of a
+// block with the "-" indicator, such as "|-\n  x ", but the origin of the
+// token holds them. A [blockLines] prints the origin, so it keeps them too.
+// A value that ends in a space, as niceyaml parses it, already holds them,
+// so blockValue returns it as it is. It also does so for a value that ends
+// in a line break.
+func blockValue(lit *ast.LiteralNode) string {
+	value := lit.Value.Value
+	if strings.HasSuffix(value, "\n") || strings.HasSuffix(value, " ") {
+		return value
+	}
+
+	lines, ok := blockText(lit.Value.GetToken().Origin, value)
+	if !ok {
+		return value
+	}
+
+	lines = strings.TrimRight(lines, "\r")
+
+	return value + lines[len(strings.TrimRight(lines, " ")):]
+}
+
 // flowBelowProperties sets flow style on node, the node of an explicit key
 // of a block mapping, when tags or anchors stand on it. It does so only
 // when the mapping under them has an entry with an explicit key or a
@@ -1031,11 +1067,12 @@ func indentEntry(value ast.Node) (ast.Node, bool) {
 	return entry, true
 }
 
-// movedValue is the value of a block mapping entry that prints with more
-// spaces before each line below the first. A block collection prints with a
-// line break before it, so its first entry moves too. A movedValue is a
-// scalar node, because the go-yaml printer writes the text of a scalar
-// right after the ":" of the key. It keeps the token of the value.
+// movedValue is the value of a block mapping entry, or the block scalar
+// after the "?" of an explicit key, that prints with more spaces before
+// each line below the first. A block collection prints with a line break
+// before it, so its first entry moves too. A movedValue is a scalar node,
+// because the go-yaml printer writes the text of a scalar right after the
+// ":" or the "?". It keeps the token of the value.
 type movedValue struct {
 	*ast.StringNode
 
@@ -1190,21 +1227,24 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // of the key, as in "? [a]: c". YAML 1.2 reads that line as a key that
 // holds the mapping {[a]: c}, and a decode of niceyaml reads it that way
 // too. A decode also refuses a block scalar as the value on the line of a
-// key, as in "? A: |". Each literal or folded block prints in a
+// key, as in "? A: |". Each literal or folded block that is a key without
+// a "?" prints as a string, as [quoter.keySafe] returns it. Such a block
+// holds the ":" and the value as text. A block after the "?" of a flow
+// mapping prints as a string too. Every other block prints in a
 // [blockLines], so it reads back with the line breaks at the end of its
 // value. Each single-quoted string whose value holds a line break prints
 // in double quotes, as [foldsBreaks] describes. The printer writes a plain
 // string whose value holds a line break as a literal block, which a flow
 // collection cannot hold. So each such string in a flow collection prints
-// in double quotes too, and so does each one outside a flow collection that
-// is a key or that [literalSafe] refuses. Each written null under a "!!str"
-// or "!!binary" tag prints as the string of its text, as
+// in double quotes too, and so does each one outside a flow collection
+// that is a key or that [literalSafe] refuses. Each written null under a
+// "!!str" or "!!binary" tag prints as the string of its text, as
 // [astnode.WrittenNullValue] returns it. A decode reads "!!str ~" as "~",
-// and the printer writes the null as "null". Each entry of a block sequence
-// that holds a literal or folded block, a tag, or an anchor prints as an
-// [indentedEntry]. The leftmost line with content below the first line of
-// the entry then sits two columns right of the "-", except below a mapping
-// entry without a mapping, as [indentedEntry] describes.
+// and the printer writes the null as "null". Each entry of a block
+// sequence that holds a literal or folded block, a tag, or an anchor
+// prints as an [indentedEntry]. The leftmost line with content below the
+// first line of the entry then sits two columns right of the "-", except
+// below a mapping entry without a mapping, as [indentedEntry] describes.
 //
 // A program can give a key of a block mapping a value whose lines do not
 // sit right of the key, such as a node of another document. When such a
@@ -1212,8 +1252,10 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // prints as a [movedValue]. A block collection or a block scalar then sits
 // two columns right of the key. A flow collection starts on the line of the
 // key, and only its later lines move right. Every other value keeps its
-// columns. A document as the value of a key prints as its body, without
-// the "---" and "..." markers.
+// columns. A block after the "?" of a block mapping also prints as a
+// [movedValue] when its lines do not sit right of the "?". Its lines then
+// sit two columns right of the "?". A document as the value of a key
+// prints as its body, without the "---" and "..." markers.
 //
 // Outside a flow collection, a key above a block collection can hold a
 // comment from [WithYAMLComments]. The printer writes that comment after
@@ -1268,6 +1310,23 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 
 	switch n := node.(type) {
 	case *ast.LiteralNode:
+		if key {
+			// Without a "?", a block that is a key holds the ":" and the
+			// value too. A flow collection cannot hold a block, also not
+			// after a "?". This function does not know whether a tag
+			// stands on the block, so it sets tagged, which leaves a text
+			// such as "1e3" unquoted. The encoder parses the printed text,
+			// and [quoter.Visit] then quotes such a text when no tag
+			// stands on it.
+			text := *n.Value
+			text.Value = blockValue(n)
+
+			c := *n
+			c.Value = &text
+
+			return quoter{flow: flow, tagged: true}.keySafe(&c), true
+		}
+
 		lines := blockLines{LiteralNode: n}
 		*keep = lines.keeps()
 
@@ -1323,9 +1382,21 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 		return &c, true
 
 	case *ast.MappingKeyNode:
-		value, ok := printableNode(n.Value, keep, key, flow)
+		// In a block mapping, the ":" of an explicit key sits on a line of
+		// its own, so a block can print as a block there. The encoder then
+		// quotes its text by the style of the collection that it writes.
+		_, block := propsValue(n.Value).(*ast.LiteralNode)
+		block = block && !flow
+
+		value, ok := printableNode(n.Value, keep, key && !block, flow)
 		if !ok {
 			return node, false
+		}
+
+		// A program can build a "?" without a position. The block then
+		// prints as it is, because the "?" does not have a column.
+		if block && n.Start.Position != nil {
+			value, _ = rightOfKey(n, value)
 		}
 
 		c := *n

@@ -5583,6 +5583,322 @@ func TestMarshal_valueLeftOfKeyAST(t *testing.T) {
 	}
 }
 
+// TestMarshal_blockKeyAST checks an encode of a literal or folded block that
+// a program made a key. The encode writes the key as a string and does not
+// change the node.
+func TestMarshal_blockKeyAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// Holds the value that replaces the first key of the innermost
+		// mapping of input.
+		key  string
+		want string
+	}{
+		"literal block": {
+			input: "b: 1\n",
+			key:   "|-\n  x\n  y\n",
+			want:  "\"x\\ny\": 1\n",
+		},
+		"in a nested mapping": {
+			input: "k:\n   b: 1\n   c: 2\n",
+			key:   "|-\n  x\n  y\n",
+			want:  "k:\n   \"x\\ny\": 1\n   c: 2\n",
+		},
+		"in a sequence": {
+			input: "- b: 1\n",
+			key:   "|-\n  x\n  y\n",
+			want:  "- \"x\\ny\": 1\n",
+		},
+		"in a flow mapping": {
+			input: "{b: 1, c: 2}\n",
+			key:   "|-\n  x\n  y\n",
+			want:  "{\"x\\ny\": 1, c: 2}\n",
+		},
+		"comma in a flow mapping": {
+			input: "{b: 1}\n",
+			key:   "|-\n  a, b\n",
+			want:  "{\"a, b\": 1}\n",
+		},
+		"above a block sequence": {
+			input: "b:\n  - 1\n",
+			key:   "|-\n  x\n  y\n",
+			want:  "\"x\\ny\":\n  - 1\n",
+		},
+		"line breaks at the end": {
+			input: "b: 1\n",
+			key:   "|+\n  x\n  y\n\n",
+			want:  "\"x\\ny\\n\\n\": 1\n",
+		},
+		"folded block": {
+			input: "b: 1\n",
+			key:   ">\n  x\n  y\n",
+			want:  "\"x y\\n\": 1\n",
+		},
+		"without a line break": {
+			input: "b: 1\n",
+			key:   "|-\n  x\n",
+			want:  "x: 1\n",
+		},
+		"without a line break that needs quotes": {
+			input: "b: 1\n",
+			key:   "|-\n  a: b\n",
+			want:  "\"a: b\": 1\n",
+		},
+		"comment": {
+			input: "b: 1\n",
+			key:   "|- # c\n  x\n  y\n",
+			want:  "\"x\\ny\": 1\n",
+		},
+		"anchor": {
+			input: "b: 1\n",
+			key:   "&x |-\n  x\n  y\n",
+			want:  "&x \"x\\ny\": 1\n",
+		},
+		"tag": {
+			input: "b: 1\n",
+			key:   "!!binary |\n  aGk=\n",
+			want:  "!!binary \"aGk=\\n\": 1\n",
+		},
+		"number text": {
+			input: "b: 1\n",
+			key:   "|-\n  1e3\n",
+			want:  "\"1e3\": 1\n",
+		},
+		"tagged number text": {
+			input: "b: 1\n",
+			key:   "!!float |-\n  1e3\n",
+			want:  "!!float 1e3: 1\n",
+		},
+		"tagged number text of an explicit key": {
+			input: "? b\n: 1\n",
+			key:   "!!float |-\n  1e3\n",
+			want:  "!!float 1e3: 1\n",
+		},
+		"explicit key": {
+			input: "? b\n: 1\n",
+			key:   "|-\n  x\n  y\n",
+			want:  "\"x\\ny\": 1\n",
+		},
+		"space at the end": {
+			input: "b: 1\n",
+			key:   "|-\n  x\n  y \n",
+			want:  "\"x\\ny \": 1\n",
+		},
+		"space at the end in a flow mapping": {
+			input: "{? b : 1}\n",
+			key:   ">-\n  x \n",
+			want:  "{? \"x \": 1}\n",
+		},
+		"space at the end of an explicit key": {
+			input: "? b\n: 1\n",
+			key:   "|-\n  x \n",
+			want:  "\"x \": 1\n",
+		},
+		"explicit key right of its text": {
+			input: "k:\n   ? b\n   : 1\n   c: 2\n",
+			key:   "|-\n  #a\n",
+			want:  "k:\n   \"#a\": 1\n   c: 2\n",
+		},
+		"explicit key in a flow mapping": {
+			input: "{? b : 1}\n",
+			key:   "|-\n  x\n  y\n",
+			want:  "{? \"x\\ny\": 1}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root := goYAMLBody(t, tc.input)
+			node := root
+
+			if seq, ok := node.(*ast.SequenceNode); ok {
+				node = seq.Values[0]
+			}
+
+			mapping, ok := node.(*ast.MappingNode)
+			require.True(t, ok)
+
+			if inner, ok := mapping.Values[0].Value.(*ast.MappingNode); ok {
+				mapping = inner
+			}
+
+			key, ok := firstValue(t, "z: "+tc.key).(ast.MapKeyNode)
+			require.True(t, ok)
+
+			if explicit, ok := mapping.Values[0].Key.(*ast.MappingKeyNode); ok {
+				explicit.Value = key
+			} else {
+				mapping.Values[0].Key = key
+			}
+
+			before := root.String()
+
+			assert.Equal(t, tc.want, mustEncode(t, root))
+			assert.Equal(t, before, root.String())
+		})
+	}
+}
+
+// TestMarshal_blockKeySpaceLineAST checks an encode of a block key that
+// niceyaml parsed and whose last line holds only spaces. The value of the
+// node already holds the spaces of that line right of the indentation.
+func TestMarshal_blockKeySpaceLineAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"block mapping": {
+			input: "b: 1\n",
+			want:  "\"x\\n \": 1\n",
+		},
+		"flow mapping": {
+			input: "{b: 1}\n",
+			want:  "{\"x\\n \": 1}\n",
+		},
+		"explicit key": {
+			input: "? b\n: 1\n",
+			want:  "\"x\\n \": 1\n",
+		},
+		"explicit key in a flow mapping": {
+			input: "{? b : 1}\n",
+			want:  "{? \"x\\n \": 1}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			source, ok := yamltest.FirstDocument(t, "z: |-\n  x\n   \n").AST().(*ast.MappingNode)
+			require.True(t, ok)
+
+			key, ok := source.Values[0].Value.(ast.MapKeyNode)
+			require.True(t, ok)
+
+			mapping, ok := goYAMLBody(t, tc.input).(*ast.MappingNode)
+			require.True(t, ok)
+
+			if explicit, ok := mapping.Values[0].Key.(*ast.MappingKeyNode); ok {
+				explicit.Value = key
+			} else {
+				mapping.Values[0].Key = key
+			}
+
+			assert.Equal(t, tc.want, mustEncode(t, mapping))
+		})
+	}
+}
+
+// TestMarshal_blockKeyWithoutPositionAST checks an encode of an explicit key
+// that holds a literal block whose tokens do not have a position. In a
+// mapping, only the "?" of such a key needs one.
+func TestMarshal_blockKeyWithoutPositionAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		text  string
+		want  string
+	}{
+		"block mapping": {
+			input: "? b\n: 1\n",
+			text:  "x\ny",
+			want:  "\"x\\ny\": 1\n",
+		},
+		"without a line break": {
+			input: "? b\n: 1\n",
+			text:  "x",
+			want:  "x: 1\n",
+		},
+		"nested mapping": {
+			input: "k:\n  ? b\n  : 1\n  c: 2\n",
+			text:  "x\ny",
+			want:  "k:\n  \"x\\ny\": 1\n  c: 2\n",
+		},
+		"flow mapping": {
+			input: "{? b : 1}\n",
+			text:  "x\ny",
+			want:  "{? \"x\\ny\": 1}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root := goYAMLBody(t, tc.input)
+
+			mapping, ok := root.(*ast.MappingNode)
+			require.True(t, ok)
+
+			if inner, ok := mapping.Values[0].Value.(*ast.MappingNode); ok {
+				mapping = inner
+			}
+
+			explicit, ok := mapping.Values[0].Key.(*ast.MappingKeyNode)
+			require.True(t, ok)
+
+			origin := "  " + strings.ReplaceAll(tc.text, "\n", "\n  ")
+			key := ast.Literal(token.New("|-", "|-", nil))
+			key.Value = ast.String(token.New(tc.text, origin, nil))
+			explicit.Value = key
+
+			assert.Equal(t, tc.want, mustEncode(t, root))
+		})
+	}
+}
+
+// TestMarshal_loneBlockKeyWithoutPositionAST checks an encode of an explicit
+// key without a mapping whose tokens do not have a position. The key holds a
+// literal block.
+func TestMarshal_loneBlockKeyWithoutPositionAST(t *testing.T) {
+	t.Parallel()
+
+	block := ast.Literal(token.New("|-", "|-", nil))
+	block.Value = ast.String(token.New("x\ny", "  x\n  y", nil))
+
+	key := ast.MappingKey(token.New("?", "?", nil))
+	key.Value = block
+
+	assert.Equal(t, "\"x\\ny\":\n", mustEncode(t, key))
+}
+
+// TestMarshal_explicitBlockKeyWithFlowAST checks an encode of a literal
+// block as an explicit key of a block mapping that [encoder.WithFlow] puts
+// in a flow collection.
+func TestMarshal_explicitBlockKeyWithFlowAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"text": {
+			input: "? |-\n  x\n: 1\n",
+			want:  "{q: {? \"x\": 1}}\n",
+		},
+		"tagged number text": {
+			input: "? !!float |-\n  1e3\n: 1\n",
+			want:  "{q: {? !!float \"1e3\": 1}}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			value := map[string]any{"q": goYAMLBody(t, tc.input)}
+			assert.Equal(t, tc.want, mustEncode(t, value, encoder.WithFlow(true)))
+		})
+	}
+}
+
 // firstValue returns the value of the first entry of the mapping that
 // [goYAMLBody] reads from in.
 func firstValue(t *testing.T, in string) ast.Node {
