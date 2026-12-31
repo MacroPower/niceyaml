@@ -5825,6 +5825,26 @@ func TestMarshal_blockReplacedValueAST(t *testing.T) {
 			origin: "  x\n",
 			want:   "\" x\"\n",
 		},
+		"linked text with fewer leading spaces at the root": {
+			input:  "|1\n    x\n",
+			value:  " x\n",
+			origin: "    x\n",
+			linked: true,
+			want:   "\" x\\n\"\n",
+		},
+		"another leading space below a key with an anchor": {
+			input:  "&x a: |1\n     x\n",
+			value:  " x\n",
+			origin: "     x\n",
+			want:   "&x a: \" x\\n\"\n",
+		},
+		"another text below a key with an anchor": {
+			input:  "&x a: |1\n     x\n",
+			value:  " y\n",
+			origin: "     x\n",
+			linked: true,
+			want:   "&x a: \" y\\n\"\n",
+		},
 		"another space on a line of spaces": {
 			input:  "a: |2\n    \n",
 			value:  "   \n",
@@ -6168,6 +6188,68 @@ func TestMarshal_blockMisreadAST(t *testing.T) {
 			input: "--- |1\n x\ny\n",
 			want:  "\" x\\ny\\n\"\n",
 		},
+		"indentation indicator below a key with an anchor": {
+			input: "- &x a: |1\n      x\n  b: 1\n",
+			want:  "- &x a: \"   x\\n\"\n  b: 1\n",
+		},
+		"indentation indicator below a root key with an anchor": {
+			input: "&x a: |1\n     x\n",
+			want:  "&x a: \"    x\\n\"\n",
+		},
+		"indentation indicator below a key with a tag": {
+			input: "- !!str a: |1\n         y\n",
+			want:  "- !!str a: \"      y\\n\"\n",
+		},
+		"indentation indicator below an explicit quoted key": {
+			input: "? \"a\"\n: |1\n    y\n",
+			want:  "\"a\": \"   y\\n\"\n",
+		},
+		"indentation indicator below an explicit block key": {
+			input: "? |\n  t\n: |1\n    y\n",
+			want:  "\"t\\n\": \"   y\\n\"\n",
+		},
+		"indentation indicator below an alias key": {
+			input: "- &x 1\n- *x : |1\n   y\n",
+			want:  "- &x 1\n- *x : |\n    y\n",
+		},
+		"indentation indicator of a folded block below a key with an anchor": {
+			input: "&x a: >1-\n     x\n     y \n\n     z\nb: 1\n",
+			want:  "&x a: \"    x\\n    y \\n\\n    z\"\nb: 1\n",
+		},
+		"indentation indicator below a key with an anchor with every final line break": {
+			input: "- &x a: |1+\n      x\n\n  b: 1\n",
+			want:  "- &x a: \"   x\\n\\n\"\n\n  b: 1\n",
+		},
+		"indentation indicator below a key with an anchor with CRLF line breaks": {
+			input: "&x a: |1\r\n     x\r\n      y\r\nb: 1\r\n",
+			want:  "&x a: \"    x\\n     y\\n\"\nb: 1\n",
+		},
+		"indentation indicator below a key with an anchor with CR line breaks": {
+			input: "- &x a: |1+\r         k\r  b: 1\r",
+			want:  "- &x a: \"      k\\n\"\n  b: 1\n",
+		},
+		"indentation indicator below a key with an anchor with CR line breaks below a line of spaces": {
+			input: "&x a: |1\r       \r     x\r",
+			want:  "&x a: \"      \\n    x\\n\"\n",
+		},
+		"indentation indicator below a key with an anchor above a line of spaces": {
+			input: "&x a: |1-\n     x\n      \n",
+			want:  "&x a: \"    x\\n     \"\n",
+		},
+		"indentation indicator below a key with an anchor above spaces at the end": {
+			input: "&x a: |1-\n     x\n      ",
+			want:  "&x a: \"    x\\n     \"\n",
+		},
+		"indentation indicator below a key with an anchor above a comment": {
+			input: "&x a: |1\n     x\n# c\nb: 1\n",
+			want:  "&x a: \"    x\\n\"\nb: 1\n",
+		},
+		// The go-yaml parser reads the last line as a comment, although it
+		// belongs to the text. The output holds the lines above it.
+		"indentation indicator below a key with an anchor above an indented comment": {
+			input: "&x a: |1\n     x\n  # c\nb: 1\n",
+			want:  "&x a: \"    x\\n\"\nb: 1\n",
+		},
 		"empty with the keep indicator": {
 			input: "a: |+\n",
 			want:  "a: \"\"\n",
@@ -6341,9 +6423,9 @@ func TestMarshal_blockMovedAST(t *testing.T) {
 }
 
 // TestMarshal_blockMovedSpaceLineAST checks an encode of a block of only
-// spaces in a tree that a program moves to another column. The go-yaml parser
-// read the block before the move, so the encoder finds the indentation from
-// the columns of the source.
+// spaces, or of text below a key with an anchor, in a tree that a program
+// moves to another column. The go-yaml parser read the block before the move,
+// so the encoder finds the indentation from the columns of the source.
 func TestMarshal_blockMovedSpaceLineAST(t *testing.T) {
 	t.Parallel()
 
@@ -6385,6 +6467,10 @@ func TestMarshal_blockMovedSpaceLineAST(t *testing.T) {
 		"key with an anchor in a sequence entry": {
 			input: "- &x a: |1\n    \n     \n  b: 1\n",
 			want:  "- &x a: \" \\n  \\n\"\n  b: 1\n",
+		},
+		"text below a key with an anchor in a sequence entry": {
+			input: "- &x a: |1\n      x\n  b: 1\n",
+			want:  "- &x a: \"   x\\n\"\n  b: 1\n",
 		},
 		"quoted key with a tag and a tab in an explicit key": {
 			input: "k:\n  ? !t \"q\tz\": |+1\n   \n",

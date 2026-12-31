@@ -1204,11 +1204,15 @@ func blockIndent(origin, value string) (int, bool) {
 // a space from the lines below a first line that starts with a tab. It
 // reads one space of the indentation as text in a root block whose header
 // holds a digit and does not start its line. An example is "|2-\n  x" on
-// the line of a document marker.
+// the line of a document marker. It counts the digit from the wrong column
+// for some parents, as [miscounts] describes. So it reads "|1\n     x\n"
+// below "&x a:" as " x\n" and not as "    x\n".
 //
 // The origin of the token still holds the source of such a block. When the
 // value of lit is the one that go-yaml reads from the origin, blockValue
-// returns the text that niceyaml reads from the origin.
+// returns the text that niceyaml reads from the origin. For a digit that
+// go-yaml can miscount below a parent, niceyaml counts it from
+// [parentIndent].
 //
 // The origin of a block without a line, or of one that holds only spaces
 // and line breaks, does not show its indentation. So blockValue takes the
@@ -1225,7 +1229,13 @@ func blockIndent(origin, value string) (int, bool) {
 // BlockValue returns every other value of lit, such as one that a program
 // gave the block. A program that sets the Value of the string node does not
 // change the token of the node. So blockValue also returns each value that
-// differs from the value of the token.
+// differs from the value of the token. When go-yaml can miscount the digit
+// below a parent, blockValue cannot tell a value that the parser read from
+// one that a program wrote to the token. It then corrects both. A token that
+// does not link to the token before it is not from the parser. So blockValue
+// does not correct a miscounted digit for it. At the root of a document, the
+// origin shows the one space that go-yaml misreads, so blockValue does not
+// need parentIndent there.
 func blockValue(lit *ast.LiteralNode) string {
 	value := lit.Value.Value
 
@@ -1238,41 +1248,66 @@ func blockValue(lit *ast.LiteralNode) string {
 	// parent of the block, so the block needs a key at that column.
 	digit, header := 1, lit.Start.Value
 
-	if i := strings.IndexAny(header, "123456789"); i >= 0 {
-		digit = int(header[i] - '0')
+	digitAt := strings.IndexAny(header, "123456789")
+	if digitAt >= 0 {
+		digit = int(header[digitAt] - '0')
 	}
 
-	indent, ok := blockIndent(tk.Origin, value)
+	origin := strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(tk.Origin)
+
+	indent, ok := blockIndent(origin, value)
 	if !ok {
 		return blankBlockValue(lit)
 	}
 
-	key := strings.Repeat(" ", max(indent-digit, 0)) + "k: "
+	misreadKey := strings.Repeat(" ", max(indent-digit, 0)) + "k: "
 	if indent == 0 || indent < digit && readsIndentation(lit.Start) {
 		// Only a block at the root of a document can have lines without
 		// indentation, and a key cannot hold such a block. When go-yaml
 		// reads a space of the indentation as text, the indent is one less
 		// than the digit. It does not read that space below a key.
-		key = "--- "
+		misreadKey = "--- "
 	}
 
-	src := key + header + "\n" + tk.Origin
+	// The go-yaml parser reads the value from the origin below misreadKey.
+	// When it can miscount the digit, the parent can have another column.
+	key := misreadKey
+	if digitAt >= 0 && tk.Prev != nil && !atRoot(blockHolder(lit.Start)) && miscounts(lit.Start) {
+		if spaces, ok := parentIndent(lit.Start); ok {
+			key = strings.Repeat(" ", spaces) + "k: "
+		}
+
+		// The origin can end with the spaces before a comment below the
+		// block, which are not a line of the block.
+		last := strings.LastIndexByte(origin, '\n') + 1
+		if tk.Next != nil && strings.Trim(origin[last:], " ") == "" {
+			origin = origin[:last]
+		}
+	}
+
+	block := header + "\n" + origin
 
 	// The text that niceyaml reads up to the end of the block lacks the
 	// lines below it.
-	if endsEarly(yamlscan.Tokenize(src)) {
+	if endsEarly(yamlscan.Tokenize(key + block)) {
 		return value
+	}
+
+	lineBreak := "\n"
+	if strings.HasSuffix(block, "\n") {
+		lineBreak = ""
 	}
 
 	// The parsers read some blocks at the end of a text differently from
 	// the same blocks above another node. The origin of a block above
 	// another node can lack the last line break.
-	above := src + "\n" + key
-	if strings.HasSuffix(src, "\n") {
-		above = src + key
-	}
+	for _, above := range []bool{false, true} {
+		src, misreadSrc := key+block, misreadKey+block
+		if above {
+			src += lineBreak + key
+			misreadSrc += lineBreak + misreadKey
+		}
 
-	for _, src := range []string{src, above} {
 		read, ok := blockContent(yamlscan.Tokenize(src))
 		if !ok {
 			continue
@@ -1282,7 +1317,7 @@ func blockValue(lit *ast.LiteralNode) string {
 			return value
 		}
 
-		if misread, ok := blockContent(lexer.Tokenize(src)); ok && misread == value {
+		if misread, ok := blockContent(lexer.Tokenize(misreadSrc)); ok && misread == value {
 			return read
 		}
 	}
@@ -1451,7 +1486,7 @@ func misreadBlank(lines, header string, indent int) string {
 // because the token of that key does not link to the tag.
 func miscounts(header *token.Token) bool {
 	holder := blockHolder(header)
-	if holder == nil || holder.Type == token.DocumentHeaderType || holder.Type == token.DocumentEndType {
+	if atRoot(holder) {
 		return true
 	}
 
@@ -1465,6 +1500,12 @@ func miscounts(header *token.Token) bool {
 	default:
 		return parent != holder.Prev
 	}
+}
+
+// atRoot reports whether a block is at the root of a document. Holder is the
+// token that [blockHolder] returns for the block.
+func atRoot(holder *token.Token) bool {
+	return holder == nil || holder.Type == token.DocumentHeaderType || holder.Type == token.DocumentEndType
 }
 
 // parentIndent returns the number of spaces before the parent of the block
