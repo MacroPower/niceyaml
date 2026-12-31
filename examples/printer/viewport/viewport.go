@@ -39,8 +39,8 @@ func main() {
 		return
 	}
 
-	// A finder ignores case and diacritics, so "raksmorgas" finds the
-	// lunch item that the menu spells "Räksmörgås".
+	// By default, a finder ignores case and diacritics, so "raksmorgas"
+	// finds the lunch item that the menu spells "Räksmörgås".
 	idx := finder.New().Load(source.Lines())
 	dish := idx.Find("raksmorgas")[0]
 	lemon := idx.Find("lemon")[0]
@@ -76,10 +76,10 @@ func main() {
 
 	fmt.Println("\nScroll to a search match:")
 
-	// RowOf gives the row a position lands on, so the viewer centers the
-	// match and keeps the window inside the rows the view takes. RowOf
-	// reports false for a line the view does not hold, as a view of some
-	// of the lines of the source leaves out a match on another line.
+	// RowOf gives the row that a position lands on. The viewer centers the
+	// window on that row, and clamp keeps the window inside the rows of the
+	// view. RowOf reports false for a line that the view does not hold. A
+	// view of only some lines can leave out the line of the match.
 	dishRow, ok := layout.RowOf(dish.Start)
 	if !ok {
 		return
@@ -89,9 +89,9 @@ func main() {
 
 	// The rendered rows leave out the container of the printer, so row n
 	// of the rows is row n of the layout. Each row is as wide as its
-	// content. Pad fills the rest of the window in kind.Text, so the
-	// surface of the theme fills the window. A view that takes fewer rows
-	// than the window fills only the top of it.
+	// content. Pad adds spaces in kind.Text up to the width of the window,
+	// so the surface of the theme covers the whole row. When the view takes
+	// fewer rows than height, the example draws a shorter window.
 	rows := rendered.Rows()
 	rows = rows[top:min(top+height, len(rows))]
 
@@ -101,9 +101,10 @@ func main() {
 
 	frame(rows)
 
-	// LineAt maps a row back to its line, as a status bar needs. A row of
-	// a wrapped piece or an annotation belongs to the line it sits beside.
-	// LineAt reports false only for a view without lines.
+	// LineAt maps a row back to its line, such as for a status bar. Each
+	// row of a wrapped line belongs to that line, and the row of an
+	// annotation belongs to the line that it annotates. LineAt reports
+	// false only for a view without lines.
 	first, _ := layout.LineAt(top)
 	last, _ := layout.LineAt(top + height - 1)
 	fmt.Printf("Lines %d to %d of %d.\n", first+1, last+1, layout.Count())
@@ -112,13 +113,14 @@ func main() {
 
 	// Without wrapping, the content of each line takes one row, and long
 	// lines run past the window. An annotation still takes a row of its
-	// own, so this window opens on the row of the annotation above the
-	// dish.
+	// own. The first row of this window is the row of the annotation above
+	// the dish. It looks empty because the text of the annotation ends to
+	// the left of the window.
 	//
 	// The viewer keeps the gutter in place and scrolls the content beside
-	// it. CellOf counts cells from the end of the gutter. The offset that
-	// puts the end of the match at the right edge is that cell less the
-	// room beside the gutter.
+	// it, until the match ends at the right edge of the window. CellOf
+	// counts cells from the end of the gutter. The scroll offset is thus
+	// the cell of the end of the match less the room beside the gutter.
 	rendered = p.Render(view)
 	layout = rendered.Layout()
 	gutter := layout.GutterWidth()
@@ -139,11 +141,11 @@ func main() {
 	rows = rows[top:min(top+height, len(rows))]
 
 	for i, row := range rows {
-		// Cut keeps every escape sequence of the row, so the text in the
-		// window keeps the color of a token that starts before it. It
-		// keeps every cell in place too, so each rune of the window takes
-		// the cell that the layout gives it. Pad fills the rest of a short
-		// row with the surface of the theme.
+		// Cut keeps every escape sequence of the row. So text in the window
+		// keeps its color when its token starts to the left of the window.
+		// Each rune in the window also keeps the cell that the layout gives
+		// it. Pad fills the rest of a short row with the surface of the
+		// theme.
 		rows[i] = printer.Cut(row, 0, gutter) + p.Pad(printer.Cut(row, from, to), room)
 	}
 
@@ -154,18 +156,19 @@ func main() {
 	// A click names a row of the window and a cell inside its frame, both
 	// counted from 0. The left edge of this window splits the cucumber
 	// emoji in the note of Köttbullar. Cut shows the part of the emoji
-	// inside the window as a space in its style, so cell 6 of row 6 gives
-	// the emoji. The lemon match and the width of the window set that
-	// edge, so a change to either moves it off the emoji.
+	// inside the window as a space in its style. That space is cell 6 of
+	// row 6, and PositionAt gives the column of the emoji for it. The lemon
+	// match and the width of the window set that edge, so after a change to
+	// either, the edge might not split the emoji.
 	clicks := []struct{ row, cell int }{{3, 20}, {6, 8}, {6, 6}, {0, 20}, {2, 20}, {3, 2}}
 	for _, c := range clicks {
 		at := fmt.Sprintf("Row %d, cell %2d:", c.row, c.cell)
 		row := top + c.row
 
-		// The gutter stays in place when the content scrolls. So the
-		// viewer tests for a gutter cell before it adds the scroll offset,
-		// as the doc of PositionAt describes. LineAt still names the line
-		// that a gutter cell sits beside.
+		// The gutter does not scroll with the content. So the viewer tests
+		// for a gutter cell before it adds the scroll offset, as the doc of
+		// PositionAt describes. For a gutter cell, LineAt still gives the
+		// line of the row.
 		i, _ := layout.LineAt(row)
 		if c.cell < gutter {
 			fmt.Println(at, "the gutter of line", i+1)
@@ -184,9 +187,10 @@ func main() {
 			continue
 		}
 
-		// A column counts runes of the line, and PathAt names the node
-		// that holds it. PathAt reports false for a comment or a "---"
-		// header, because neither belongs to a node.
+		// A column counts runes of the line, and PathAt returns the path of
+		// the innermost node at that column. PathAt reports false where the
+		// column does not belong to a node, such as in a comment or a "---"
+		// header.
 		r := []rune(view.Line(pos.Line).Content())[pos.Col]
 		path, ok := doc.PathAt(pos)
 		if !ok {
