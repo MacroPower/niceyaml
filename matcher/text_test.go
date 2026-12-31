@@ -211,6 +211,52 @@ func TestText_Reads(t *testing.T) {
 	}
 }
 
+func TestText_TypeRules(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		rule  niceyaml.TypeRule
+		input string
+		want  string
+	}{
+		"rule for string": {
+			input: `version: 1.10`,
+			rule:  prefixes[string]("v-"),
+			want:  "v-1.1",
+		},
+		"rule for a type defined on string": {
+			input: `version: 1.10`,
+			rule:  prefixes[methodString]("v-"),
+			want:  "1.10",
+		},
+		"rule for string that reads a mapping": {
+			input: `version: {major: 2}`,
+			rule:  majors[string](),
+			want:  "2",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input, niceyaml.WithTypeRules(tc.rule))
+
+			var got string
+
+			m := matcher.Text(versionPath, func(text string) bool {
+				got = text
+
+				return true
+			})
+
+			assert.True(t, match(t, m, doc))
+			assert.Equal(t, tc.want, got)
+			assert.True(t, match(t, matcher.Content(versionPath, tc.want), doc))
+		})
+	}
+}
+
 func TestText_NoText(t *testing.T) {
 	t.Parallel()
 

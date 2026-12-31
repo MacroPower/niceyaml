@@ -61,16 +61,29 @@ type contentMatcher[T Scalar] struct {
 // UnmarshalText method matches the value that its own decode gives. A
 // [time.Duration] reads text such as 5s and does not read a number.
 //
+// A type that a rule of [niceyaml.WithTypeRules] decodes matches the value
+// that the rule gives, which is the value of a decode into that type. Such
+// a rule is a [niceyaml.CustomUnmarshaler] for the type of want. For a type
+// with an UnmarshalJSON method and no UnmarshalYAML or UnmarshalText
+// method, it is also [niceyaml.JSONUnmarshalers]. Match then compares want
+// with that value alone. So the spelling of the scalar, its quotes, and its
+// fraction do not decide the result.
+//
+// The decode of a type through such a rule or through a method starts from
+// the value that a [niceyaml.TypeDefaults] rule of the source gives the
+// type. A want equal to that value thus matches when the rule or the method
+// keeps it.
+//
 // When the type of want has a Validate or ValidateContext method, Match
 // validates the value that it reads, as a decode into that type does. It
 // returns the error of a value that fails.
 //
 // A null does not match any want. A mapping or a sequence matches only a
-// want whose type reads it through an UnmarshalYAML method of its own.
-// Documents without the path do not match, and neither do scalars that do
-// not read as the type of want. To match a null, use a [Func], as its
-// example does. To test the text of a scalar rather than compare it, use
-// [Text].
+// want whose type reads it through an UnmarshalYAML method of its own or
+// through a rule of the source. Documents without the path do not match,
+// and neither do scalars that do not read as the type of want. To match a
+// null, use a [Func], as its example does. To test the text of a scalar
+// rather than compare it, use [Text].
 //
 // The path resolves as [niceyaml.Node.At] resolves it. A `$` path starts
 // from the root of the document, and an `@` path starts from the
@@ -86,9 +99,9 @@ type contentMatcher[T Scalar] struct {
 // returns an error that wraps [paths.ErrExcessiveMerging].
 //
 // Match returns the error of a context that ended too. It also returns the
-// error of a panic in an UnmarshalYAML, UnmarshalText, Validate, or
-// ValidateContext method of the type of want. That error holds a
-// [*niceyaml.PanicError].
+// error of a panic in a rule for the type of want, or in an UnmarshalYAML,
+// UnmarshalText, Validate, or ValidateContext method of that type. That
+// error holds a [*niceyaml.PanicError].
 //
 // An alias at the end of the path can read a reference document of
 // [niceyaml.WithReferences]. Match then reads the scalar of its anchor,
@@ -118,8 +131,10 @@ type contentMatcher[T Scalar] struct {
 // The description gives want as a value of its basic type, so a String
 // method on the type of want does not change it. A string reads in quotes.
 // A number or a bool reads as Go formats it, such as 3 or true. When the
-// type of want decodes itself, want reads as Go formats it, such as 5s for
-// a [time.Duration]. Such a want of a string kind also reads in quotes.
+// type of want decodes itself through an UnmarshalYAML or UnmarshalText
+// method, want reads as Go formats it. Such a want of a string kind also
+// reads in quotes. A [time.Duration] reads as Go formats it too, such as
+// 5s. The rules of a source do not change the description.
 func Content[T Scalar](path paths.Path, want T) Matcher {
 	return &contentMatcher[T]{path: path, want: want}
 }
@@ -157,18 +172,20 @@ func (m *contentMatcher[T]) Match(ctx context.Context, doc *niceyaml.Node) (bool
 		return false, err
 	}
 
-	// The decoder reads some plain floats, such as 1e3, as strings and
-	// hands them to time.ParseDuration for a time.Duration, which returns
-	// its own error. A number never decodes into a time.Duration, so such
-	// a float does not match, as 1.5e3 does not.
-	if t == unmarshaler.DurationType && isFloatScalar(node, raw) {
+	ruled := decodesByRule(node, t)
+
+	// The decoder reads some plain floats, such as 1e3, as strings. For a
+	// time.Duration without a rule, it hands them to time.ParseDuration,
+	// which returns its own error. A number never decodes into such a
+	// time.Duration, so such a float does not match, as 1.5e3 does not.
+	if t == unmarshaler.DurationType && !ruled && isFloatScalar(node, raw) {
 		return false, nil
 	}
 
 	// A decode that fails means that the value does not read as T, which
 	// is a no rather than a failure. The same is true of an error that the
-	// UnmarshalYAML method of the value returns.
-	got, err := decodeScalar[T](ctx, node)
+	// UnmarshalYAML method of the value or a rule for T returns.
+	got, err := decodeScalar[T](ctx, node, ruled)
 	if declines(err) {
 		return false, nil
 	}
@@ -177,7 +194,15 @@ func (m *contentMatcher[T]) Match(ctx context.Context, doc *niceyaml.Node) (bool
 		return false, err
 	}
 
-	return matchScalar(node, raw, reflect.ValueOf(got), reflect.ValueOf(m.want)), nil
+	gotValue, wantValue := reflect.ValueOf(got), reflect.ValueOf(m.want)
+
+	// A rule decides what the value of the scalar is, so the scalar as the
+	// document writes it does not take part.
+	if ruled {
+		return scalarEqual(gotValue, wantValue), nil
+	}
+
+	return matchScalar(node, raw, gotValue, wantValue), nil
 }
 
 // readScalar returns the node at path, resolved from doc, and the value of
@@ -211,8 +236,16 @@ func readScalar(ctx context.Context, doc *niceyaml.Node, path paths.Path) (*nice
 	// a false. It also loses the fraction of a value that it truncates to
 	// an integer. A decode into any yields only the built-in types of
 	// YAML, which do not validate themselves. So it does not need the
-	// self-validation walk.
-	raw, err := node.Decode[any](ctx, niceyaml.WithSelfValidation(false))
+	// self-validation walk. A function of the source for any replaces the
+	// value that YAML names, and a default for any replaces a null. So the
+	// decode removes both rules.
+	raw, err := node.Decode[any](ctx,
+		niceyaml.WithSelfValidation(false),
+		niceyaml.OverrideTypeRules(
+			niceyaml.CustomUnmarshaler[any](nil),
+			niceyaml.TypeDefaults[any](nil),
+		),
+	)
 	if declines(err) {
 		return nil, nil, nil
 	}
@@ -236,27 +269,46 @@ func declines(err error) bool {
 	return !errors.As(err, &p) && errors.Is(err, niceyaml.ErrDecode)
 }
 
-// decodeScalar returns the value that node decodes to as a T, validated as
-// a decode of a T validates it. When [isPlain] reports true for T,
-// decodeScalar decodes into the basic type of the kind of T, which the
-// decoder reads the same way. The go-yaml decoder cannot set a type
-// defined on a float from a float that it reads as a string, such as 1e3.
-// It can set the basic type from such a float.
-func decodeScalar[T Scalar](ctx context.Context, node *niceyaml.Node) (T, error) {
-	var got T
+// decodesByRule reports whether the rules that [niceyaml.WithTypeRules]
+// gives the source of node decode a value of type t. Such a rule is a
+// [niceyaml.CustomUnmarshaler] for t, which the decoder calls ahead of any
+// unmarshaler method of t. For a t with an UnmarshalJSON method and none of
+// the unmarshalers that every decode honors, it is also
+// [niceyaml.JSONUnmarshalers].
+func decodesByRule(node *niceyaml.Node, t reflect.Type) bool {
+	rules := hook.Unmarshalers(node.Source().TypeRules())
 
+	return rules.Custom(t) || (!unmarshaler.DecodesItself(t) && rules.Calls(t))
+}
+
+// decodeScalar returns the value that node decodes to as a T, validated as
+// a decode of a T validates it. The ruled argument is the result of
+// [decodesByRule] for T.
+//
+// When ruled is false and [isPlain] reports true for T, decodeScalar
+// decodes into the basic type of the kind of T. The decoder reads that type
+// the same way when the source does not have a rule for it. The go-yaml
+// decoder cannot set a type defined on a float from a float that it reads
+// as a string, such as 1e3. It can set the basic type from such a float.
+func decodeScalar[T Scalar](ctx context.Context, node *niceyaml.Node, ruled bool) (T, error) {
 	t := reflect.TypeFor[T]()
 
-	target := t
-	if isPlain(t) {
-		target = basicTypes[t.Kind()]
+	// A rule or a method that decodes a T can keep the value that a
+	// [niceyaml.TypeDefaults] rule gives T. Only a decode into a T itself
+	// starts from that value.
+	if ruled || !isPlain(t) {
+		//nolint:wrapcheck // The Node binds the error already.
+		return node.Decode[T](ctx)
 	}
 
-	decoded := reflect.New(target)
+	var got T
+
+	decoded := reflect.New(basicTypes[t.Kind()])
 
 	// The basic type does not have the Validate or ValidateContext method
 	// of T, so SelfValidate validates the value after the conversion to T.
-	err := node.DecodeInto(ctx, decoded.Interface(), niceyaml.WithSelfValidation(false))
+	// A rule for the basic type does not decode a T.
+	err := node.DecodeInto(ctx, decoded.Interface(), niceyaml.WithSelfValidation(false), withoutBasicRules)
 	if err != nil {
 		//nolint:wrapcheck // The Node binds the error already.
 		return got, err
@@ -270,9 +322,20 @@ func decodeScalar[T Scalar](ctx context.Context, node *niceyaml.Node) (T, error)
 	return got, err
 }
 
+// scalarEqual reports whether got and want, two values of one [Scalar]
+// type, hold the same value. It counts two NaNs as equal.
+func scalarEqual(got, want reflect.Value) bool {
+	if isFloat(got.Kind()) {
+		return floatEqual(got.Float(), want.Float())
+	}
+
+	return got.Equal(want)
+}
+
 // matchScalar reports whether got, the value that node decoded to, matches
 // want. The raw argument holds the value of node as the YAML types name
-// it. Both got and want hold the type of the want that [Content] took.
+// it. Both got and want hold the type of the want that [Content] took. That
+// type is one for which [decodesByRule] reports false.
 func matchScalar(node *niceyaml.Node, raw any, got, want reflect.Value) bool {
 	plain := isPlain(got.Type())
 
@@ -329,6 +392,26 @@ var (
 		reflect.Float64: reflect.TypeFor[float64](),
 	}
 
+	// The withoutBasicRules option removes the function that a source gives
+	// any of the basicTypes.
+	withoutBasicRules = niceyaml.OverrideTypeRules(
+		niceyaml.CustomUnmarshaler[string](nil),
+		niceyaml.CustomUnmarshaler[bool](nil),
+		niceyaml.CustomUnmarshaler[int](nil),
+		niceyaml.CustomUnmarshaler[int8](nil),
+		niceyaml.CustomUnmarshaler[int16](nil),
+		niceyaml.CustomUnmarshaler[int32](nil),
+		niceyaml.CustomUnmarshaler[int64](nil),
+		niceyaml.CustomUnmarshaler[uint](nil),
+		niceyaml.CustomUnmarshaler[uint8](nil),
+		niceyaml.CustomUnmarshaler[uint16](nil),
+		niceyaml.CustomUnmarshaler[uint32](nil),
+		niceyaml.CustomUnmarshaler[uint64](nil),
+		niceyaml.CustomUnmarshaler[uintptr](nil),
+		niceyaml.CustomUnmarshaler[float32](nil),
+		niceyaml.CustomUnmarshaler[float64](nil),
+	)
+
 	// The floatSyntax pattern matches the decimal and exponent spellings
 	// of a float in the YAML 1.2 core schema. It leaves out the infinity
 	// and NaN spellings. The decoder reads most of those spellings as
@@ -366,10 +449,9 @@ func isFloatScalar(node *niceyaml.Node, raw any) bool {
 // unmarshaler does. A type defined on [time.Duration] does not get that
 // rule.
 //
-// The rules that [niceyaml.WithTypeRules] gives the source of a document
-// do not change the result. So isPlain reports true for a type that
-// decodes itself only by such a rule, through [niceyaml.CustomUnmarshaler]
-// or [niceyaml.JSONUnmarshalers].
+// The result does not depend on the rules that [niceyaml.WithTypeRules]
+// gives the source of a document. [decodesByRule] reports the types that
+// those rules decode.
 func isPlain(t reflect.Type) bool {
 	return t != unmarshaler.DurationType &&
 		!slices.ContainsFunc(unmarshaler.Interfaces, reflect.PointerTo(t).Implements)

@@ -35,6 +35,10 @@
 // 16 matches replicas: 0x10 and 1.0 matches version: 1. A quoted "2" is a
 // string and does not match any number.
 //
+// A program can give the [niceyaml.Source] a rule that decodes a Go type,
+// through [niceyaml.WithTypeRules]. [Content] then compares a want of that
+// type with the value that the rule gives.
+//
 // Use [Exists] to match documents that hold a node at a path, whatever its
 // value, when the presence of a field matters more than its content.
 //

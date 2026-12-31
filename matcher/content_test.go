@@ -964,6 +964,221 @@ func TestContent_UnmarshalerError(t *testing.T) {
 	})
 }
 
+func TestContent_TypeRules(t *testing.T) {
+	t.Parallel()
+
+	jsonOn := niceyaml.JSONUnmarshalers(true)
+
+	tcs := map[string]struct {
+		matcher matcher.Matcher
+		err     error
+		input   string
+		rules   []niceyaml.TypeRule
+		want    bool
+	}{
+		"function matches the value it gives": {
+			matcher: versionIs(methodString("v-high")),
+			input:   `version: high`,
+			rules:   []niceyaml.TypeRule{prefixes[methodString]("v-")},
+			want:    true,
+		},
+		"function does not match the text as written": {
+			matcher: versionIs(methodString("high")),
+			input:   `version: high`,
+			rules:   []niceyaml.TypeRule{prefixes[methodString]("v-")},
+		},
+		"function matches the value it gives for a respelled float": {
+			matcher: versionIs(methodString("v-1.1")),
+			input:   `version: 1.10`,
+			rules:   []niceyaml.TypeRule{prefixes[methodString]("v-")},
+			want:    true,
+		},
+		"function takes precedence over a method": {
+			matcher: versionIs(prefixedString("rule-1")),
+			input:   `version: 1`,
+			rules:   []niceyaml.TypeRule{prefixes[prefixedString]("rule-")},
+			want:    true,
+		},
+		"function for string matches the value it gives": {
+			matcher: versionIs("v-1.1"),
+			input:   `version: 1.10`,
+			rules:   []niceyaml.TypeRule{prefixes[string]("v-")},
+			want:    true,
+		},
+		"function for string does not reach a type defined on it": {
+			matcher: versionIs(methodString("high")),
+			input:   `version: high`,
+			rules:   []niceyaml.TypeRule{prefixes[string]("v-")},
+			want:    true,
+		},
+		"function for int64 does not reach a type defined on it": {
+			matcher: versionIs(namedInt64(2)),
+			input:   `version: 2`,
+			rules:   []niceyaml.TypeRule{scales[int64](1000)},
+			want:    true,
+		},
+		"function for any does not hide the scalar": {
+			matcher: versionIs("high"),
+			input:   `version: high`,
+			rules: []niceyaml.TypeRule{niceyaml.CustomUnmarshaler(
+				func(_ context.Context, v *any, _ func(any) error) error {
+					*v = nil
+
+					return nil
+				},
+			)},
+			want: true,
+		},
+		"default for any does not hide a null": {
+			matcher: versionIs(""),
+			input:   `version: !!null ~`,
+			rules:   []niceyaml.TypeRule{defaultsTo[any]("info")},
+		},
+		"nil function restores the text as written": {
+			matcher: versionIs(methodString("1.10")),
+			input:   `version: 1.10`,
+			rules: []niceyaml.TypeRule{
+				prefixes[methodString]("v-"),
+				niceyaml.CustomUnmarshaler[methodString](nil),
+			},
+			want: true,
+		},
+		"function reads a mapping": {
+			matcher: versionIs(methodString("2")),
+			input:   `version: {major: 2}`,
+			rules:   []niceyaml.TypeRule{majors[methodString]()},
+			want:    true,
+		},
+		"function reads a quoted number": {
+			matcher: versionIs(namedInt(2000)),
+			input:   `version: "2"`,
+			rules:   []niceyaml.TypeRule{scales[namedInt](1000)},
+			want:    true,
+		},
+		"function reads a fraction": {
+			matcher: versionIs(namedInt(1500)),
+			input:   `version: 1.5`,
+			rules:   []niceyaml.TypeRule{scales[namedInt](1000)},
+			want:    true,
+		},
+		"function for a duration reads a float": {
+			matcher: versionIs(1500 * time.Millisecond),
+			input:   `version: 1.5`,
+			rules:   []niceyaml.TypeRule{scales[time.Duration](float64(time.Second))},
+			want:    true,
+		},
+		"function for a duration reads a plain exponent": {
+			matcher: versionIs(1000 * time.Second),
+			input:   `version: 1e3`,
+			rules:   []niceyaml.TypeRule{scales[time.Duration](float64(time.Second))},
+			want:    true,
+		},
+		"function that gives NaN matches a NaN want": {
+			matcher: versionIs(namedFloat(math.NaN())),
+			input:   `version: 2`,
+			rules:   []niceyaml.TypeRule{scales[namedFloat](math.NaN())},
+			want:    true,
+		},
+		"function that rejects the value does not match": {
+			matcher: versionIs(namedInt(2)),
+			input:   `version: two`,
+			rules:   []niceyaml.TypeRule{scales[namedInt](1)},
+		},
+		"null does not match the value of a function": {
+			matcher: versionIs(methodString("v-")),
+			input:   `version: &v ~`,
+			rules:   []niceyaml.TypeRule{prefixes[methodString]("v-")},
+		},
+		"value of a function validates itself": {
+			matcher: versionIs(evenInt(3)),
+			input:   `version: 1`,
+			rules:   []niceyaml.TypeRule{scales[evenInt](3)},
+			err:     errOdd,
+		},
+		"function keeps the default of its type": {
+			matcher: versionIs(methodString("info")),
+			input:   `version: default`,
+			rules: []niceyaml.TypeRule{
+				defaultsTo[methodString]("info"),
+				niceyaml.CustomUnmarshaler(
+					func(context.Context, *methodString, func(any) error) error { return nil },
+				),
+			},
+			want: true,
+		},
+		"text method keeps the default of its type": {
+			matcher: versionIs(keptString("info")),
+			input:   `version: default`,
+			rules:   []niceyaml.TypeRule{defaultsTo[keptString]("info")},
+			want:    true,
+		},
+		"text method replaces the default of its type": {
+			matcher: versionIs(keptString("info")),
+			input:   `version: high`,
+			rules:   []niceyaml.TypeRule{defaultsTo[keptString]("info")},
+		},
+		"default of a type without a method does not match": {
+			matcher: versionIs(methodString("info")),
+			input:   `version: high`,
+			rules:   []niceyaml.TypeRule{defaultsTo[methodString]("info")},
+		},
+		"json method matches the value it gives": {
+			matcher: versionIs(jsonString(`json:"x"`)),
+			input:   `version: x`,
+			rules:   []niceyaml.TypeRule{jsonOn},
+			want:    true,
+		},
+		"json method does not match the text as written": {
+			matcher: versionIs(jsonString("x")),
+			input:   `version: x`,
+			rules:   []niceyaml.TypeRule{jsonOn},
+		},
+		"json method that is off does not decode": {
+			matcher: versionIs(jsonString("1.10")),
+			input:   `version: 1.10`,
+			want:    true,
+		},
+		"json methods leave other types as they are": {
+			matcher: versionIs(methodString("1.10")),
+			input:   `version: 1.10`,
+			rules:   []niceyaml.TypeRule{jsonOn},
+			want:    true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input, niceyaml.WithTypeRules(tc.rules...))
+
+			got, err := tc.matcher.Match(t.Context(), doc)
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	t.Run("panic in a function comes back", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, `version: 2`, niceyaml.WithTypeRules(niceyaml.CustomUnmarshaler(
+			func(context.Context, *namedInt, func(any) error) error { panic("rule bug") },
+		)))
+
+		ok, err := versionIs(namedInt(2)).Match(t.Context(), doc)
+		assert.False(t, ok)
+
+		var p *niceyaml.PanicError
+
+		require.ErrorAs(t, err, &p)
+	})
+}
+
 func TestContent_SelfValidator(t *testing.T) {
 	t.Parallel()
 
@@ -1094,6 +1309,71 @@ func versionIs[T matcher.Scalar](want T) matcher.Matcher {
 	return matcher.Content(versionPath, want)
 }
 
+// prefixes returns a rule that decodes a T as a string and puts prefix in
+// front of it.
+func prefixes[T ~string](prefix string) niceyaml.TypeRule {
+	// The function for a string cannot decode into a string, so it decodes
+	// into a type defined on one.
+	type text string
+
+	return niceyaml.CustomUnmarshaler(func(_ context.Context, v *T, decode func(any) error) error {
+		var s text
+
+		err := decode(&s)
+		if err != nil {
+			return err
+		}
+
+		*v = T(prefix + string(s))
+
+		return nil
+	})
+}
+
+// majors returns a rule that decodes a T from the major key of a mapping.
+func majors[T ~string]() niceyaml.TypeRule {
+	// The function for a string cannot decode into a string, so the field
+	// holds a type defined on one.
+	type text string
+
+	return niceyaml.CustomUnmarshaler(func(_ context.Context, v *T, decode func(any) error) error {
+		var fields struct {
+			Major text `yaml:"major"`
+		}
+
+		err := decode(&fields)
+		if err != nil {
+			return err
+		}
+
+		*v = T(fields.Major)
+
+		return nil
+	})
+}
+
+// defaultsTo returns a rule that starts each decode of a T from value.
+func defaultsTo[T any](value T) niceyaml.TypeRule {
+	return niceyaml.TypeDefaults(func(v *T) { *v = value })
+}
+
+// scales returns a rule that decodes a T as a float and multiplies it by
+// factor.
+func scales[T ~int | ~int64 | ~float64](factor float64) niceyaml.TypeRule {
+	return niceyaml.CustomUnmarshaler(func(_ context.Context, v *T, decode func(any) error) error {
+		var f float64
+
+		err := decode(&f)
+		if err != nil {
+			return err
+		}
+
+		*v = T(f * factor)
+
+		return nil
+	})
+}
+
 // matchInDecode runs m on the Node that a decode of doc hands its
 // validator, and returns what m returns.
 func matchInDecode(t *testing.T, m matcher.Matcher, doc *niceyaml.Node) (bool, error) {
@@ -1158,6 +1438,28 @@ func (l *lowerString) UnmarshalText(text []byte) error {
 	return nil
 }
 
+// keptString decodes itself from the text that the decoder hands it. It
+// keeps the value that it holds when the text is default.
+type keptString string
+
+func (k *keptString) UnmarshalText(text []byte) error {
+	if string(text) != "default" {
+		*k = keptString(text)
+	}
+
+	return nil
+}
+
+// jsonString decodes itself from JSON, which it keeps with "json:" in
+// front, when a rule turns on UnmarshalJSON methods.
+type jsonString string
+
+func (j *jsonString) UnmarshalJSON(data []byte) error {
+	*j = jsonString("json:" + string(data))
+
+	return nil
+}
+
 // forwardedText decodes its node into a list of [prefixedString] through
 // the function that go-yaml hands its UnmarshalYAML, and joins the list.
 // Its type does not reach a text type, so only its method leads the
@@ -1184,6 +1486,7 @@ func (f *forwardedText) UnmarshalYAML(unmarshal func(any) error) error {
 type (
 	namedBool    bool
 	namedInt     int
+	namedInt64   int64
 	namedUint8   uint8
 	namedFloat   float64
 	namedFloat32 float32

@@ -2,6 +2,7 @@ package matcher
 
 import (
 	"context"
+	"reflect"
 
 	"go.jacobcolvin.com/niceyaml"
 	"go.jacobcolvin.com/niceyaml/paths"
@@ -25,11 +26,12 @@ type textMatcher struct {
 // that holds 1.10 gives "1.10\n".
 //
 // Nulls, mappings, and sequences do not hold text, so they do not match,
-// and Match does not call match for them. It does not call match for a
-// document without the path either. The path resolves as it does for
-// [Content]. Match returns the errors of a path and of a context that
-// [Content] returns, and it refuses the documents that [Content] refuses
-// for their aliases.
+// and Match does not call match for them. The exception is a mapping or a
+// sequence that a rule of [niceyaml.WithTypeRules] decodes into a string.
+// Match does not call match for a document without the path either. The
+// path resolves as it does for [Content]. Match returns the errors of a
+// path and of a context that [Content] returns, and it refuses the
+// documents that [Content] refuses for their aliases.
 //
 // Match reads the text that [Content] compares a string with, so the two
 // matchers read one text. [niceyaml.Node.Scalar] returns the text of a
@@ -47,6 +49,9 @@ type textMatcher struct {
 //   - A !!str or !!binary tag without a value under it, as in
 //     `key: !!str`, gives "" here, but Scalar does not return a text for
 //     it.
+//
+// When a rule of [niceyaml.WithTypeRules] decodes the string type, Match
+// calls match with the string that the rule gives.
 //
 // The Matcher describes itself as `$.apiVersion passes a text test`,
 // through [Describer]. That description is the reason that
@@ -87,13 +92,19 @@ func (m *textMatcher) Match(ctx context.Context, doc *niceyaml.Node) (bool, erro
 	// A decode that fails means that the node does not hold text, as a
 	// mapping or a sequence does not. The matcher reports such a node as a
 	// no rather than a failure.
-	decoded, err := decodeScalar[string](ctx, node)
+	ruled := decodesByRule(node, reflect.TypeFor[string]())
+
+	decoded, err := decodeScalar[string](ctx, node, ruled)
 	if declines(err) {
 		return false, nil
 	}
 
 	if err != nil {
 		return false, err
+	}
+
+	if ruled {
+		return m.match(decoded), nil
 	}
 
 	return m.match(writtenText(node, decoded)), nil
