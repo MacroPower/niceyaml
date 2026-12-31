@@ -1,18 +1,18 @@
 // Package excerpt marks the locations of errors on the lines of a source,
 // as an excerpt of an error shows them.
 //
-// A location highlights the content of the token at it, or the range an
-// error carried, as [Ranges] finds it. [Annotate] marks each [Mark] on a
-// view. It adds an overlay on each line of the text the mark covers. It
-// also adds an annotation below each of those lines that labels the same
-// columns. A renderer draws each annotation as a caret run under its
-// columns, with the message of the mark beside the run on the line of the
-// mark.
+// A location highlights the content of the token at it, or the range that
+// an error carries. [Ranges] finds the ranges to highlight. [Annotate]
+// puts each [Mark] on a view. It adds an overlay on each line of the text
+// that the mark covers. It also adds an annotation below each of those
+// lines that labels the same columns. A renderer draws each annotation as
+// a caret run under its columns. The message of the mark sits beside the
+// run on the line of the mark.
 //
-// An excerpt of an error draws at most a set number of marks on one line.
-// Each mark costs a row as wide as its column. [Limit] keeps the first
-// marks of each line and adds a mark that counts the rest, which Annotate
-// draws as a row without carets.
+// An excerpt of an error draws at most a set number of marks on one line,
+// because each mark can add a row as wide as its column. [Limit] keeps the
+// first marks of each line and adds a mark that counts the rest. A
+// renderer draws the count as a row without carets.
 package excerpt
 
 import (
@@ -29,8 +29,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/style/kind"
 )
 
-// Mark is the resolved location of one error, with the text to annotate
-// its line with.
+// Mark is the resolved location of one error, with the text that annotates
+// its line.
 type Mark struct {
 	// Message is the text of the annotation, or the empty string when the
 	// annotation does not have text.
@@ -50,7 +50,7 @@ type Mark struct {
 	Warning bool
 }
 
-// overlayKind returns the kind m highlights its location in.
+// overlayKind returns the kind in which m highlights its location.
 func (m Mark) overlayKind() kind.Kind {
 	if m.Warning {
 		return kind.GenericWarn
@@ -59,7 +59,7 @@ func (m Mark) overlayKind() kind.Kind {
 	return kind.GenericError
 }
 
-// textKind returns the kind m annotates its line in.
+// textKind returns the kind in which m annotates its line.
 func (m Mark) textKind() kind.Kind {
 	if m.Warning {
 		return kind.TextWarn
@@ -70,14 +70,14 @@ func (m Mark) textKind() kind.Kind {
 
 // Annotate puts each mark in marks on view and reports whether it marked
 // any line. The marks hold the resolved locations of the errors in lines.
-// Annotate leaves the view as it is and reports false when marks is empty
-// or the view does not hold any of their lines.
+// Annotate does not change the view and reports false when marks is empty
+// or when the view does not hold any line that the marks reach.
 //
-// The view can hold the lines at any indices, as a diff does, so every
-// mark goes to the index that holds its line. A mark highlights each line
-// its ranges cover with an overlay. It also labels the same columns with
-// an annotation below that line, so a renderer draws a caret run under
-// them without color.
+// The view can hold the lines at any indices, as a diff does, so Annotate
+// finds the index in the view of each line that it marks. A mark adds an
+// overlay to each line that its ranges cover, which highlights the
+// columns. It also labels the same columns with an annotation below that
+// line, so a renderer draws a caret run under them without color.
 //
 // The first annotation on the line of the mark, in the order of its
 // ranges, carries its message. The other annotations of the mark do not
@@ -88,20 +88,22 @@ func (m Mark) textKind() kind.Kind {
 //
 // A mark whose highlight omits its own line labels the column of the mark
 // with an annotation of zero width, which carries its message. The
-// highlight omits that line for a mark without a token under it, and for a
-// range that covers zero columns of its lines. It also omits that line for
-// a mark on a line of only spaces inside a block scalar. The highlight
-// omits that line for a range that starts at the end of its first line
-// too. The annotation marks the line as decorated, so the line joins the
-// hunks [line.View.Hunks] keeps.
+// highlight omits that line in cases such as these:
 //
-// When the column of the mark lies past the end of its line, the
-// annotation of zero width moves to the column after the last rune of the
-// line. A far column then costs a renderer the same number of cells as a
-// column at the end.
+//   - The mark does not have a token under it.
+//   - The mark belongs to an empty value that the text does not spell out.
+//   - The mark is on a line of only spaces inside a block scalar.
+//   - The range of the mark covers zero columns of its lines.
+//   - The range of the mark starts at the end of its first line.
 //
-// A mark of a warning highlights in [kind.GenericWarn] and annotates in
-// [kind.TextWarn], and a mark of an error in [kind.GenericError] and
+// The annotation of zero width marks the line, so the line joins the hunks
+// that [line.View.Hunks] keeps. When the column of the mark lies past the
+// end of its line, the annotation moves to the column after the last rune
+// of the line. A far column then costs a renderer the same number of cells
+// as a column at the end.
+//
+// The mark of a warning highlights in [kind.GenericWarn] and annotates in
+// [kind.TextWarn]. The mark of an error uses [kind.GenericError] and
 // [kind.TextError]. The printer and [line.View.String] draw the rows of
 // errors first.
 //
@@ -109,9 +111,9 @@ func (m Mark) textKind() kind.Kind {
 // A renderer draws the other control characters of an annotation as
 // [escape.Control] draws them.
 //
-// A line keeps each mark one time. Each repeat of a mark, in one call or
-// across several, leaves the view as the first copy left it. A message
-// that repeats on one run therefore reads one time.
+// Annotate adds each mark to a line one time. A repeat of a mark, in one
+// call or across several, does not change the view. A message that repeats
+// on one run therefore reads one time.
 //
 // A mark with a [Mark.More] greater than zero counts the marks that
 // [Limit] left out of its line. It adds an annotation of kind
@@ -146,8 +148,9 @@ func Annotate(view *line.View, lines line.Lines, marks []Mark) bool {
 			segments = append(segments, lines.SliceLines(r)...)
 		}
 
-		// The message goes on the first segment of the line of the mark,
-		// or on the column of the mark when no segment lies on that line.
+		// The first segment on the line of the mark carries the message.
+		// When no segment lies on that line, the column of the mark
+		// carries it.
 		labeled := slices.IndexFunc(segments, func(lr position.Range) bool {
 			return lr.Start.Line == m.Pos.Line
 		})
@@ -191,13 +194,14 @@ func Annotate(view *line.View, lines line.Lines, marks []Mark) bool {
 }
 
 // Lines returns the index in lines of each line that [Annotate] marks for
-// marks on a view of every line of lines. The indexes ascend, and each
+// marks on a view of every line of lines. The indices ascend, and each
 // comes one time. They are the line of each mark that lines holds and each
 // line on which a range of a mark covers a column. A mark that counts the
-// marks [Limit] left out does not mark a line, so Lines skips it.
+// marks that [Limit] left out does not mark a line, so Lines skips it.
 //
 // Lines reads every mark, however many one line holds. A caller thus
-// learns which lines the marks reach without the cost of drawing each one.
+// learns which lines the marks reach without the cost of drawing each
+// mark.
 func Lines(lines line.Lines, marks []Mark) []int {
 	var held []int
 
@@ -213,9 +217,9 @@ func Lines(lines line.Lines, marks []Mark) []int {
 
 		for _, r := range m.Ranges {
 			// A range within the line of the mark does not reach another
-			// line. Skipping it saves a measure of that line for each mark
-			// on it, which adds up on a line that holds thousands of
-			// marks.
+			// line. Lines skips it, because SliceLines measures the line
+			// for each mark on it. The cost adds up on a line that holds
+			// thousands of marks.
 			if own && r.Start.Line == m.Pos.Line && r.LastLine() <= m.Pos.Line {
 				continue
 			}
@@ -234,17 +238,19 @@ func Lines(lines line.Lines, marks []Mark) []int {
 // Limit returns marks with at most n of them on each line, where the line
 // of a mark is the line of its [Mark.Pos]. On a line that holds more,
 // Limit keeps the first n in the order of their columns. Marks at one
-// column keep the order they come in. For each such line, the result ends
-// with a mark that counts the marks Limit left out, as [Mark.More] holds
-// the count. The marks that Limit keeps stay in the order they come in.
-// The marks that count follow them in the order of their lines.
+// column keep the order that they come in. For each such line, Limit adds
+// one mark whose [Mark.More] counts the marks that it left out. The marks
+// that Limit keeps come first, in the order of marks. The marks that count
+// follow them in the order of their lines.
 //
 // A mark that repeats an earlier mark of its line does not count toward n
 // or toward the rest, because [Annotate] draws both as one. Limit leaves
-// such a repeat out of a line that holds more than n marks.
+// such a repeat out of a line that holds more than n marks, repeats
+// included. When it leaves only repeats out of a line, it does not add a
+// mark that counts them.
 //
-// An n of zero or less does not limit the marks, so Limit returns marks as
-// it is. It does the same when every line holds n marks or fewer.
+// An n of zero or less does not limit the marks, so Limit returns marks
+// unchanged. It does the same when every line holds n marks or fewer.
 func Limit(marks []Mark, n int) []Mark {
 	if n <= 0 || len(marks) <= n {
 		return marks
@@ -333,16 +339,16 @@ func markKey(m Mark) string {
 	}, "\x00")
 }
 
-// addOverlay adds o to line i of view, unless the line holds an equal
-// overlay already.
+// addOverlay adds o to line i of view, unless the line already holds an
+// equal overlay.
 func addOverlay(view *line.View, i int, o line.Overlay) {
 	if !slices.Contains(view.Overlays(i), o) {
 		view.AddLineOverlay(i, o)
 	}
 }
 
-// addAnnotation adds a to line i of view, unless the line holds an equal
-// annotation already.
+// addAnnotation adds a to line i of view, unless the line already holds an
+// equal annotation.
 func addAnnotation(view *line.View, i int, a line.Annotation) {
 	if !slices.Contains(view.Annotations(i), a) {
 		view.AnnotateLine(i, a)
@@ -363,13 +369,18 @@ func lineIndex(view *line.View, lines line.Lines) func(int) (int, bool) {
 	}
 }
 
-// Ranges returns the ranges to highlight for a location in lines. The
-// ranges are rng cut to lines, or else the content of tk, the token a path
-// resolved to. Without either, they are the content of the token at pos.
-// The parser makes a token for an empty value that the lines do not hold.
-// So the ranges of a path to such a value are empty. The token at its
-// position is a comment or the spaces after the colon, so Ranges does not
-// use it.
+// Ranges returns the ranges to highlight for a location in lines. When rng
+// is not nil, the result is rng with its end cut to the last line of
+// lines. A rng that ends before its start becomes the empty range at its
+// start. Without rng, the result is the content of tk, the token that a
+// path resolved to. When tk is nil too, the result is the content of the
+// token at pos.
+//
+// The parser makes a token for an empty value that the text does not spell
+// out, and lines does not hold that token. The ranges of a path to such a
+// value are therefore empty. Ranges does not use the token at pos for it,
+// because that token is not the value. It can be a comment or the colon
+// before the value, for example.
 func Ranges(lines line.Lines, rng *position.Range, tk *token.Token, pos position.Position) position.Ranges {
 	if rng != nil {
 		return position.Ranges{clampRange(lines, *rng)}
@@ -382,10 +393,10 @@ func Ranges(lines line.Lines, rng *position.Range, tk *token.Token, pos position
 	return lines.ContentRanges(lines.TokenAt(pos))
 }
 
-// clampRange returns r cut to lines. A range that runs past the last line
-// ends at the end of that line. A range that ends before its start, as
-// given or after that cut, becomes the empty range at its start. An end at
-// a negative column moves to the start of its line.
+// clampRange returns r with its end cut to lines. A range that runs past
+// the last line ends at the end of that line. A range that ends before its
+// start, as given or after that cut, becomes the empty range at its start.
+// An end at a negative column moves to the start of its line.
 func clampRange(lines line.Lines, r position.Range) position.Range {
 	if last := lines.Len() - 1; last >= 0 && r.End.Line > last {
 		r.End = position.New(last, lines.Line(last).Width())

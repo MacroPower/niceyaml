@@ -17,11 +17,12 @@ import (
 	"go.jacobcolvin.com/niceyaml/tokens"
 )
 
-// docLines holds the lines of the document every test marks.
+// docLines holds the lines of the document that the tests of
+// [excerpt.Annotate] and [excerpt.Ranges] share.
 var docLines = line.NewLines(tokens.Tokenize(stringtest.LinesLF("a: 1", "bb: 22")))
 
 // mark returns the mark of an error at pos in docLines, with the ranges
-// [excerpt.Ranges] gives the token there.
+// that [excerpt.Ranges] returns for the token there.
 func mark(pos position.Position, msg string) excerpt.Mark {
 	return excerpt.Mark{Message: msg, Ranges: excerpt.Ranges(docLines, nil, nil, pos), Pos: pos}
 }
@@ -113,8 +114,8 @@ func TestAnnotate(t *testing.T) {
 			want: true,
 		},
 		// A location without a highlight on its line does not get an
-		// overlay, and the zero-width annotation at its column marks the
-		// line.
+		// overlay. An annotation of zero width marks the line instead. It
+		// sits at the end of the line, because the column lies past it.
 		"column past the end of its line": {
 			marks:       []excerpt.Mark{{Message: "far", Pos: position.New(1, 99)}},
 			annotations: line.Annotations{yamltest.ErrorAnnotation(position.NewSpan(6, 6), "far")},
@@ -174,8 +175,8 @@ func TestAnnotate(t *testing.T) {
 			Pos:     rng.Start,
 		}}))
 
-		// The message goes on the line of the mark, and the line the range
-		// runs on to gets a caret run alone.
+		// The line of the mark carries the message. The next line that the
+		// range covers gets only a caret run.
 		assert.Equal(t, yamltest.ErrorOverlays(position.NewSpan(3, 4)), view.Overlays(0))
 		assert.Equal(
 			t,
@@ -361,7 +362,7 @@ func TestLines(t *testing.T) {
 			got := excerpt.Lines(lines, tc.marks)
 			assert.Equal(t, tc.want, got)
 
-			// The lines are those that Annotate decorates on a view of
+			// Lines returns the lines that Annotate marks on a view of
 			// every line.
 			view := line.NewView(lines)
 			excerpt.Annotate(view, lines, tc.marks)
