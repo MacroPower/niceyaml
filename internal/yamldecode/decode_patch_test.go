@@ -17715,12 +17715,13 @@ func TestUnmarshalerBytesTagCommentAboveFlowKeyCommentToMap(t *testing.T) {
 	t.Parallel()
 
 	// An implicit flow key can have a tag that ends its line with a
-	// comment, above an anchor or a node on the line of the colon. With
-	// CommentToMap, the text of such a key writes the key on one line. The
-	// comment follows the colon with a blank before its "#". A "!!seq" or
-	// "!!omap" tag without content writes "[]" after the tag. The text
-	// reads as the document reads the key. Upstream marks the rows whose text go-yaml reads as the same
-	// value.
+	// comment, above an anchor or a node. With CommentToMap, the text of
+	// such a key writes the tag and the key on one line. The comment
+	// follows the colon with a blank before its "#". It follows the null of
+	// a key without a colon, and the token after the key then keeps its
+	// column. A "!!seq" or "!!omap" tag without content writes "[]" after
+	// the tag. The text reads as the document reads the key. Upstream marks
+	// the rows whose text go-yaml reads as the same value.
 	tcs := map[string]struct {
 		src      string
 		want     string
@@ -17762,6 +17763,25 @@ func TestUnmarshalerBytesTagCommentAboveFlowKeyCommentToMap(t *testing.T) {
 		"string tag above a scalar": {
 			src:      "v:\n  {!!str # c\n   a: x}\n",
 			want:     "{!!str    a: # c\n     x}",
+			upstream: true,
+		},
+		"sequence tag above an anchor without a colon": {
+			src:  "v: {!!seq # t\n  &x}\n",
+			want: "{&x   !!seq []: null # t\n    }",
+		},
+		"string tag above an anchor without a colon": {
+			src:      "v: {!!str # t\n  &x, b: c}\n",
+			want:     "{&x   !!str \"\": null # t\n    , b: c}",
+			upstream: true,
+		},
+		"string tag above a scalar without a colon": {
+			src:      "v: {!!str # t\n  a}\n",
+			want:     "{!!str   a: null # t\n   }",
+			upstream: true,
+		},
+		"string tag above a scalar above its colon": {
+			src:      "v: {!!str # t\n  a\n  : c}\n",
+			want:     "{!!str   a\n  :  # t\n   c}",
 			upstream: true,
 		},
 	}

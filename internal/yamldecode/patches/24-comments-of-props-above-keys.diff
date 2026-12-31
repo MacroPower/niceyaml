@@ -96,7 +96,7 @@
  		for idx, headComment := range node.ValueHeadComments {
 --- a/format/format.go
 +++ b/format/format.go
-@@ -2386,6 +2386,14 @@
+@@ -2386,6 +2386,16 @@
  		// it under a block node, as in "a: {'j': # c\n2}". A `<<` key
  		// keeps its comment and the colon on the line below, because
  		// go-yaml reads "<<:" as a merge key.
@@ -107,11 +107,13 @@
 +		// as in "&x null", "&x !!seq []", or "!!str    a". The blanks before
 +		// the "#" belong to the tag, and the text can leave them out with
 +		// the tag. So the comment takes one blank before its "#" when the
-+		// key gives it none.
++		// key gives it none. The text of the key can still end its line, as
++		// in "{!!str # c\n  a\n  : 1}". The colon then starts the next line
++		// at its column, and the comment follows the colon.
  		trimmed := strings.TrimRight(key, " \t")
  		ends := endsLine(keyComment)
  		indent := ""
-@@ -2396,7 +2404,11 @@
+@@ -2396,7 +2404,14 @@
  			key += keyComment + indent
  			keyComment = ""
  		} else {
@@ -122,8 +124,28 @@
 +			}
 +			keyComment = blanks + keyComment + indent
  			key = trimmed
++			if endsLine(key) {
++				key += strings.Repeat(" ", n.Start.Position.Column-1)
++			}
  		}
  	}
+@@ -2417,6 +2432,16 @@
+ 			defer f.unmove(copied)
+ 		}
+ 	}
++	if _, explicit := n.Key.(*ast.MappingKeyNode); !explicit && f.flow > 0 && !hasColon(n) && endsLine(keyComment) {
++		// niceyaml: the comment of a tag above the rest of an implicit key
++		// follows the null. For "{!!seq # c\n  &x}", the text is
++		// "{&x   !!seq []: null # c\n    }". The comment ends the line, so
++		// the token after the key starts the next line. In the document,
++		// that token can stand on the line of the key, and its text then
++		// does not hold an indent. At column 0, the parser refuses the token
++		// under a block node. So it keeps its column in the document.
++		keyComment += tailIndent(n.Key)
++	}
+ 	if cm := f.colonComment(n); keyComment == "" && cm != nil {
+ 		// The parser gives the comment of the colon to a node of the
+ 		// value. The formatter writes it after the colon, where the
 @@ -4254,12 +4266,19 @@
  }
  

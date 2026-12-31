@@ -305,7 +305,7 @@
  func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
  	indicator := f.keyIndicator(n.Start)
  	start := startToken(n.Value)
-@@ -5899,14 +6079,101 @@
+@@ -5899,14 +6079,102 @@
  	}
 +	if cm := f.unheldLineComment(n.Start); cm != nil && f.existsComment {
 +		if !f.written[cm] {
@@ -364,13 +364,14 @@
 +	return next
 +}
 +
-+// tailIndent returns the blanks that bring the token after key, an
-+// explicit key, to its column in the document, after a line break that
-+// the formatter writes in front of that token. The text of that token
-+// can start with blanks and line breaks of its own, and tailIndent counts
-+// them toward that column. So it returns "" when that text starts a line
-+// of its own, and when no token follows key.
-+func tailIndent(key *ast.MappingKeyNode) string {
++// tailIndent returns the blanks that bring the token after key to its
++// column in the document. The formatter writes a line break and those
++// blanks in front of that token. Key is the key of a pair in a flow
++// collection. The text of that token can start with blanks and line
++// breaks of its own, and tailIndent counts them toward that column. So it
++// returns "" when that text starts a line of its own, and when no token
++// follows key.
++func tailIndent(key ast.Node) string {
 +	next := tokenAfter(keyEnd(key))
 +	if next == nil || next.Position == nil {
 +		return ""

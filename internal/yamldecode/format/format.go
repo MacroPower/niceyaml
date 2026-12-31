@@ -2502,7 +2502,9 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 		// as in "&x null", "&x !!seq []", or "!!str    a". The blanks before
 		// the "#" belong to the tag, and the text can leave them out with
 		// the tag. So the comment takes one blank before its "#" when the
-		// key gives it none.
+		// key gives it none. The text of the key can still end its line, as
+		// in "{!!str # c\n  a\n  : 1}". The colon then starts the next line
+		// at its column, and the comment follows the colon.
 		trimmed := strings.TrimRight(key, " \t")
 		ends := endsLine(keyComment)
 		indent := ""
@@ -2519,6 +2521,9 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 			}
 			keyComment = blanks + keyComment + indent
 			key = trimmed
+			if endsLine(key) {
+				key += strings.Repeat(" ", n.Start.Position.Column-1)
+			}
 		}
 	}
 	if f.flow > 0 && !hasColon(n) && plainMergeKey(n.Key) && isImplicitNull(n.Value) && endsLine(keyComment) {
@@ -2537,6 +2542,16 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 			f.move(copied)
 			defer f.unmove(copied)
 		}
+	}
+	if _, explicit := n.Key.(*ast.MappingKeyNode); !explicit && f.flow > 0 && !hasColon(n) && endsLine(keyComment) {
+		// niceyaml: the comment of a tag above the rest of an implicit key
+		// follows the null. For "{!!seq # c\n  &x}", the text is
+		// "{&x   !!seq []: null # c\n    }". The comment ends the line, so
+		// the token after the key starts the next line. In the document,
+		// that token can stand on the line of the key, and its text then
+		// does not hold an indent. At column 0, the parser refuses the token
+		// under a block node. So it keeps its column in the document.
+		keyComment += tailIndent(n.Key)
 	}
 	if cm := f.colonComment(n); keyComment == "" && cm != nil {
 		// The parser gives the comment of the colon to a node of the
@@ -8050,13 +8065,14 @@ func tokenAfter(tk *token.Token) *token.Token {
 	return next
 }
 
-// tailIndent returns the blanks that bring the token after key, an
-// explicit key, to its column in the document, after a line break that
-// the formatter writes in front of that token. The text of that token
-// can start with blanks and line breaks of its own, and tailIndent counts
-// them toward that column. So it returns "" when that text starts a line
-// of its own, and when no token follows key.
-func tailIndent(key *ast.MappingKeyNode) string {
+// tailIndent returns the blanks that bring the token after key to its
+// column in the document. The formatter writes a line break and those
+// blanks in front of that token. Key is the key of a pair in a flow
+// collection. The text of that token can start with blanks and line
+// breaks of its own, and tailIndent counts them toward that column. So it
+// returns "" when that text starts a line of its own, and when no token
+// follows key.
+func tailIndent(key ast.Node) string {
 	next := tokenAfter(keyEnd(key))
 	if next == nil || next.Position == nil {
 		return ""
