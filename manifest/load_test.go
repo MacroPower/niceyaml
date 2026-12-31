@@ -1837,7 +1837,7 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			files: map[string]string{"cafe.yaml": "seats: 40\n"},
 			want:  []string{`Cafe "" unversioned up-to-date=false`},
 		},
-		"G23-2: engine error of the write of the version field over a field that an earlier version created": {
+		"engine error of the write of the version field over a field that an earlier version created": {
 			// The write of v2 created the field, and the write of the next
 			// version fails there, so the problem names both.
 			opts: []manifest.RegistryOption{

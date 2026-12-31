@@ -1448,8 +1448,7 @@ func (d *Doc) zoneSpans(z *zone) []span {
 	return out
 }
 
-// callKind is what a call does at its place, as the Reaches rules of the
-// package documentation read it.
+// callKind is what a call does at its place, as [Doc.reaches] reads it.
 type callKind int
 
 const (
@@ -1488,7 +1487,7 @@ type reachCall struct {
 }
 
 // callWalk is the walk of the path of a call through the current text, as
-// the Reaches rules read it.
+// [Doc.reaches] reads it.
 type callWalk struct {
 	// The content of the value of the last step, or nil when the walk did
 	// not read it. The next step of the path reads that content.
@@ -1706,10 +1705,9 @@ func (d *Doc) walkHolder(w *callWalk) ast.Node {
 }
 
 // takenSpan returns the bytes of the value that a call of kind takes at
-// the place of w, as the Reaches rules define it. It reports false for a
-// call that does not take a value. A Remove and a Move take the entry,
-// with its key, or the item, with its "-". A Set takes the value, without
-// the anchor that it keeps.
+// the place of w. It reports false for a call that does not take a value.
+// A Remove and a Move take the entry, with its key, or the item, with its
+// "-". A Set takes the value, without the anchor that it keeps.
 func (d *Doc) takenSpan(w *callWalk, kind callKind) (span, bool) {
 	p := w.p
 	if !p.exists {
@@ -2043,10 +2041,10 @@ func (d *Doc) looksUp(k zoneKeys, merges []mergeStep) bool {
 }
 
 // spansStep returns the first step of the path of c that reaches spans,
-// the parts of z as the text holds them, by rule 1 of the Reaches rules,
-// as [Doc.reaches] describes. It reports whether the path reaches them,
-// and whether the target of a Move does. Taken is the value that c takes,
-// when takes is true, and whole tells that it holds every part.
+// the parts of z as the text holds them, as [Doc.reaches] describes. It
+// reports whether the path reaches them, and whether the target of a Move
+// does. Taken is the value that c takes, when takes is true, and whole
+// tells that it holds every part.
 func (d *Doc) spansStep(
 	z *zone, spans []span, c reachCall, w, tw *callWalk, taken span, takes, whole bool,
 ) (int, bool, bool) {
@@ -3867,8 +3865,8 @@ func (d *Doc) mappingSite(m ast.Node) site {
 
 // mergeKeysProblem returns the problem of a call that named names when the
 // source of the kept merge k holds key. The call makes k.m stop writing
-// key, or start writing it when made is true. The call hides or reveals an
-// entry of the source, as rule M2 of the merge rules refuses it.
+// key, or start writing it when made is true. The engine refuses such a
+// call, because it reveals or hides an entry of the source.
 //
 // The problem binds at the at argument, the site of the entry that the
 // call takes, moves, or renames. It binds at the merge key when at is nil.
@@ -3967,10 +3965,10 @@ func (d *Doc) textPath(node ast.Node) paths.Path {
 	return paths.Doc()
 }
 
-// ownKeysProblem returns the problem of a call that named names, as rule
-// M2 of the merge rules refuses it, or nil. The call takes own, an own
-// entry of m, a mapping of the current text, or renames its key to key
-// when renamed is true.
+// ownKeysProblem returns the problem of a call that named names, or nil.
+// The call takes own, an own entry of m, a mapping of the current text, or
+// renames its key to key when renamed is true. It has a problem when it
+// reveals or hides an entry of the source of a kept merge of m.
 func (d *Doc) ownKeysProblem(own *ast.MappingValueNode, m ast.Node, key string, renamed bool, named string) error {
 	name, ok := d.node.DocumentResolver().KeyName(own.Key)
 	if !ok || astnode.IsMergeKey(own.Key) {
@@ -3993,9 +3991,9 @@ func (d *Doc) ownKeysProblem(own *ast.MappingValueNode, m ast.Node, key string, 
 
 // mergedTarget returns the kept merge through which w reaches an entry
 // that the source of the merge brings in, with the key of that entry. W is
-// the walk of the target of a Move. A Move to that target hides the entry,
-// as rule M2 of the merge rules refuses it. It reports false for another
-// target.
+// the walk of the target of a Move. The engine refuses a Move to that
+// target, because it hides the entry. MergedTarget reports false for
+// another target.
 func (d *Doc) mergedTarget(w *callWalk) (keptMerge, string, bool) {
 	if !w.p.exists || len(w.merges) == 0 {
 		return keptMerge{}, "", false
@@ -4014,10 +4012,10 @@ func (d *Doc) mergedTarget(w *callWalk) (keptMerge, string, bool) {
 
 // mergeSourceProblem returns the problem of a Set that named names, which
 // writes a value other than a mapping, as mapping tells, at the place of
-// w. Reads returns the aliases of merge keys of the current text that the
-// rule judges. When one of them reads the mapping at the place, rule M5 of
-// the merge rules refuses the Set. Otherwise mergeSourceProblem returns
-// nil. The problem binds at the merge key.
+// w. Reads returns the aliases of merge keys of the current text to check.
+// The Set has a problem when one of them reads the mapping at the place.
+// The merge key would then read a value other than a mapping. Otherwise
+// mergeSourceProblem returns nil. The problem binds at the merge key.
 func (d *Doc) mergeSourceProblem(w *callWalk, mapping bool, reads func() []keptMerge, named string) error {
 	if mapping || !w.p.exists {
 		return nil
@@ -4046,12 +4044,13 @@ func (d *Doc) mergeSourceProblem(w *callWalk, mapping bool, reads func() []keptM
 }
 
 // setRules returns the problem of the Set c, which writes a mapping when
-// mapping is true, or nil. The Set has a problem when the rules M4 and M5
-// of the merge rules refuse it. It also has one when it takes an anchor
-// that an alias outside its place reads, as [Doc.aliasCopyProblem] tells.
-// The Set checks them after its reach of the zones, in that order. It
-// checks rule M5 for a merge key in a refused form last. It keeps the
-// anchor on its place, so only the anchors below that one count.
+// mapping is true, or nil. The Set has a problem when it leaves a merge
+// key reading a value other than a mapping, as [Doc.mergeSourceProblem]
+// tells. It also has one when it takes an anchor that an alias outside its
+// place reads, as [Doc.aliasCopyProblem] tells. The Set checks them after
+// its reach of the zones, in that order. It checks the merge keys in a
+// refused form last. It keeps the anchor on its place, so only the anchors
+// below that one count.
 func (d *Doc) setRules(c reachCall, mapping bool) error {
 	w, err := d.walkCall(c.path, c.hidden)
 	if err != nil {
@@ -4070,8 +4069,8 @@ func (d *Doc) setRules(c reachCall, mapping bool) error {
 
 	// A merge key in a refused form reads its sources through aliases too.
 	// Go-yaml's decoder refuses a merge of a value other than a mapping,
-	// as the merge spec does. So rule M5 refuses such a Set too, after the
-	// rules that judge the refused forms.
+	// as the merge spec does. So such a Set has a problem too, which comes
+	// after those of the other checks.
 	return d.mergeSourceProblem(w, mapping, d.mergeReads, c.named)
 }
 
@@ -4263,12 +4262,11 @@ func (d *Doc) mergeState() mergeState {
 }
 
 // mergeKept returns the problem of the call through h that named names,
-// which ran, or nil. The call has a problem when the text after it breaks
-// a merge rule that the checks before the call do not predict. The rules
-// judge a kept merge of the text that the call found when the text after
-// the call holds it at the origin of its merge key. Such a merge must read
-// a mapping (rule M5), and its mapping must hide the same keys of its
-// source (rule M2).
+// which ran, or nil. The call has a problem when it breaks a kept merge in
+// a way that the checks before the call do not predict. The method checks
+// each kept merge of the text that the call found when the text after the
+// call holds it at the origin of its merge key. Such a merge must still
+// read a mapping, and its mapping must hide the same keys of its source.
 func (d *Doc) mergeKept(h *Node, named string) error {
 	res := d.node.DocumentResolver()
 

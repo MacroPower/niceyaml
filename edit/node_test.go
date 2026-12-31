@@ -452,7 +452,7 @@ func TestNode_Path(t *testing.T) {
 	}
 
 	// A call through a node whose place an earlier call took names the
-	// place that it asked for (fix21 P66).
+	// place that it asked for.
 	gone := func(path string) string {
 		return ": the edit sets " + path + " through a node that lost its place to an earlier edit"
 	}
@@ -526,7 +526,7 @@ func TestNode_Path(t *testing.T) {
 		},
 		"item through an alias that a removal through the anchor takes away": {
 			// The problem binds where a problem at the item that the
-			// removal took away binds, at its value (fix20 G2-3).
+			// removal took away binds, at its value.
 			before: list,
 			held:   "$.al0[0]",
 			edit:   removeAt("$.b[0]"),
@@ -535,7 +535,7 @@ func TestNode_Path(t *testing.T) {
 		},
 		"renamed entry below a mapping that a set replaces": {
 			// The problem binds at the key of the place of the set, under
-			// the path of that place (fix19 G2-2).
+			// the path of that place.
 			before: stringtest.LinesLF("r0:", "  t: x"),
 			held:   "$.r0.t",
 			edit:   both(renameAt("$.r0.t", "n"), setAt("$.r0", map[string]any{"c": 1})),
@@ -544,7 +544,7 @@ func TestNode_Path(t *testing.T) {
 			none:   true,
 		},
 		"item moved into an item that a removal takes away": {
-			// The path is that of the removed item (fix19 G2-2).
+			// The path is that of the removed item.
 			before: stringtest.LinesLF("- {p: x}", "- y"),
 			held:   "$[1]",
 			edit:   both(moveAt("$[1]", "$[0].z1"), removeAt("$[0]")),
@@ -562,7 +562,7 @@ func TestNode_Path(t *testing.T) {
 		},
 		"entry below a later item that a removal of an earlier item shifts, then a removal of the list": {
 			// The path is that of the removed list, not $.m.x[0].y, which
-			// names the scalar 0 of the user's text (fix19 F5).
+			// names the scalar 0 of the user's text.
 			before: stringtest.LinesLF("m:", "  x:", "    - 0", "    - y: 1"),
 			held:   "$.m.x[1].y",
 			edit:   both(removeAt("$.m.x[0]"), removeAt("$.m.x")),
@@ -604,15 +604,13 @@ func TestNode_Path(t *testing.T) {
 			none: true,
 		},
 		"entry through an alias that a set of the alias replaces": {
-			// Read fuzz case 28709/5709. The anchored value keeps its
-			// entry k, but the node reached it through the alias that the
-			// set replaced.
+			// The anchored value keeps its entry k, but the node reached
+			// it through the alias that the set replaced.
 			before: stringtest.LinesLF("b: &x0", "  k: 1", "al0: *x0"),
 			held:   "$.al0.k",
 			edit:   setAt("$.al0", map[string]any{"k": 2}),
-			// The path is that of the place of the set (fix19 G2-2). The
-			// problem binds where a problem at that place binds, at the
-			// alias (fix20 G2-3).
+			// The path is that of the place of the set. The problem binds
+			// where a problem at that place binds, at the alias.
 			err:  "test.yaml:3:6: $.al0: the edit sets $.al0.k through a node that lost its place to an earlier edit",
 			none: true,
 		},
@@ -629,8 +627,7 @@ func TestNode_Path(t *testing.T) {
 		},
 		"entry that a set of the mapping above writes again": {
 			// The text holds the place again, but the node does not take
-			// it back. So the problem says that the node lost its place
-			// (fix21 B8).
+			// it back. So the problem says that the node lost its place.
 			before: stringtest.LinesLF("o: 0", "m:", "  b: 1"),
 			held:   "$.m.b",
 			edit:   setAt("$.m", map[string]any{"b": 1}),
@@ -650,7 +647,7 @@ func TestNode_Path(t *testing.T) {
 			before: stringtest.LinesLF("b: &x0 {k: 1}", "m: {<<: *x0}"),
 			held:   "$.m.k",
 			edit:   setAt("$.m", map[string]any{"c": 1}),
-			// The path is that of the place of the set (fix19 G2-2).
+			// The path is that of the place of the set.
 			err:  "test.yaml:2:1: $.m: the edit sets $.m.k through a node that lost its place to an earlier edit",
 			none: true,
 		},
@@ -675,7 +672,7 @@ func TestNode_Path(t *testing.T) {
 		"entry of the root that a removal takes away": {
 			// The root does not hold a key or a "-". So the problem binds
 			// where a problem at the value that the removal took away
-			// binds, not at the root (fix20 G2-3).
+			// binds, not at the root.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			held:   "$.a",
 			edit:   removeAt("$.a"),
@@ -684,8 +681,7 @@ func TestNode_Path(t *testing.T) {
 		},
 		"entry below a value of the root that a set replaces": {
 			// The path of the problem is that of the place of the set, the
-			// value that holds the key where the problem binds (fix19
-			// G2-2).
+			// value that holds the key where the problem binds.
 			before: stringtest.LinesLF("a:", "  c: 1", "b: 2"),
 			held:   "$.a.c",
 			edit: func(ctx context.Context, root *edit.Node) error {
@@ -697,7 +693,7 @@ func TestNode_Path(t *testing.T) {
 		"created entry that a removal of the created value above it takes away": {
 			// An earlier call created the place. So the problem shows the
 			// path of the nearest value above it that the user wrote, not
-			// the part that the removed value created (fix19 A2).
+			// the part that the removed value created.
 			before: stringtest.LinesLF("a: 1"),
 			held:   "$.n.m",
 			edit:   both(setAt("$.n.m", 1), removeAt("$.n")),
@@ -706,8 +702,7 @@ func TestNode_Path(t *testing.T) {
 		},
 		"created entry below the created value that a removal takes away": {
 			// An earlier call created the place, so the problem shows the
-			// path of the nearest value above it that the user wrote
-			// (fix19 A2).
+			// path of the nearest value above it that the user wrote.
 			before: stringtest.LinesLF("a: 1"),
 			held:   "$.n.m.o",
 			edit:   both(setAt("$.n.m.o", 1), removeAt("$.n.m")),
@@ -716,8 +711,7 @@ func TestNode_Path(t *testing.T) {
 		},
 		"created item below a created value that a removal takes away": {
 			// An earlier call created the place, so the problem shows the
-			// path of the nearest value above it that the user wrote
-			// (fix19 A2).
+			// path of the nearest value above it that the user wrote.
 			before: stringtest.LinesLF("a: 1"),
 			held:   "$.n[0]",
 			edit:   both(setAt("$.n", []any{1}), removeAt("$.n")),
@@ -2428,7 +2422,7 @@ func TestNode_Decode_Renamed(t *testing.T) {
 
 	// After a rename of spec to q, each error of a decode keeps the path
 	// that it names in the current text, whoever raised it. It binds where
-	// the user wrote the price (fix21 B1).
+	// the user wrote the price.
 	tcs := map[string]struct {
 		decode func(ctx context.Context, n *edit.Node) error
 		want   string
@@ -3217,9 +3211,9 @@ func TestNode_At(t *testing.T) {
 			},
 			"each entry of a mapping that merges a reference document and that the root merges": {
 				// The problem shows the path of the value that holds the
-				// alias (fix19 B6). The lookup of k in the root reads the
-				// merge key of k through the merge key of the root. The
-				// problem binds at the inner merge key.
+				// alias. The lookup of k in the root reads the merge key
+				// of k through the merge key of the root. The problem
+				// binds at the inner merge key.
 				before: stringtest.LinesLF("k: &k0", "  <<: *b", "  n: 1", "<<: *k0"),
 				path:   paths.Doc().Child("k").ChildAll(),
 				err: "test.yaml:2:7: $.k: cafe.jacobcolvin.com/v1 reads $.k.*, " +

@@ -236,9 +236,9 @@ func (n *Node) move(target paths.Path, at placement) (modelPlace, error) {
 		)
 	}
 
-	// A target that a kept merge brings in is a key that the Move hides.
-	// Rule M2 of the merge rules refuses such a key before the target
-	// holds a value. The zones that the Move reaches come first.
+	// A Move to a target that a kept merge brings in hides the entry of the
+	// source. The problem of the merge comes before the one of a target that
+	// already exists. The zones that the Move reaches come first.
 	reach := reachCall{kind: callMove, path: n.path, hidden: n.hidden, target: target, named: named}
 
 	// A target that holds an item takes the value before that item, as an

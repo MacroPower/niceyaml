@@ -623,7 +623,7 @@ func TestRegistry_Load_Edits(t *testing.T) {
 		// names it. The label holds a byte that is not UTF-8, which the
 		// encoder refuses. The message draws the U+0001 of the label as
 		// U+2401 and the byte as U+FFFD.
-		"G23-2: engine error of the write of the version field at a field of the user": {
+		"engine error of the write of the version field at a field of the user": {
 			opts: []manifest.RegistryOption{
 				manifest.WithAppName("cafe"),
 				manifest.WithKinds(manifest.NewKind[map[string]any]("Hours",
@@ -667,7 +667,7 @@ func TestRegistry_Load_Edits(t *testing.T) {
 				"   3 | x: 1",
 			),
 		},
-		"G23-2: engine error of the write of a version field of its own": {
+		"engine error of the write of a version field of its own": {
 			opts: []manifest.RegistryOption{
 				manifest.WithAppName("cafe"),
 				manifest.WithVersionOnly(paths.Doc().Child("version")),
@@ -692,7 +692,7 @@ func TestRegistry_Load_Edits(t *testing.T) {
 		// the token of the field, as a Set does. A later problem at the
 		// field names that write. The next write checks its text before it
 		// writes, as a Set checks its value.
-		"G24-2: engine error of the write of the version field over the write of an earlier version": {
+		"engine error of the write of the version field over the write of an earlier version": {
 			opts: []manifest.RegistryOption{
 				manifest.WithAppName("cafe"),
 				manifest.WithKinds(manifest.NewKind[map[string]any]("Hours",
@@ -715,7 +715,7 @@ func TestRegistry_Load_Edits(t *testing.T) {
 				"   3 | x: 1",
 			),
 		},
-		"G24-2: edit that sets the version field after the write of an earlier version": {
+		"edit that sets the version field after the write of an earlier version": {
 			opts: []manifest.RegistryOption{
 				manifest.WithAppName("cafe"),
 				manifest.WithKinds(manifest.NewKind[map[string]any]("Hours",

@@ -2650,7 +2650,7 @@ func TestNode_Set(t *testing.T) {
 		"YAML marshaler that writes a %YAML directive": {
 			// Go-yaml reads that YAML alone as x, but the encoder refuses
 			// YAML with a directive. So the message names the directive in
-			// that YAML (fix19 P58).
+			// that YAML.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("%YAML 1.2\n---\nx\n"),
@@ -2942,8 +2942,7 @@ func TestNode_Set(t *testing.T) {
 		},
 		"value that holds two keys that a decode reads as one, at a flow root that repeats its first key": {
 			// The user's text does not hold the key. So the problem binds
-			// where an error at the value that the Set writes binds (fix19
-			// A3).
+			// where an error at the value that the Set writes binds.
 			before: "{a: 1, a: 2}\n",
 			path:   paths.Doc().Child("b"),
 			value:  map[any]any{1: "x", "1": "y"},
@@ -2952,9 +2951,9 @@ func TestNode_Set(t *testing.T) {
 		},
 		"value that holds two keys that a decode reads as one, at a block root mapping": {
 			// The user's text does not hold the key. So the problem binds
-			// where an error at the value that the Set writes binds (fix19
-			// A3). The root does not have a key, so the problem binds at
-			// its first key under the path $.
+			// where an error at the value that the Set writes binds. The
+			// root does not have a key, so the problem binds at its first
+			// key under the path $.
 			before: stringtest.LinesLF("a:", "b:", "  d: 1"),
 			path:   paths.Doc().Child("c"),
 			value:  map[any]any{1: "x", "1": "y"},
@@ -2962,8 +2961,7 @@ func TestNode_Set(t *testing.T) {
 		},
 		"value that holds two keys that a decode reads as one, at a block root sequence": {
 			// The user's text does not hold the key. So the problem binds
-			// where an error at the value that the Set writes binds (fix19
-			// A3).
+			// where an error at the value that the Set writes binds.
 			before: stringtest.LinesLF("- q", "- d: 1"),
 			path:   paths.Doc().Index(2),
 			value:  map[any]any{1: "x", "1": "y"},
@@ -2971,9 +2969,9 @@ func TestNode_Set(t *testing.T) {
 		},
 		"value that holds two keys that a decode reads as one, at a block root sequence with an empty first item": {
 			// The user's text does not hold the key. So the problem binds
-			// where an error at the value that the Set writes binds (fix19
-			// A3). The first item does not have text, so the problem binds
-			// at its "-".
+			// where an error at the value that the Set writes binds. The
+			// first item does not have text, so the problem binds at its
+			// "-".
 			before: stringtest.LinesLF("-", "- d: 1"),
 			path:   paths.Doc().Index(2),
 			value:  map[any]any{1: "x", "1": "y"},
@@ -3033,10 +3031,10 @@ func TestNode_Set(t *testing.T) {
 		},
 		"value that holds two keys that a decode reads as one": {
 			// The user's text does not hold the key. So the problem binds
-			// where an error at the value that the Set writes binds (fix19
-			// A3). The int 1 and the float 1.0 read as the key "1". The
-			// problem of the value comes before the float key, which reads
-			// as another value than its text.
+			// where an error at the value that the Set writes binds. The
+			// int 1 and the float 1.0 read as the key "1". The problem of
+			// the value comes before the float key, which reads as another
+			// value than its text.
 			before: "m: {}\n",
 			path:   paths.MustParse("$.m.x"),
 			value:  map[any]any{1: "a", 1.0: "b"},
@@ -3171,9 +3169,8 @@ func TestNode_Set(t *testing.T) {
 		},
 		"value that holds two keys of one text that a decode reads as one": {
 			// The user's text does not hold the key. So the problem binds
-			// where an error at the value that the Set writes binds (fix19
-			// A3). Control: the int 1 and the string "1" read as the key
-			// "1".
+			// where an error at the value that the Set writes binds.
+			// Control: the int 1 and the string "1" read as the key "1".
 			before: "m: {}\n",
 			path:   paths.MustParse("$.m.x"),
 			value:  map[any]any{1: "a", "1": "b"},
@@ -3186,8 +3183,8 @@ func TestNode_Set(t *testing.T) {
 		},
 		"value below an alias that holds two keys of one text that a decode reads as one": {
 			// The problem binds below the anchored value, where the text
-			// holds the place after the Set writes it (fix19 F6). The
-			// detail names the place by the path of the Set.
+			// holds the place after the Set writes it. The detail names
+			// the place by the path of the Set.
 			before: stringtest.LinesLF("base: &b", "  sub: {k: 1}", "md: *b"),
 			path:   paths.MustParse("$.md.sub.z"),
 			value:  map[any]any{1: "a", "1": "b"},
@@ -3200,8 +3197,7 @@ func TestNode_Set(t *testing.T) {
 		},
 		"value at an existing place that holds two keys that a decode reads as one": {
 			// The user's text does not hold the key. So the problem binds
-			// where an error at the value that the Set writes binds (fix19
-			// A3).
+			// where an error at the value that the Set writes binds.
 			before: "m: 1\n",
 			path:   paths.MustParse("$.m"),
 			value:  map[any]any{1.0: "a", 1: "b"},
@@ -3210,8 +3206,7 @@ func TestNode_Set(t *testing.T) {
 		},
 		"value at a new nested place that holds two keys that a decode reads as one": {
 			// The user's text does not hold the key. So the problem binds
-			// where an error at the value that the Set writes binds (fix19
-			// A3).
+			// where an error at the value that the Set writes binds.
 			before: "m: {}\n",
 			path:   paths.MustParse("$.m.n.o"),
 			value:  map[any]any{1.0: "a", 1: "b"},
@@ -3220,8 +3215,7 @@ func TestNode_Set(t *testing.T) {
 		},
 		"value that holds a mapping of two keys that a decode reads as one": {
 			// The user's text does not hold the key. So the problem binds
-			// where an error at the value that the Set writes binds (fix19
-			// A3).
+			// where an error at the value that the Set writes binds.
 			before: stringtest.LinesLF("m:", "  a: 1"),
 			path:   paths.MustParse("$.m.y"),
 			value:  map[string]any{"x": map[any]any{16: "a", 16.0: "b"}},
@@ -3780,7 +3774,7 @@ func TestNode_Set(t *testing.T) {
 		},
 		"two levels below a scalar that a kept merge key brings in": {
 			// The problem binds at the value that the merge key brings in,
-			// under the path of that value in the user's text (fix19 P56).
+			// under the path of that value in the user's text.
 			before: stringtest.LinesLF("x0: &x0 {c: q, k: q}", "<<: *x0"),
 			path:   paths.MustParse("$.k.16.y"),
 			value:  1,
@@ -5285,7 +5279,7 @@ func TestNode_Set_CreatedPlace(t *testing.T) {
 	// Each problem of a Set at a place that it creates binds at the key or
 	// the "-" of the nearest value above it that the user wrote. The
 	// problem has a detail that names the Set and the path that the
-	// program gave the Set (fix19 F6 and F8).
+	// program gave the Set.
 	tcs := map[string]struct {
 		value  any
 		before string
@@ -5306,8 +5300,7 @@ func TestNode_Set_CreatedPlace(t *testing.T) {
 			before: alias,
 			path:   "$.md.z",
 			value:  yamlMarshaler("&q 1"),
-			// An alias binds at itself, as an error at its value does
-			// (fix20 B2).
+			// An alias binds at itself, as an error at its value does.
 			err:    "test.yaml:3:5: $.md: cafe.jacobcolvin.com/v1 sets $.md.z to a value whose YAML holds the anchor &q",
 			detail: "test.yaml:3:5: $.md: cafe.jacobcolvin.com/v1 sets $.md.z to a value whose YAML holds the anchor &q, and cafe does not write anchors or aliases\n",
 		},

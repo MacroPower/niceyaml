@@ -1378,8 +1378,7 @@ func TestNode_Remove(t *testing.T) {
 			err:    "test.yaml:5:4: $.b: cafe.jacobcolvin.com/v1 removes $.a, which this alias reads, and cafe does not write a copy of a value at its alias",
 		},
 		"inner anchor of a copy after an earlier copy of that anchor": {
-			// Probe finding #22 of verify 12. The removal takes &f, which
-			// *f at k2 reads.
+			// The removal takes &f, which *f at k2 reads.
 			before: stringtest.LinesLF("k1: &g [&f 6]", "k2: *f", "k4: *g"),
 			path:   paths.Doc().Child("k1"),
 			err:    "test.yaml:2:5: $.k2: cafe.jacobcolvin.com/v1 removes $.k1, which holds the anchor &f that this alias reads, and cafe does not write a copy of a value at its alias",
@@ -1657,7 +1656,7 @@ func TestDoc_Apply_EngineProblem(t *testing.T) {
 	}{
 		// The Set fails before it writes the value, at the value that it
 		// replaces, so the detail that names the Set says "from this
-		// value" (P74).
+		// value".
 		"set of a key that go-yaml's encoder writes as a collection key": {
 			before: "a: 1\n",
 			fn: func(ctx context.Context, root *edit.Node) error {

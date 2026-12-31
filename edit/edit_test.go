@@ -724,7 +724,7 @@ func TestNew_TagAlone(t *testing.T) {
 		},
 		"control: tag, a tab and a space": {
 			// Go-yaml's lexer reads the tab into the tag, and the space
-			// ends the tag (fix25 G25-3).
+			// ends the tag.
 			text: "!t\t ",
 		},
 		"control: core string tag and a line break": {
@@ -1812,7 +1812,7 @@ func TestDoc_Apply(t *testing.T) {
 		"value with two keys that a decode reads as one, at a key that an inline merge mapping brings in": {
 			// No path names a << merge entry. So the problem binds at the
 			// value that the Set replaces, under the path of the mapping
-			// that holds the merge entry (fix19 P56).
+			// that holds the merge entry.
 			before: stringtest.LinesLF("z0: 0", "m:", "  <<: {a: 1}"),
 			path:   paths.Doc(),
 			fn:     at(paths.MustParse("$.m.a"), set(map[any]any{1: "a", "1": "b"})),
@@ -1927,7 +1927,7 @@ func TestDoc_Apply(t *testing.T) {
 		"move onto a key of an inline merge mapping": {
 			// The key d lies inside the merge entry. So the problem shows
 			// the path of the mapping that holds the entry, without a `~`,
-			// as for a call before any edit (fix19 G1-2).
+			// as for a call before any edit.
 			before: stringtest.LinesLF("m:", "  <<: {d: 2, b: 1}"),
 			path:   paths.MustParse("$.m.d"),
 			fn:     func(_ context.Context, n *edit.Node) error { return n.Move(paths.MustParse("$.m.b")) },
@@ -3265,8 +3265,7 @@ func TestDoc_Apply(t *testing.T) {
 			want:   stringtest.LinesLF("r1:", "  a: &x1 {c: q, a: z}", "  <<: *x1"),
 		},
 		"new key through an alias that a later merge key brings in too, then a rename of the key": {
-			// The message names the entry by its path in the edited text
-			// (fix19 B7).
+			// The message names the entry by its path in the edited text.
 			before: stringtest.LinesLF("x: &x {b: q}", "r1: *x", "<<: *x"),
 			path:   paths.Doc(),
 			fn: both(
@@ -3277,8 +3276,7 @@ func TestDoc_Apply(t *testing.T) {
 			err: `test.yaml:2:1: $.r1: the edit renames $.z to "n", but <<: *x at 3:1 also brings in z, so $ still reads z`,
 		},
 		"new key of an anchored entry that a later merge key brings in too, then a removal of the key": {
-			// The message names the entry by its path in the edited text
-			// (fix19 B7).
+			// The message names the entry by its path in the edited text.
 			before: stringtest.LinesLF("r0: &x0", "  c: 1", "<<: *x0"),
 			path:   paths.Doc(),
 			fn: both(
@@ -3290,10 +3288,10 @@ func TestDoc_Apply(t *testing.T) {
 		},
 		"new key through a renamed alias that a later merge key brings in too, with a value that go-yaml's encoder misreads": {
 			// The call creates the place, so the problem binds at the
-			// nearest value above it that the user wrote, under its path
-			// (fix19 G1-1). That value is the alias, where an error at the
-			// value of the renamed key binds (fix20 B2). The detail holds
-			// the path of the place in the anchored mapping (fix19 F6).
+			// nearest value above it that the user wrote, under its path.
+			// That value is the alias, where an error at the value of the
+			// renamed key binds. The detail holds the path of the place in
+			// the anchored mapping.
 			before: stringtest.LinesLF("x: &x", "  b: 1", "", "r1: *x", "<<: *x"),
 			path:   paths.Doc(),
 			fn: both(
@@ -3886,9 +3884,9 @@ func TestDoc_Apply(t *testing.T) {
 		},
 		"value that go-yaml's encoder misreads after a root item without a value": {
 			// The call creates the place, so the problem binds at the
-			// nearest value above it that the user wrote, under its path
-			// (fix19 G1-1). The first item does not hold any text, so the
-			// problem at the root binds at its "-".
+			// nearest value above it that the user wrote, under its path.
+			// The first item does not hold any text, so the problem at the
+			// root binds at its "-".
 			before: "-",
 			path:   paths.Doc(),
 			fn:     at(paths.MustParse("$[1]"), set(misread)),
@@ -3902,8 +3900,8 @@ func TestDoc_Apply(t *testing.T) {
 			err:    "test.yaml:3:6: $: the edit sets $.r0, which holds the anchor &x1 that the merge key at 3:1 of $ reads, and cafe does not write a copy of a value at its alias",
 		},
 		"removal of an alias of an anchored value, then of the value, whose copies hold an inner anchor": {
-			// Probe finding #22 of verify 12. The removal of k1 takes &f,
-			// which *f at k2 reads, in either order of the two removals.
+			// The removal of k1 takes &f, which *f at k2 reads, in either
+			// order of the two removals.
 			before: stringtest.LinesLF("k0: 8", "k1: &g [&f 6]", "k2: *f", "k3: *g", "k4: &e [*g]", "k5: 5"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.Doc().Child("k3"), remove), at(paths.Doc().Child("k1"), remove)),
@@ -4676,8 +4674,7 @@ func TestDoc_Apply(t *testing.T) {
 		},
 		"set of a string with a byte that is not UTF-8 in a new entry of a flow mapping": {
 			// The call creates the place, so the problem binds at the
-			// nearest value above it that the user wrote, under its path
-			// (fix19 G1-1).
+			// nearest value above it that the user wrote, under its path.
 			before: "a: {b: 1}\n",
 			path:   paths.Doc(),
 			fn:     at(paths.MustParse("$.a.c"), set("x\xffy")),
@@ -7030,8 +7027,8 @@ func TestDoc_Apply_Limits(t *testing.T) {
 	// Apply whose last text breaks a limit fails with the error of the
 	// Source. The byte limit is a limit of the whole file. Its error binds
 	// where an error at the path $ binds, at the site of the root, and
-	// does not name a call (fix27 P83). The depth-limit error binds at the
-	// token that opens the first level past the limit.
+	// does not name a call. The depth-limit error binds at the token that
+	// opens the first level past the limit.
 	tcs := map[string]struct {
 		fn     edit.Func
 		before string
@@ -7049,7 +7046,7 @@ func TestDoc_Apply_Limits(t *testing.T) {
 			// The level past the limit lies in a value that the Set
 			// created inside the mapping that it wrote over the 2. So the
 			// problem binds at the site of that mapping, its key n, as an
-			// error at a created value binds (fix25 P78).
+			// error at a created value binds.
 			before: "a: 1\nm:\n  n: 2\n",
 			fn: func(ctx context.Context, root *edit.Node) error {
 				return root.At(paths.MustParse("$.m.n")).Set(ctx, map[string]any{"x": []any{1}})
@@ -7350,7 +7347,7 @@ func TestDoc_Locate(t *testing.T) {
 	}))
 
 	// An error that the caller binds keeps its path, and binds where the
-	// user wrote the value at that path (fix21 P65).
+	// user wrote the value at that path.
 	err := d.Node().Bind(niceyaml.NewError("too cheap", niceyaml.AtPath(spec.Child("price"))))
 	assert.Equal(t, "test.yaml:2:9: $.spec.price: too cheap", err.Error())
 
@@ -7649,7 +7646,7 @@ func TestDoc_Locate_Emptied(t *testing.T) {
 			applies: []edit.Func{remove("$.l[0]"), set("$.l", map[string]any{"z": 1})},
 			at:      "$.l.z",
 			// The Set creates the value inside the one that it writes, so
-			// a caller's error there keeps its path (fix20 B1).
+			// a caller's error there keeps its path.
 			want:   "test.yaml:1:1: $.l.z: bad",
 			detail: "cafe.jacobcolvin.com/v1 sets $.l from this value",
 		},
@@ -7693,7 +7690,7 @@ func TestDoc_Locate_Emptied(t *testing.T) {
 		},
 		// When the edits do not keep any item, the root binds at the first
 		// byte of its content in the user's text, the "-" of a block
-		// sequence (fix20 B4).
+		// sequence.
 		"emptied sequence at the root": {
 			before:  stringtest.LinesLF("- 1"),
 			applies: []edit.Func{remove("$[0]")},
@@ -8030,9 +8027,8 @@ func TestDoc_Locate_Created(t *testing.T) {
 	}{
 		// The user's text does not hold a token for a value that an edit
 		// created. So a caller's error there binds at the nearest value
-		// above it that the user wrote (fix20 P61). It keeps the path that
-		// the caller gave, also where an edit renamed or moved a value on
-		// it (fix21 P65).
+		// above it that the user wrote. It keeps the path that the caller
+		// gave, also where an edit renamed or moved a value on it.
 		"value in a mapping of the user": {
 			before: text,
 			at:     spec.Child("new"),
@@ -8070,8 +8066,7 @@ func TestDoc_Locate_Created(t *testing.T) {
 			want:   "test.yaml:1:1: $.x.y: bad",
 		},
 		// A value that a Set writes over a value of the user binds where
-		// the old value binds. A collection binds at its key or its "-"
-		// (fix20 G1-3).
+		// the old value binds. A collection binds at its key or its "-".
 		"value over a block mapping": {
 			before: text,
 			at:     spec,
@@ -8183,7 +8178,7 @@ func TestDoc_Locate_Through(t *testing.T) {
 		},
 		// The user's text does not hold a token for a missing field. So a
 		// caller's error there keeps its path and binds at the nearest
-		// value above it that the user wrote (fix20 P61).
+		// value above it that the user wrote.
 		"missing field below a value through an alias": {
 			before: aliasMissing,
 			at:     paths.MustParse("$.svc.sub.missing"),
@@ -8444,8 +8439,8 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			before:  stringtest.LinesLF("a: 1", text),
 			applies: [][]step{{{from: spec, to: paths.MustParse("$.x.q")}}},
 			at:      paths.Doc().Child("x"),
-			// The move created $.x, so the error keeps its path (fix20
-			// P61), and the detail names the Move (fix21 P65).
+			// The move created $.x, so the error keeps its path, and the
+			// detail names the Move.
 			want:    "test.yaml:1:1: $.x: bad",
 			detail:  "cafe.jacobcolvin.com/v1 moves $.spec to $.x.q",
 			removal: `$.spec~ "cafe.jacobcolvin.com/v1" "" key="spec" item=false 1:0-1:4`,
@@ -8656,9 +8651,8 @@ func TestDoc_Locate_Moved(t *testing.T) {
 				{{from: paths.MustParse("$.q.b"), value: map[string]int{"p": 1}}},
 			},
 			at: paths.MustParse("$.q.b.p"),
-			// The caller's error keeps the path that it gives (fix21 P65),
-			// and binds at the key of the mapping that the Set wrote
-			// (fix20 B1).
+			// The caller's error keeps the path that it gives, and binds
+			// at the key of the mapping that the Set wrote.
 			want:   "test.yaml:4:3: $.q.b.p: bad",
 			detail: "cafe.jacobcolvin.com/v1 sets $.q.b from this value",
 		},
@@ -9768,7 +9762,7 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			applies: [][]step{{{from: l0, value: 5}}},
 			at:      l0,
 			// A collection binds at its "-", so the value that replaces it
-			// binds there too (fix20 G1-3).
+			// binds there too.
 			want:    "test.yaml:2:3: $.l[0]: bad",
 			detail:  "cafe.jacobcolvin.com/v1 sets $.l[0] from this value",
 			removal: `$.l[0] "cafe.jacobcolvin.com/v1" "" key="" item=true 1:2-2:8`,
@@ -9814,7 +9808,7 @@ func TestDoc_Locate_Moved(t *testing.T) {
 		},
 		// An item of a flow sequence does not have a key or a "-". So a
 		// moved flow collection keeps the place of the key that held it,
-		// under its anchor or its tag too (fix21 B2).
+		// under its anchor or its tag too.
 		"control: flow mapping moved into a flow sequence": {
 			before:  stringtest.LinesLF("o: 0", "d:", "  {k: 1}", "f: [1]"),
 			applies: [][]step{{{from: paths.Doc().Child("d"), to: f1}}},
@@ -10029,13 +10023,13 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		// the value that it replaces. A collection binds at its key or its
 		// "-". The values that the Set creates inside the new value bind
 		// at the site of the value that holds them. A caller's error there
-		// keeps its path (fix20 G1-3, B1).
-		"G1-3: caller error below a scalar that a Set wrote over a mapping": {
+		// keeps its path.
+		"caller error below a scalar that a Set wrote over a mapping": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  s:", "    k: 1", "  t: x"),
 			applies: []edit.Func{both(at("$.m.s", set(5)), fail("$.m.s.zz"))},
 			err:     stringtest.JoinLF("test.yaml:3:3: $.m.s.zz: bad", "`-- v1 sets $.m.s from this value"),
 		},
-		"G1-3: own problem below a scalar that a Set wrote over a mapping": {
+		"own problem below a scalar that a Set wrote over a mapping": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  s:", "    k: 1", "  t: x"),
 			applies: []edit.Func{both(at("$.m.s", set(5)), at("$.m.s.zz", set(1)))},
 			err: stringtest.JoinLF(
@@ -10044,60 +10038,60 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 sets $.m.s.zz",
 			),
 		},
-		"G1-3: caller error below a scalar that a Set wrote over an item": {
+		"caller error below a scalar that a Set wrote over an item": {
 			before:  stringtest.LinesLF("o: 0", "l:", "  - 0", "  - {k: 1}"),
 			applies: []edit.Func{both(at("$.l[1]", set(5)), fail("$.l[1].zz"))},
 			err:     stringtest.JoinLF("test.yaml:4:3: $.l[1].zz: bad", "`-- v1 sets $.l[1] from this value"),
 		},
-		"G1-3: caller error below a scalar that a Set wrote over a flow mapping": {
+		"caller error below a scalar that a Set wrote over a flow mapping": {
 			before:  stringtest.LinesLF("o: 0", "f: {k: 1}"),
 			applies: []edit.Func{both(at("$.f", set(5)), fail("$.f.zz"))},
 			err:     stringtest.JoinLF("test.yaml:2:1: $.f.zz: bad", "`-- v1 sets $.f from this value"),
 		},
-		"G1-3 control: caller error below a mapping that a Set wrote over a mapping": {
+		"control: caller error below a mapping that a Set wrote over a mapping": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  s:", "    k: 1", "  t: x"),
 			applies: []edit.Func{both(at("$.m.s", set(map[string]int{"j": 2})), fail("$.m.s.zz"))},
 			err:     "test.yaml:3:3: $.m.s.zz: bad",
 		},
-		"B1: caller error at a value that a Set created inside the mapping that it wrote": {
+		"caller error at a value that a Set created inside the mapping that it wrote": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  a: 1"),
 			applies: []edit.Func{both(at("$.m", set(map[string]int{"b": 2})), fail("$.m.b"))},
 			err:     stringtest.JoinLF("test.yaml:2:1: $.m.b: bad", "`-- v1 sets $.m from this value"),
 		},
-		"B1: error that Doc.Node binds at an item that a Set created": {
+		"error that Doc.Node binds at an item that a Set created": {
 			before:  stringtest.LinesLF("o: 0", "l:", "  - 1"),
 			applies: []edit.Func{at("$.l", set([]int{5, 6}))},
 			bind:    "$.l[1]",
 			bound:   stringtest.JoinLF("test.yaml:2:1: $.l[1]: bad", "`-- v1 sets $.l from this value"),
 		},
-		"B1: engine error at a value that a Set created inside the mapping that it wrote": {
+		"engine error at a value that a Set created inside the mapping that it wrote": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  a: 1"),
 			applies: []edit.Func{both(at("$.m", set(map[string]int{"b": 2})), at("$.m.b", set(misread)))},
 			err: stringtest.JoinLF(
 				"test.yaml:2:1: $.m: "+engine, report, "|-- v1 sets $.m from this value", "`-- v1 sets $.m.b",
 			),
 		},
-		"B1 control: caller error at the mapping that a Set wrote": {
+		"control: caller error at the mapping that a Set wrote": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  a: 1"),
 			applies: []edit.Func{both(at("$.m", set(map[string]int{"b": 2})), fail("$.m"))},
 			err:     "test.yaml:2:1: $.m: bad",
 		},
 		// An error of the engine at a value that an earlier call created
 		// names the edit that wrote the value. It then names the call that
-		// failed and the place that it asked for (fix22 B2, P74).
-		"B2: engine error at a value that an earlier Apply created inside the mapping that it wrote": {
+		// failed and the place that it asked for.
+		"engine error at a value that an earlier Apply created inside the mapping that it wrote": {
 			before:  "b: 0\n",
 			applies: []edit.Func{at("$.b", set(map[string]int{"q": 1})), at("$.b.q", set(misread))},
 			err: stringtest.JoinLF(
 				"test.yaml:1:1: $.b: "+engine, report, "|-- v1 sets $.b from this value", "`-- v2 sets $.b.q",
 			),
 		},
-		"B2: engine error at an item that an earlier Apply created": {
+		"engine error at an item that an earlier Apply created": {
 			before:  "a: 0\n",
 			applies: []edit.Func{at("$.l", set([]int{1, 2})), at("$.l[1]", set(misread))},
 			err:     stringtest.JoinLF("test.yaml:1:1: $: "+engine, report, "|-- v1 sets $.l", "`-- v2 sets $.l[1]"),
 		},
-		"B2: engine error at a key that a rename wrote over a key that an earlier Apply created": {
+		"engine error at a key that a rename wrote over a key that an earlier Apply created": {
 			before:  "a: 0\n",
 			applies: []edit.Func{at("$.m.k", set(1)), rename("$.m.k", "x\xffy")},
 			err: stringtest.JoinLF(
@@ -10107,68 +10101,67 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		// The key that a Move writes keeps the writer of the key or the
 		// "-" that held the value, as the key that a rename writes keeps
 		// the writer of the old key. It binds where the text that the Move
-		// creates binds (fix24 G24-1).
-		"G24-1: engine error at a key that a Move wrote for a key that an earlier Apply created": {
+		// creates binds.
+		"engine error at a key that a Move wrote for a key that an earlier Apply created": {
 			before:  "a: 0\n",
 			applies: []edit.Func{at("$.n", set(5)), move("$.n", "$.'x\xffy'")},
 			err: stringtest.JoinLF(
 				"test.yaml:1:1: $: "+wrote, report, "|-- v1 sets $.n", "`-- v2 moves $.n to $.x\ufffdy",
 			),
 		},
-		"G24-1: engine error at a key that a Move wrote in another mapping for a key that an earlier Apply created": {
+		"engine error at a key that a Move wrote in another mapping for a key that an earlier Apply created": {
 			before:  stringtest.LinesLF("a:", "  z: 1", "b:", "  y: 1"),
 			applies: []edit.Func{at("$.a.n", set(5)), move("$.a.n", "$.b.'x\xffy'")},
 			err: stringtest.JoinLF(
 				"test.yaml:3:1: $.b: "+wrote, report, "|-- v1 sets $.a.n", "`-- v2 moves $.a.n to $.b.x\ufffdy",
 			),
 		},
-		"G24-1: engine error at a key that a Move wrote for a key that the same call created": {
+		"engine error at a key that a Move wrote for a key that the same call created": {
 			before:  "a: 0\n",
 			applies: []edit.Func{both(at("$.n", set(5)), move("$.n", "$.'x\xffy'"))},
 			err: stringtest.JoinLF(
 				"test.yaml:1:1: $: "+wrote, report, "|-- v1 sets $.n", "`-- v1 moves $.n to $.x\ufffdy",
 			),
 		},
-		"G24-1: engine error at a key that a Move wrote for the dash of an item that an earlier Apply created": {
+		"engine error at a key that a Move wrote for the dash of an item that an earlier Apply created": {
 			before:  stringtest.LinesLF("a:", "  z: 1", "l:", "- 1"),
 			applies: []edit.Func{at("$.l[1]", set(5)), move("$.l[1]", "$.a.'x\xffy'")},
 			err: stringtest.JoinLF(
 				"test.yaml:1:1: $.a: "+wrote, report, "|-- v1 sets $.l[1]", "`-- v2 moves $.l[1] to $.a.x\ufffdy",
 			),
 		},
-		"G24-1: engine error at a key that a Move wrote for an item of a flow sequence that an earlier Apply created": {
+		"engine error at a key that a Move wrote for an item of a flow sequence that an earlier Apply created": {
 			before:  stringtest.LinesLF("l: [0]", "b: 1"),
 			applies: []edit.Func{at("$.l[1]", set(5)), move("$.l[1]", "$.'x\xffy'")},
 			err: stringtest.JoinLF(
 				"test.yaml:1:1: $: "+wrote, report, "|-- v1 sets $.l[1]", "`-- v2 moves $.l[1] to $.x\ufffdy",
 			),
 		},
-		"G24-1: caller error at a mapping that an earlier Apply created and a Move took": {
+		"caller error at a mapping that an earlier Apply created and a Move took": {
 			before:  "a: 0\n",
 			applies: []edit.Func{at("$.n", set(map[string]int{"q": 1})), move("$.n", "$.nn"), fail("$.nn")},
 			err:     stringtest.JoinLF("test.yaml:1:1: $.nn: bad", "`-- v1 sets $.n"),
 		},
-		"G24-1: engine error of a rename of a key that a Move wrote for a key that an earlier Apply created": {
+		"engine error of a rename of a key that a Move wrote for a key that an earlier Apply created": {
 			before:  "a: 0\n",
 			applies: []edit.Func{at("$.n", set(5)), move("$.n", "$.k"), rename("$.k", "x\xffy")},
 			err: stringtest.JoinLF(
 				"test.yaml:1:1: $: "+wrote, report, "|-- v1 sets $.n", "`-- v3 renames $.k to \"x\\xffy\"",
 			),
 		},
-		"B2 control: engine error at a value that the same call set before": {
+		"control: engine error at a value that the same call set before": {
 			before:  "a: 0\n",
 			applies: []edit.Func{both(at("$.n", set(5)), at("$.n", set(misread)))},
 			err:     stringtest.JoinLF("test.yaml:1:1: $: "+engine, report, "`-- v1 sets $.n"),
 		},
-		"B2 control: engine error at a place that the call creates below a mapping that an earlier Apply wrote": {
+		"control: engine error at a place that the call creates below a mapping that an earlier Apply wrote": {
 			before:  "b: 0\n",
 			applies: []edit.Func{at("$.b", set(map[string]int{"q": 1})), at("$.b.z", set(misread))},
 			err:     stringtest.JoinLF("test.yaml:1:1: $.b: "+engine, report, "`-- v2 sets $.b.z"),
 		},
 		// A renamed key stands for the key of the user, so no call wrote
-		// its token. The detail names the rename as the call that runs
-		// (fix23 G23-1).
-		"G23-1: engine error at a key of the user that a rename writes": {
+		// its token. The detail names the rename as the call that runs.
+		"engine error at a key of the user that a rename writes": {
 			before:  stringtest.LinesLF("m:", "  k: 1"),
 			applies: []edit.Func{rename("$.m.k", "x\xffy")},
 			err:     "test.yaml:2:3: $.m.k~: " + wrote + "\n|-- report this to the authors of cafe\n`-- v1 renames $.m.k to \"x\\xffy\"",
@@ -10176,9 +10169,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		// A Set checks its value with go-yaml's encoder before it writes.
 		// Where the Set replaces a value with a token, the error binds
 		// where the user error of the same Set binds. Its details name the
-		// same calls, the call that wrote the value and then the Set
-		// (fix22 GL1, P74).
-		"GL1: engine error at a value of the user that an earlier Apply set": {
+		// same calls, the call that wrote the value and then the Set.
+		"engine error at a value of the user that an earlier Apply set": {
 			before:  "b: 0\n",
 			applies: []edit.Func{at("$.b", set(5)), at("$.b", set(misread))},
 			err: stringtest.JoinLF(
@@ -10188,7 +10180,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 sets $.b from this value",
 			),
 		},
-		"GL1: engine error inside a mapping that a Set writes over a value of the user that an earlier Apply set": {
+		"engine error inside a mapping that a Set writes over a value of the user that an earlier Apply set": {
 			before:  "b: 0\n",
 			applies: []edit.Func{at("$.b", set(5)), at("$.b", set(map[string]any{"a": misread}))},
 			err: stringtest.JoinLF(
@@ -10198,7 +10190,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 sets $.b from this value",
 			),
 		},
-		"GL1: key that go-yaml's encoder writes as a collection key over a value that an earlier Apply set": {
+		"key that go-yaml's encoder writes as a collection key over a value that an earlier Apply set": {
 			before:  "b: 0\n",
 			applies: []edit.Func{at("$.b", set(5)), at("$.b", set(misread))},
 			err: stringtest.JoinLF(
@@ -10208,12 +10200,12 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 sets $.b from this value",
 			),
 		},
-		"GL1: engine error inside a mapping that a Set writes over a value of the user": {
+		"engine error inside a mapping that a Set writes over a value of the user": {
 			before:  "b: 0\n",
 			applies: []edit.Func{at("$.b", set(map[string]any{"a": misread}))},
 			err:     stringtest.JoinLF("test.yaml:1:4: $.b: "+engine, report, "`-- v1 sets $.b from this value"),
 		},
-		"GL1: engine error inside a mapping that a Set writes over a mapping that an earlier call of its Apply set": {
+		"engine error inside a mapping that a Set writes over a mapping that an earlier call of its Apply set": {
 			before: "b: 0\n",
 			applies: []edit.Func{at("$.b", both(
 				set(map[string]int{"q": 1}),
@@ -10221,12 +10213,12 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			))},
 			err: stringtest.JoinLF("test.yaml:1:1: $.b: "+engine, report, "`-- v1 sets $.b from this value"),
 		},
-		"GL1: engine error at a value of the user that an earlier Apply moved": {
+		"engine error at a value of the user that an earlier Apply moved": {
 			before:  stringtest.LinesLF("o: 0", "a: 1"),
 			applies: []edit.Func{move("$.o", "$.n.p"), at("$.n.p", set(misread))},
 			err:     stringtest.JoinLF("test.yaml:1:4: $.o: "+engine, report, "`-- v2 sets $.n.p from this value"),
 		},
-		"GL1 control: user error of a value of the user that an earlier Apply set": {
+		"control: user error of a value of the user that an earlier Apply set": {
 			before:  "b: 0\n",
 			applies: []edit.Func{at("$.b", set(5)), at("$.b", set(dupMap))},
 			err: stringtest.JoinLF(
@@ -10236,7 +10228,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 sets $.b from this value",
 			),
 		},
-		"GL1 control: user error of a value of the user that an earlier Apply moved": {
+		"control: user error of a value of the user that an earlier Apply moved": {
 			before:  stringtest.LinesLF("o: 0", "a: 1"),
 			applies: []edit.Func{move("$.o", "$.n.p"), at("$.n.p", set(dupMap))},
 			err: stringtest.JoinLF(
@@ -10245,14 +10237,14 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 sets $.n.p from this value",
 			),
 		},
-		"GL1 control: caller error after a Set over a value of the user that an earlier Apply set": {
+		"control: caller error after a Set over a value of the user that an earlier Apply set": {
 			before:  "b: 0\n",
 			applies: []edit.Func{at("$.b", set(5)), both(at("$.b", set(6)), fail("$.b"))},
 			err:     stringtest.JoinLF("test.yaml:1:4: $.b: bad", "`-- v2 sets $.b from this value"),
 		},
 		// An item that holds a tag alone binds past its "-", where the
 		// user error of a Set over it binds.
-		"GL1: engine error at an item of the user that holds a tag alone": {
+		"engine error at an item of the user that holds a tag alone": {
 			before:  "- !!null\n",
 			applies: []edit.Func{at("$[0]", set(misread))},
 			err: stringtest.JoinLF(
@@ -10267,7 +10259,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		// A path through a `<<` merge key does not name a place of the
 		// edit. The error names the Set at both, as the user error of the
 		// same Set does.
-		"GL1: engine error at a mapping of the user whose first entry an earlier Apply created": {
+		"engine error at a mapping of the user whose first entry an earlier Apply created": {
 			before: stringtest.LinesLF("t:", "  b: 1", "r: 1"),
 			applies: []edit.Func{
 				both(at("$.t.b", remove), at("$.t.c", set(1))),
@@ -10279,7 +10271,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 sets $.t from this value",
 			),
 		},
-		"GL1 control: user error of a mapping of the user whose first entry an earlier Apply created": {
+		"control: user error of a mapping of the user whose first entry an earlier Apply created": {
 			before: stringtest.LinesLF("t:", "  b: 1", "r: 1"),
 			applies: []edit.Func{
 				both(at("$.t.b", remove), at("$.t.c", set(1))),
@@ -10291,12 +10283,12 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 sets $.t from this value",
 			),
 		},
-		"GL1: engine error at a path through a merge key": {
+		"engine error at a path through a merge key": {
 			before:  "<<: {}\n",
 			applies: []edit.Func{at("$.<<", set(misread))},
 			err:     stringtest.JoinLF("test.yaml:1:1: $: "+engine, report, "`-- v1 sets $.<<"),
 		},
-		"GL1 control: user error at a path through a merge key": {
+		"control: user error at a path through a merge key": {
 			before:  "<<: {}\n",
 			applies: []edit.Func{at("$.<<", set(dupMap))},
 			err: stringtest.JoinLF(
@@ -10305,7 +10297,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 sets $.<<",
 			),
 		},
-		"GL1 control: user error of a Set over an item of the user that holds a tag alone": {
+		"control: user error of a Set over an item of the user that holds a tag alone": {
 			before:  "- !!null\n",
 			applies: []edit.Func{at("$[0]", set(dupMap))},
 			err: stringtest.JoinLF(
@@ -10315,11 +10307,10 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			),
 		},
 		// A refusal of the parser at text that an edit created binds at
-		// the site of that text under its path (fix20 G1-4). The parser
-		// compares a quoted key and the merge key by their text. So it
-		// refuses the quoted key "<<" that the move writes beside the
-		// merge key.
-		"G1-4: refusal of the parser at a key that a move creates at the root": {
+		// the site of that text under its path. The parser compares a
+		// quoted key and the merge key by their text. So it refuses the
+		// quoted key "<<" that the move writes beside the merge key.
+		"refusal of the parser at a key that a move creates at the root": {
 			before:  stringtest.LinesLF("r0: 1", "s: &s {a: 1}", "<<: *s", `r2: "x"`),
 			applies: []edit.Func{move("$.r2", "$.<<.y")},
 			err: stringtest.JoinLF(
@@ -10329,7 +10320,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 moves $.r2 to $.<<.y",
 			),
 		},
-		"G1-4: refusal of the parser at a key that a move creates after a removal of the first key": {
+		"refusal of the parser at a key that a move creates after a removal of the first key": {
 			before:  stringtest.LinesLF("r0: 1", "s: &s {a: 1}", "<<: *s", `r2: "x"`),
 			applies: []edit.Func{both(at("$.r0", remove), move("$.r2", "$.<<.y"))},
 			err: stringtest.JoinLF(
@@ -10341,86 +10332,85 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		},
 		// A scalar and an alias bind at their first token under their
 		// anchors and tags, as an error at the value binds. They bind
-		// there whatever binds an error at a place below them (fix20 B2,
-		// G1-5).
-		"B2: caller error below a tagged scalar on the line after its tag": {
+		// there whatever binds an error at a place below them.
+		"caller error below a tagged scalar on the line after its tag": {
 			before:  stringtest.LinesLF("o: 0", "x: !!str", "  5"),
 			applies: []edit.Func{fail("$.x.zz")},
 			err:     "test.yaml:3:3: $.x.zz: bad",
 		},
-		"B2: caller error below an anchored scalar": {
+		"caller error below an anchored scalar": {
 			before:  stringtest.LinesLF("o: 0", "a: &q 7"),
 			applies: []edit.Func{fail("$.a.x")},
 			err:     "test.yaml:2:7: $.a.x: bad",
 		},
-		"B2 control: own problem below an anchored scalar": {
+		"control: own problem below an anchored scalar": {
 			before:  stringtest.LinesLF("o: 0", "a: &q 7"),
 			applies: []edit.Func{at("$.a.x", set(1))},
 			err: "test.yaml:2:7: $.a: v1 sets $.a.x, but a holds a scalar\n" +
 				"`-- v1 sets $.a.x",
 		},
-		"B2: caller error below a tagged item": {
+		"caller error below a tagged item": {
 			before:  stringtest.LinesLF("o: 0", "l:", "  - !!int '7'"),
 			applies: []edit.Func{fail("$.l[0].x")},
 			err:     "test.yaml:3:11: $.l[0].x: bad",
 		},
-		"B2: caller error below an alias of a mapping on its own line": {
+		"caller error below an alias of a mapping on its own line": {
 			before:  stringtest.LinesLF("base: &b", "  sub: 1", "svc:", "  *b"),
 			applies: []edit.Func{fail("$.svc.zz")},
 			err:     "test.yaml:4:3: $.svc.zz: bad",
 		},
-		"B2: engine error past the end of an alias of a sequence": {
+		"engine error past the end of an alias of a sequence": {
 			before:  stringtest.LinesLF("z: &an [1]", "w:", "  *an"),
 			applies: []edit.Func{at("$.w[1]", set(misread))},
 			err:     stringtest.JoinLF("test.yaml:3:3: $.w: "+engine, report, "`-- v1 sets $.w[1]"),
 		},
-		"B2: caller error below the value of an explicit key": {
+		"caller error below the value of an explicit key": {
 			before:  stringtest.LinesLF("o: 0", "? b", ": {c: 1}"),
 			applies: []edit.Func{fail("$.b.zz")},
 			err:     "test.yaml:2:3: $.b.zz: bad",
 		},
-		"B2 control: read below an alias of a mapping on its own line": {
+		"control: read below an alias of a mapping on its own line": {
 			before:  stringtest.LinesLF("base: &b", "  sub: 1", "svc:", "  *b"),
 			applies: []edit.Func{decode("$.svc.zz")},
 			err: "test.yaml:4:3: $.svc: v1 cannot decode $.svc.zz, which holds no value\n" +
 				"`-- v1 reads $.svc.zz",
 		},
 		// When the edits do not keep any item, the root binds at the first
-		// byte of its content in the user's text (fix20 B4).
-		"B4: caller error at the root sequence after a removal of every item": {
+		// byte of its content in the user's text.
+		"caller error at the root sequence after a removal of every item": {
 			before:  stringtest.LinesLF("- 1", "- 2"),
 			applies: []edit.Func{both(at("$[0]", remove), both(at("$[0]", remove), fail("$[0]")))},
 			err:     "test.yaml:1:1: $[0]: bad",
 		},
-		"B4: caller error at the root sequence after a comment line": {
+		"caller error at the root sequence after a comment line": {
 			before:  stringtest.LinesLF("# c", "- 1", "- 2"),
 			applies: []edit.Func{both(at("$[0]", remove), both(at("$[0]", remove), fail("$[0]")))},
 			err:     "test.yaml:2:1: $[0]: bad",
 		},
 		// A caller's error below an item that an edit shifted keeps the
-		// index that the caller gave, and binds at the item (fix21 P65).
-		"B3: caller error below a pair without braces after a removal of an earlier item": {
+		// index that the caller gave, and binds at the item.
+		"caller error below a pair without braces after a removal of an earlier item": {
 			before:  stringtest.LinesLF("l: [x, b: 1]"),
 			applies: []edit.Func{both(at("$.l[0]", remove), fail("$.l[0].zz"))},
 			err:     "test.yaml:1:8: $.l[0].zz: bad",
 		},
 		// An error that a Func returns at a path keeps it below an entry
-		// that a later entry of its key hides (fix20 B5).
-		"B5: caller error at a path from a node below a hidden entry": {
+		// that a later entry of its key hides.
+		"caller error at a path from a node below a hidden entry": {
 			before:  stringtest.LinesLF("o: 0", "a:", "  x: {k: 1}", "a:", "  y: 2"),
 			dup:     true,
 			apply:   "$..x",
 			applies: []edit.Func{fail("$.o")},
 			err:     "test.yaml:1:4: $.o: bad",
 		},
-		"B5: caller error at a path from a node below a hidden entry, read from the node": {
+		"caller error at a path from a node below a hidden entry, read from the node": {
 			before:  stringtest.LinesLF("o: 0", "a:", "  x: {k: 1}", "a:", "  y: 2"),
 			dup:     true,
 			apply:   "$..x",
 			applies: []edit.Func{fail("@.k")},
 			err:     "test.yaml:3:10: $.a.x.k: bad",
 		},
-		"B5 control: caller error without a location at a node below a hidden entry": {
+		"control: caller error without a location at a node below a hidden entry": {
 			before:  stringtest.LinesLF("o: 0", "a:", "  x: {k: 1}", "a:", "  y: 2"),
 			dup:     true,
 			apply:   "$..x",
@@ -10429,7 +10419,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		},
 		// A value that an edit creates at the root binds at the first key
 		// or item of the root that the user wrote and the edits kept. A
-		// read of a missing key of the root binds there too (fix20 P61).
+		// read of a missing key of the root binds there too.
 		"engine error at a key created after a removal of the first key": {
 			before:  stringtest.LinesLF("a: 1", "b: 2"),
 			applies: []edit.Func{both(at("$.a", remove), at("$.z", set(misread)))},
@@ -10482,7 +10472,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			err: "test.yaml:1:8: $: v1 cannot decode $.zz, which holds no value\n" +
 				"`-- v1 reads $.zz",
 		},
-		// An empty flow root binds past its "{" or "[" (fix20 P61).
+		// An empty flow root binds past its "{" or "[".
 		"engine error at a key created in an empty flow mapping": {
 			before:  "{}\n",
 			applies: []edit.Func{at("$.a", set(misread))},
@@ -10516,7 +10506,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		},
 		// An error that a caller binds by a path keeps the path. It binds
 		// at the site of the nearest value above that path that the user
-		// wrote (fix20 P61).
+		// wrote.
 		"Func error at a missing field below a value of an inline merge": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  <<: {s: {k: 1}}", "  g: 2"),
 			applies: []edit.Func{fail("$.m.s.missing")},
@@ -10634,7 +10624,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			err:     "test.yaml:2:1: $.zz: bad",
 		},
 		// A problem in an item binds under the path of the item, a pair
-		// without braces included (fix20 P61).
+		// without braces included.
 		"move of a pair item of a flow sequence onto a key that exists": {
 			before:  stringtest.LinesLF("l: [a: 1, x]", "m:", "  b: 1"),
 			applies: []edit.Func{move("$.l[0]", "$.m.b")},
@@ -10665,7 +10655,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 moves $.l[0] to $.m.b",
 		},
 		// A detail names the edit that writes the place it names, with the
-		// path of that place after the edits (fix20 P61).
+		// path of that place after the edits.
 		"refusal at a place below a value that an earlier Apply created": {
 			before: stringtest.LinesLF("z0: 0", "m:", "  a: 1"),
 			applies: []edit.Func{
@@ -10693,8 +10683,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				at("$.md.n", set(map[string]any{"p": 1})),
 				at("$.md.n.z", set(misread)),
 			},
-			// The alias binds at itself, as an error at it does (fix20
-			// B2).
+			// The alias binds at itself, as an error at it does.
 			err: stringtest.JoinLF(
 				"test.yaml:3:5: $.md: "+engine,
 				report,
@@ -10742,8 +10731,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			err:   stringtest.JoinLF("test.yaml:2:1: $.m.n.p: bad", "`-- v1 sets $.m.n"),
 			bound: stringtest.JoinLF("test.yaml:2:1: $.m.n.p: bad", "`-- v1 sets $.m.n"),
 		},
-		// A detail names the call by the path that the caller gave it
-		// (fix21 P65).
+		// A detail names the call by the path that the caller gave it.
 		"repeated key in a value set at a merged entry": {
 			before:  stringtest.LinesLF("b: &b", "  a: 1", "m:", "  <<: *b", "  o: 1"),
 			applies: []edit.Func{at("$.m.a", set(dupMap))},
@@ -10763,7 +10751,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			),
 		},
 		// A Set replaces an alias at its place, and the detail names the
-		// path that the caller gave the call (fix21 P65).
+		// path that the caller gave the call.
 		"control: repeated key in a value set over an alias": {
 			before:  stringtest.LinesLF("r0:", "  b: &x0 1e3", "r1: *x0"),
 			applies: []edit.Func{at("$.r1", set(dupMap))},
@@ -10794,30 +10782,29 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		// A collection that a Set writes binds at its key or its "-",
 		// which the Set keeps. Its first key or "-" belongs to a value
 		// that the Set creates inside it. So a caller's error at that
-		// value keeps its path and binds at the key of the collection
-		// (fix20 G2-1, G2-2).
-		"G2-1: caller error at the first key of a mapping that a Set wrote, where the key holds a mapping": {
+		// value keeps its path and binds at the key of the collection.
+		"caller error at the first key of a mapping that a Set wrote, where the key holds a mapping": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  a: 1"),
 			applies: []edit.Func{both(at("$.m", set(map[string]any{"b": map[string]int{"c": 1}})), fail("$.m.b"))},
 			err:     stringtest.JoinLF("test.yaml:2:1: $.m.b: bad", "`-- v1 sets $.m from this value"),
 		},
-		"G2-1: caller error at the first key of a mapping that a Set wrote, where the key holds a sequence": {
+		"caller error at the first key of a mapping that a Set wrote, where the key holds a sequence": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  a: 1"),
 			applies: []edit.Func{both(at("$.m", set(map[string]any{"b": []int{1}})), fail("$.m.b"))},
 			err:     stringtest.JoinLF("test.yaml:2:1: $.m.b: bad", "`-- v1 sets $.m from this value"),
 		},
-		"G2-1: error that Doc.Node binds at the first key of a mapping that a Set wrote": {
+		"error that Doc.Node binds at the first key of a mapping that a Set wrote": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  a: 1"),
 			applies: []edit.Func{at("$.m", set(map[string]any{"b": map[string]int{"c": 1}}))},
 			bind:    "$.m.b",
 			bound:   stringtest.JoinLF("test.yaml:2:1: $.m.b: bad", "`-- v1 sets $.m from this value"),
 		},
-		"G2-1: caller error at the first item of a sequence that a Set wrote, where the item holds a mapping": {
+		"caller error at the first item of a sequence that a Set wrote, where the item holds a mapping": {
 			before:  stringtest.LinesLF("o: 0", "l:", "  - 1"),
 			applies: []edit.Func{both(at("$.l", set([]any{map[string]int{"c": 1}})), fail("$.l[0]"))},
 			err:     stringtest.JoinLF("test.yaml:2:1: $.l[0]: bad", "`-- v1 sets $.l from this value"),
 		},
-		"G2-1 control: engine error at a scalar that a Set wrote over a sequence that an earlier Set wrote": {
+		"control: engine error at a scalar that a Set wrote over a sequence that an earlier Set wrote": {
 			before: stringtest.LinesLF("o: 0", "r0: 1"),
 			applies: []edit.Func{both(
 				both(at("$.r0", set([]int{1})), at("$.r0", set("q"))),
@@ -10825,21 +10812,21 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			)},
 			err: stringtest.JoinLF("test.yaml:2:1: $.r0: "+engine, report, "`-- v1 sets $.r0 from this value"),
 		},
-		"G2-2: caller error inside a mapping that a Set wrote over an anchored scalar": {
+		"caller error inside a mapping that a Set wrote over an anchored scalar": {
 			before: stringtest.LinesLF("o: 0", "a: &q 7", "b: *q"),
 			applies: []edit.Func{
 				both(at("$.a", set(map[string]any{"zz": map[string]int{"yy": 1}})), fail("$.a.zz.yy")),
 			},
 			err: stringtest.JoinLF("test.yaml:2:1: $.a.zz.yy: bad", "`-- v1 sets $.a from this value"),
 		},
-		"G2-2: caller error inside a mapping that a Set wrote over an anchored scalar on its own line": {
+		"caller error inside a mapping that a Set wrote over an anchored scalar on its own line": {
 			before: stringtest.LinesLF("o: 0", "a: &q", "  7", "b: *q"),
 			applies: []edit.Func{
 				both(at("$.a", set(map[string]any{"zz": map[string]int{"yy": 1}})), fail("$.a.zz.yy")),
 			},
 			err: stringtest.JoinLF("test.yaml:2:1: $.a.zz.yy: bad", "`-- v1 sets $.a from this value"),
 		},
-		"G2-2: engine error inside a mapping that a Set wrote over an anchored scalar": {
+		"engine error inside a mapping that a Set wrote over an anchored scalar": {
 			before: stringtest.LinesLF("o: 0", "a: &q 7", "b: *q"),
 			applies: []edit.Func{both(
 				at("$.a", set(map[string]any{"zz": map[string]int{"yy": 1}})),
@@ -10852,7 +10839,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 sets $.a.zz.qq",
 			),
 		},
-		"G2-2 control: caller error inside a mapping that a Set wrote over a scalar": {
+		"control: caller error inside a mapping that a Set wrote over a scalar": {
 			before: stringtest.LinesLF("o: 0", "a: 7"),
 			applies: []edit.Func{
 				both(at("$.a", set(map[string]any{"zz": map[string]int{"yy": 1}})), fail("$.a.zz.yy")),
@@ -10861,28 +10848,27 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		},
 		// The root binds at its first item, and a collection that a Set
 		// wrote over that item binds at the "-" of the item.
-		"G2-1: caller error past the end of a root sequence whose first item a Set replaced with a mapping": {
+		"caller error past the end of a root sequence whose first item a Set replaced with a mapping": {
 			before:  stringtest.LinesLF("- 1", "- 2"),
 			applies: []edit.Func{both(at("$[0]", set(map[string]int{"x": 1})), fail("$[5]"))},
 			err:     "test.yaml:1:1: $[5]: bad",
 		},
-		"G2-1: engine error past the end of a root sequence whose first item a Set replaced with a mapping": {
+		"engine error past the end of a root sequence whose first item a Set replaced with a mapping": {
 			before:  stringtest.LinesLF("- 1", "- 2"),
 			applies: []edit.Func{both(at("$[0]", set(map[string]int{"x": 1})), at("$[5]", set(1)))},
 			err: "test.yaml:1:1: $: v1 sets $[5], but the document holds 2 items\n" +
 				"`-- v1 sets $[5]",
 		},
-		"G2-1 control: caller error past the end of a root sequence whose first item a Set replaced with a scalar": {
+		"control: caller error past the end of a root sequence whose first item a Set replaced with a scalar": {
 			before:  stringtest.LinesLF("- 1", "- 2"),
 			applies: []edit.Func{both(at("$[0]", set(5)), fail("$[5]"))},
 			err:     "test.yaml:1:3: $[5]: bad",
 		},
 		// A value that a Set writes over an item of a flow sequence stands
 		// for that item. An item that a Move takes into a flow sequence
-		// keeps the place of the entry or the item that held it (fix20 F3,
-		// F4). A caller's error below either keeps the path that the
-		// caller gave (fix21 P65).
-		"F3: caller error below a mapping that a Set wrote over an item of a flow sequence, after a removal": {
+		// keeps the place of the entry or the item that held it. A
+		// caller's error below either keeps the path that the caller gave.
+		"caller error below a mapping that a Set wrote over an item of a flow sequence, after a removal": {
 			before: "l: [x, y]\n",
 			applies: []edit.Func{both(
 				both(at("$.l[1]", set(map[string]int{"k": 1})), at("$.l[0]", remove)),
@@ -10890,74 +10876,74 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			)},
 			err: stringtest.JoinLF("test.yaml:1:8: $.l[0].k: bad", "`-- v1 sets $.l[1] from this value"),
 		},
-		"F3: caller error below a scalar that a Set wrote over an item of a flow sequence, after a removal": {
+		"caller error below a scalar that a Set wrote over an item of a flow sequence, after a removal": {
 			before:  "l: [x, y]\n",
 			applies: []edit.Func{both(both(at("$.l[1]", set(5)), at("$.l[0]", remove)), fail("$.l[0].zz"))},
 			err:     stringtest.JoinLF("test.yaml:1:8: $.l[0].zz: bad", "`-- v1 sets $.l[1] from this value"),
 		},
-		"F3: caller error below an item of a flow root that a Set wrote, after a removal": {
+		"caller error below an item of a flow root that a Set wrote, after a removal": {
 			before:  "[x, y]\n",
 			applies: []edit.Func{both(both(at("$[1]", set(5)), at("$[0]", remove)), fail("$[0].zz"))},
 			err:     stringtest.JoinLF("test.yaml:1:5: $[0].zz: bad", "`-- v1 sets $[1] from this value"),
 		},
-		"F3 control: caller error below an item of a flow sequence, after a removal": {
+		"control: caller error below an item of a flow sequence, after a removal": {
 			before:  "l: [x, y]\n",
 			applies: []edit.Func{both(at("$.l[0]", remove), fail("$.l[0].zz"))},
 			err:     "test.yaml:1:8: $.l[0].zz: bad",
 		},
-		"F3 control: caller error below an item of a flow sequence that a path reaches through an alias": {
+		"control: caller error below an item of a flow sequence that a path reaches through an alias": {
 			before:  stringtest.LinesLF("a: &x [1, 2, 3]", "b: *x"),
 			applies: []edit.Func{both(at("$.a[0]", remove), fail("$.b[0].zz"))},
 			err:     "test.yaml:1:11: $.b[0].zz: bad",
 		},
-		"F3 control: caller error below an item that a Set wrote, through an alias": {
+		"control: caller error below an item that a Set wrote, through an alias": {
 			before:  stringtest.LinesLF("a: &x [1, 2]", "b: *x"),
 			applies: []edit.Func{both(at("$.a[1]", set(5)), fail("$.b[1].zz"))},
 			err:     stringtest.JoinLF("test.yaml:1:11: $.b[1].zz: bad", "`-- v1 sets $.a[1] from this value"),
 		},
-		"F3 control: caller error below an item of a flow sequence inside a merge entry": {
+		"control: caller error below an item of a flow sequence inside a merge entry": {
 			before:  stringtest.LinesLF("m:", "  <<: {l: [x, y]}", "  o: 1"),
 			applies: []edit.Func{fail("$.m.l[1].zz")},
 			err:     "test.yaml:2:15: $.m.l[1].zz: bad",
 		},
-		"F4: caller error below an item that a Move took into a flow sequence": {
+		"caller error below an item that a Move took into a flow sequence": {
 			before:  stringtest.LinesLF("l: [x, y]", "m: [5]"),
 			applies: []edit.Func{both(move("$.m[0]", "$.l[2]"), fail("$.l[2].zz"))},
 			err:     "test.yaml:2:5: $.l[2].zz: bad",
 		},
-		"F4: caller error below a mapping that a Move took into a flow sequence": {
+		"caller error below a mapping that a Move took into a flow sequence": {
 			before:  stringtest.LinesLF("l: [x, y]", "m: [{k: 1}]"),
 			applies: []edit.Func{both(move("$.m[0]", "$.l[2]"), fail("$.l[2].k.zz"))},
 			err:     "test.yaml:2:9: $.l[2].k.zz: bad",
 		},
-		"F4: caller error below the value of an entry that a Move took into a flow sequence": {
+		"caller error below the value of an entry that a Move took into a flow sequence": {
 			before:  stringtest.LinesLF("l: [x, y]", "z: 5"),
 			applies: []edit.Func{both(move("$.z", "$.l[2]"), fail("$.l[2].zz"))},
 			err:     "test.yaml:2:4: $.l[2].zz: bad",
 		},
-		"F4 control: caller error below an item that a Move took into a block sequence": {
+		"control: caller error below an item that a Move took into a block sequence": {
 			before:  stringtest.LinesLF("l:", "  - x", "  - y", "m: [5]"),
 			applies: []edit.Func{both(move("$.m[0]", "$.l[2]"), fail("$.l[2].zz"))},
 			err:     "test.yaml:4:5: $.l[2].zz: bad",
 		},
 		// An error at a name that a merge key of a reference document
-		// brings in binds at its alias, as a read there does (fix20 F5).
-		// An error at a name that neither the document nor the reference
-		// document holds binds at the mapping, as a read there does.
-		"F5: caller error at a name beside a merge key of a reference document that lacks it": {
+		// brings in binds at its alias, as a read there does. An error at
+		// a name that neither the document nor the reference document
+		// holds binds at the mapping, as a read there does.
+		"caller error at a name beside a merge key of a reference document that lacks it": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  <<: *r", "  b: 1"),
 			ref:     "r: &r {x: 2}\n",
 			applies: []edit.Func{fail("$.m.zz")},
 			err:     "test.yaml:2:1: $.m.zz: bad",
 		},
-		"F5: error that Doc.Node binds at a name that a merge key of a reference document lacks": {
+		"error that Doc.Node binds at a name that a merge key of a reference document lacks": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  <<: *r", "  b: 1"),
 			ref:     "r: &r {x: 2}\n",
 			applies: []edit.Func{func(context.Context, *edit.Node) error { return nil }},
 			bind:    "$.m.zz",
 			bound:   "test.yaml:2:1: $.m.zz: bad",
 		},
-		"F5 control: caller error at a name that a merge key of a reference document brings in": {
+		"control: caller error at a name that a merge key of a reference document brings in": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  <<: *r", "  b: 1"),
 			ref:     "r: &r {x: 2}\n",
 			applies: []edit.Func{fail("$.m.x")},
@@ -10965,8 +10951,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		},
 		// A Set created a value inside the value that it wrote, and a Move
 		// took that value elsewhere. The value binds at the site of its
-		// new place, which the Set did not replace (fix20 F7).
-		"F7: caller error at a value that a Set created and a Move took away": {
+		// new place, which the Set did not replace.
+		"caller error at a value that a Set created and a Move took away": {
 			before: stringtest.LinesLF("o: 0", "m:", "  a: 1", "n:", "  b: 2"),
 			applies: []edit.Func{both(
 				both(at("$.m", set(map[string]any{"x": map[string]int{"y": 1}})), move("$.m.x", "$.n.q")),
@@ -10974,21 +10960,20 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			)},
 			err: stringtest.JoinLF("test.yaml:4:1: $.n.q.y: bad", "`-- v1 sets $.m"),
 		},
-		"F7 control: caller error at a value that a Set created": {
+		"control: caller error at a value that a Set created": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  a: 1"),
 			applies: []edit.Func{both(at("$.m", set(map[string]any{"x": map[string]int{"y": 1}})), fail("$.m.x.y"))},
 			err:     stringtest.JoinLF("test.yaml:2:1: $.m.x.y: bad", "`-- v1 sets $.m from this value"),
 		},
 		// The problem of a call through a node whose place an earlier call
-		// took away binds where a problem at that place binds (fix20
-		// G2-3).
-		"G2-3: call through a node whose item a removal took away": {
+		// took away binds where a problem at that place binds.
+		"call through a node whose item a removal took away": {
 			before:  stringtest.LinesLF("- 1", "- 2"),
 			applies: []edit.Func{held("$[0]", at("$[0]", remove))},
 			err: "test.yaml:1:3: $[0]: v1 sets $[0] through a node that lost its place to an earlier edit\n" +
 				"`-- v1 sets $[0]",
 		},
-		"G2-3: call through a node whose entry a removal took away": {
+		"call through a node whose entry a removal took away": {
 			before:  stringtest.LinesLF("a: &x 1", "b: 2"),
 			applies: []edit.Func{held("$.a", at("$.a", remove))},
 			err: "test.yaml:1:7: $.a: v1 sets $.a through a node that lost its place to an earlier edit\n" +
@@ -10997,7 +10982,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		// A problem at a scalar that a Set wrote binds at the scalar and
 		// names the Set. So does the problem of a call through a node
 		// whose place a removal then took away.
-		"G2-3: call through a node whose entry a Set wrote and a removal took away": {
+		"call through a node whose entry a Set wrote and a removal took away": {
 			before:  stringtest.LinesLF("a: 1", "b: 2"),
 			applies: []edit.Func{held("$.a", both(at("$.a", set("v")), at("$.a", remove)))},
 			err: stringtest.JoinLF(
@@ -11005,7 +10990,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 sets $.a from this value",
 			),
 		},
-		"G2-3 control: call through a node whose entry a Set wrote as a mapping and a removal took away": {
+		"control: call through a node whose entry a Set wrote as a mapping and a removal took away": {
 			before:  stringtest.LinesLF("a: 1", "b: 2"),
 			applies: []edit.Func{held("$.a", both(at("$.a", set(map[string]int{"x": 1})), at("$.a", remove)))},
 			err: "test.yaml:1:1: $.a: v1 sets $.a through a node that lost its place to an earlier edit\n" +
@@ -11013,40 +10998,40 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		},
 		// The refusal of a call through a node whose place an earlier call
 		// took comes before every other check of the call. It names the
-		// place that the call asked for (fix21 P66).
-		"G3-4: call through a node below an entry that a removal took away": {
+		// place that the call asked for.
+		"call through a node below an entry that a removal took away": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  b: 1"),
 			applies: []edit.Func{held("$.m.b", at("$.m", remove))},
 			err: "test.yaml:2:1: $.m: v1 sets $.m.b through a node that lost its place to an earlier edit\n" +
 				"`-- v1 sets $.m.b",
 		},
-		"G3-4: call through a node below an entry that a Set replaced": {
+		"call through a node below an entry that a Set replaced": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  b: 1"),
 			applies: []edit.Func{held("$.m.b", at("$.m", set(5)))},
 			err: "test.yaml:2:1: $.m: v1 sets $.m.b through a node that lost its place to an earlier edit\n" +
 				"`-- v1 sets $.m.b",
 		},
-		"G3-4: call through a node at a missing place below an entry that a removal took away": {
+		"call through a node at a missing place below an entry that a removal took away": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  b: 1"),
 			applies: []edit.Func{held("$.m.zz", at("$.m", remove))},
 			err: "test.yaml:2:1: $.m: v1 sets $.m.zz through a node that lost its place to an earlier edit\n" +
 				"`-- v1 sets $.m.zz",
 		},
-		"G3-2: call through a node under a reference merge key that a removal took away": {
+		"call through a node under a reference merge key that a removal took away": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  <<: *r", "  b: 1"),
 			ref:     "r: &r {x: 2}\n",
 			applies: []edit.Func{held("$.m.zz", at("$.m", remove))},
 			err: "test.yaml:2:1: $.m: v1 sets $.m.zz through a node that lost its place to an earlier edit\n" +
 				"`-- v1 sets $.m.zz",
 		},
-		"G3-2: call through a node under a reference merge key that a Set replaced": {
+		"call through a node under a reference merge key that a Set replaced": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  <<: *r", "  b: 1"),
 			ref:     "r: &r {x: 2}\n",
 			applies: []edit.Func{held("$.m.zz", at("$.m", set(map[string]int{"zz": 1})))},
 			err: "test.yaml:2:1: $.m: v1 sets $.m.zz through a node that lost its place to an earlier edit\n" +
 				"`-- v1 sets $.m.zz",
 		},
-		"G3-2 control: fresh call at the place after the Set": {
+		"control: fresh call at the place after the Set": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  <<: *r", "  b: 1"),
 			ref:     "r: &r {x: 2}\n",
 			applies: []edit.Func{both(at("$.m", set(map[string]int{"zz": 1})), at("$.m.zz", set(5)))},
@@ -11054,19 +11039,19 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		// A value that a Set writes over a value that an edit created is a
 		// value that an edit created too. A caller's error there keeps its
 		// path and binds at the nearest value above it that the user
-		// wrote. The detail does not say "from this value" (fix20 C2, C3).
-		"C3: caller error at a scalar that a Set wrote over a created scalar": {
+		// wrote. The detail does not say "from this value".
+		"caller error at a scalar that a Set wrote over a created scalar": {
 			before:  stringtest.LinesLF("m:", "  a: 1"),
 			applies: []edit.Func{both(both(at("$.m.n", set(9)), at("$.m.n", set(5))), fail("$.m.n"))},
 			err:     stringtest.JoinLF("test.yaml:1:1: $.m.n: bad", "`-- v1 sets $.m.n"),
 		},
-		"C3: error that Doc.Node binds at a scalar that a Set wrote over a created scalar": {
+		"error that Doc.Node binds at a scalar that a Set wrote over a created scalar": {
 			before:  stringtest.LinesLF("m:", "  a: 1"),
 			applies: []edit.Func{both(at("$.m.n", set(9)), at("$.m.n", set(5)))},
 			bind:    "$.m.n",
 			bound:   stringtest.JoinLF("test.yaml:1:1: $.m.n: bad", "`-- v1 sets $.m.n"),
 		},
-		"C3: caller error at a created scalar that a Move took and a Set replaced": {
+		"caller error at a created scalar that a Move took and a Set replaced": {
 			before: stringtest.LinesLF("o: 0", "m:", "  a: 1"),
 			applies: []edit.Func{both(
 				both(at("$.n", set(9)), move("$.n", "$.m.n")),
@@ -11074,17 +11059,17 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			)},
 			err: stringtest.JoinLF("test.yaml:2:1: $.m.n: bad", "`-- v1 sets $.m.n"),
 		},
-		"C3 control: caller error at a scalar that a Set created": {
+		"control: caller error at a scalar that a Set created": {
 			before:  stringtest.LinesLF("m:", "  a: 1"),
 			applies: []edit.Func{both(at("$.m.n", set(9)), fail("$.m.n"))},
 			err:     stringtest.JoinLF("test.yaml:1:1: $.m.n: bad", "`-- v1 sets $.m.n"),
 		},
-		"C2: caller error below an item of a flow sequence that a Set wrote over a created item": {
+		"caller error below an item of a flow sequence that a Set wrote over a created item": {
 			before:  "l: [x, y]\n",
 			applies: []edit.Func{both(both(at("$.l[2]", set(9)), at("$.l[2]", set(5))), fail("$.l[2].zz"))},
 			err:     stringtest.JoinLF("test.yaml:1:1: $.l[2].zz: bad", "`-- v1 sets $.l[2]"),
 		},
-		"C2: caller error below an item that a Set wrote over a created item beside a key of the user": {
+		"caller error below an item that a Set wrote over a created item beside a key of the user": {
 			before: "m: {a: [x], zz: 1}\n",
 			applies: []edit.Func{both(
 				both(at("$.m.b", set([]int{1})), at("$.m.b[0]", set(2))),
@@ -11094,46 +11079,46 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		},
 		// A Func error reads an `@` path from its node, also after a call
 		// took the place of the node away. It binds at the nearest value
-		// above that place (fix21 B3).
-		"B3: caller error at an @ path after a Remove of the node": {
+		// above that place.
+		"caller error at an @ path after a Remove of the node": {
 			before:  stringtest.LinesLF("o: 0", "a:", "  b:", "    x: 1", "  x: 9"),
 			apply:   "$.a.b",
 			applies: []edit.Func{both(remove, fail("@.x"))},
 			err:     "test.yaml:2:1: $.a.b.x: bad",
 		},
-		"B3: caller error at an @ path after a Remove of the parent of the node": {
+		"caller error at an @ path after a Remove of the parent of the node": {
 			before:  stringtest.LinesLF("o: 0", "a:", "  b:", "    x: 1", "x: 7"),
 			apply:   "$.a.b",
 			applies: []edit.Func{both(at("$.a", remove), fail("@.x"))},
 			err:     "test.yaml:1:1: $.a.b.x: bad",
 		},
-		"B3: caller error without a location after a Remove of the node": {
+		"caller error without a location after a Remove of the node": {
 			before:  stringtest.LinesLF("o: 0", "a:", "  b:", "    x: 1", "  x: 9"),
 			apply:   "$.a.b",
 			applies: []edit.Func{both(remove, unlocated)},
 			err:     "test.yaml:2:1: $.a.b: bad",
 		},
-		"B3 control: caller error at an @ path": {
+		"control: caller error at an @ path": {
 			before:  stringtest.LinesLF("o: 0", "a:", "  b:", "    x: 1", "  x: 9"),
 			apply:   "$.a.b",
 			applies: []edit.Func{fail("@.x")},
 			err:     "test.yaml:4:8: $.a.b.x: bad",
 		},
-		// A detail at text that a Move created names the Move (fix21 B7).
-		"B7: caller error below a mapping that a Move created": {
+		// A detail at text that a Move created names the Move.
+		"caller error below a mapping that a Move created": {
 			before:  stringtest.LinesLF("o: 0", "a: 1"),
 			applies: []edit.Func{both(move("$.o", "$.n.p"), fail("$.n.q"))},
 			err:     stringtest.JoinLF("test.yaml:2:1: $.n.q: bad", "`-- v1 moves $.o to $.n.p"),
 		},
-		"B7 control: caller error below a mapping that a Set created": {
+		"control: caller error below a mapping that a Set created": {
 			before:  stringtest.LinesLF("o: 0", "a: 1"),
 			applies: []edit.Func{both(at("$.n.p", set(0)), fail("$.n.q"))},
 			err:     stringtest.JoinLF("test.yaml:1:1: $.n.q: bad", "`-- v1 sets $.n.p"),
 		},
 		// A Set over a mapping that a Move created writes over a value
 		// that an edit created. So the detail does not say "from this
-		// value", as after a Set that created the mapping (fix21 F3).
-		"F3: caller error below a mapping that a Set wrote over a mapping that a Move created": {
+		// value", as after a Set that created the mapping.
+		"caller error below a mapping that a Set wrote over a mapping that a Move created": {
 			before: stringtest.LinesLF("o: 0", "a: 1"),
 			applies: []edit.Func{both(
 				both(move("$.o", "$.n.p"), at("$.n", set(map[string]int{"q": 1}))),
@@ -11141,18 +11126,18 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			)},
 			err: stringtest.JoinLF("test.yaml:2:1: $.n.q: bad", "`-- v1 sets $.n"),
 		},
-		"F3: caller error at a scalar that a Set wrote over a mapping that a Move created": {
+		"caller error at a scalar that a Set wrote over a mapping that a Move created": {
 			before:  stringtest.LinesLF("o: 0", "a: 1"),
 			applies: []edit.Func{both(both(move("$.o", "$.n.p"), at("$.n", set(5))), fail("$.n"))},
 			err:     stringtest.JoinLF("test.yaml:2:1: $.n: bad", "`-- v1 sets $.n"),
 		},
-		"F3: error that Doc.Node binds below a mapping that a later Apply set over a mapping that a Move created": {
+		"error that Doc.Node binds below a mapping that a later Apply set over a mapping that a Move created": {
 			before:  stringtest.LinesLF("o: 0", "a: 1"),
 			applies: []edit.Func{move("$.o", "$.n.p"), at("$.n", set(map[string]int{"p": 3}))},
 			bind:    "$.n.p",
 			bound:   stringtest.JoinLF("test.yaml:2:1: $.n.p: bad", "`-- v2 sets $.n"),
 		},
-		"F3 control: caller error below a mapping that a Set wrote over a mapping that a Set created": {
+		"control: caller error below a mapping that a Set wrote over a mapping that a Set created": {
 			before: stringtest.LinesLF("o: 0", "a: 1"),
 			applies: []edit.Func{both(
 				both(at("$.n.p", set(0)), at("$.n", set(map[string]int{"q": 1}))),
@@ -11160,7 +11145,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			)},
 			err: stringtest.JoinLF("test.yaml:1:1: $.n.q: bad", "`-- v1 sets $.n"),
 		},
-		"F3 control: caller error below a mapping that a Set wrote over a mapping that a Move moved": {
+		"control: caller error below a mapping that a Set wrote over a mapping that a Move moved": {
 			before: stringtest.LinesLF("o:", "  x: 1", "a: 1"),
 			applies: []edit.Func{both(
 				both(move("$.o", "$.n.p"), at("$.n.p", set(map[string]int{"q": 1}))),
@@ -11171,8 +11156,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		// A Move writes the bracket of a flow collection that it puts into
 		// a flow mapping for the key that held the collection. The value
 		// that a Set writes there still stands for the user's value, as in
-		// a block mapping (fix21 C4).
-		"C4: caller error below a mapping that a Set wrote over a flow sequence moved into a flow mapping": {
+		// a block mapping.
+		"caller error below a mapping that a Set wrote over a flow sequence moved into a flow mapping": {
 			before: stringtest.LinesLF("o: [1]", "t: {a: 1}"),
 			applies: []edit.Func{both(
 				both(move("$.o", "$.t.b"), at("$.t.b", set(map[string]int{"q": 1}))),
@@ -11180,7 +11165,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			)},
 			err: stringtest.JoinLF("test.yaml:1:1: $.t.b.q: bad", "`-- v1 sets $.t.b from this value"),
 		},
-		"C4: engine error below a mapping that a Set wrote over a flow mapping moved into a flow mapping": {
+		"engine error below a mapping that a Set wrote over a flow mapping moved into a flow mapping": {
 			before: stringtest.LinesLF("o: {x: 1}", "t: {a: 1}"),
 			applies: []edit.Func{both(
 				both(move("$.o", "$.t.b"), at("$.t.b", set(map[string]int{"q": 1}))),
@@ -11190,13 +11175,13 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"test.yaml:1:1: $.o: "+engine, report, "|-- v1 sets $.t.b from this value", "`-- v1 sets $.t.b.q",
 			),
 		},
-		"C4: error that Doc.Node binds below a mapping that a later Apply set over a flow mapping moved into a flow mapping": {
+		"error that Doc.Node binds below a mapping that a later Apply set over a flow mapping moved into a flow mapping": {
 			before:  stringtest.LinesLF("o: {x: 1}", "t: {a: 1}"),
 			applies: []edit.Func{move("$.o", "$.t.b"), at("$.t.b", set(map[string]int{"q": 1}))},
 			bind:    "$.t.b.q",
 			bound:   stringtest.JoinLF("test.yaml:1:1: $.t.b.q: bad", "`-- v2 sets $.t.b from this value"),
 		},
-		"C4 control: caller error below a mapping that a Set wrote over a flow sequence moved into a block mapping": {
+		"control: caller error below a mapping that a Set wrote over a flow sequence moved into a block mapping": {
 			before: stringtest.LinesLF("o: [1]", "t:", "  a: 1"),
 			applies: []edit.Func{both(
 				both(move("$.o", "$.t.b"), at("$.t.b", set(map[string]int{"q": 1}))),
@@ -11204,7 +11189,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			)},
 			err: stringtest.JoinLF("test.yaml:1:1: $.t.b.q: bad", "`-- v1 sets $.t.b from this value"),
 		},
-		"C4 control: caller error below a mapping that a Set wrote over a flow mapping moved within a flow mapping": {
+		"control: caller error below a mapping that a Set wrote over a flow mapping moved within a flow mapping": {
 			before: stringtest.LinesLF("t: {o: {x: 1}, a: 1}"),
 			applies: []edit.Func{both(
 				both(move("$.t.o", "$.t.k"), at("$.t.k", set(map[string]int{"q": 1}))),
@@ -11212,19 +11197,19 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			)},
 			err: stringtest.JoinLF("test.yaml:1:5: $.t.k.q: bad", "`-- v1 sets $.t.k from this value"),
 		},
-		"C4 control: caller error at a flow sequence moved into a flow mapping": {
+		"control: caller error at a flow sequence moved into a flow mapping": {
 			before:  stringtest.LinesLF("o: [1]", "t: {a: 1}"),
 			applies: []edit.Func{both(move("$.o", "$.t.b"), fail("$.t.b"))},
 			err:     "test.yaml:1:1: $.t.b: bad",
 		},
-		"B7: rename to a key that a Move wrote from a key that a Set created": {
+		"rename to a key that a Move wrote from a key that a Set created": {
 			before: stringtest.LinesLF("o: 0", "m:", "  a: 1"),
 			applies: []edit.Func{both(
 				both(at("$.m.x", set(1)), move("$.m.x", "$.m.y")),
 				rename("$.m.a", "y"),
 			)},
 			// The key that the Move wrote keeps the writer of the key that
-			// the Set created (fix24 G24-1).
+			// the Set created.
 			err: stringtest.JoinLF(
 				`test.yaml:3:3: $.m.a~: v1 renames "a" to "y", which already exists`,
 				`|-- 2:1: $.m: "y" is defined here`,
@@ -11233,7 +11218,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 renames $.m.a to \"y\"",
 			),
 		},
-		"G23-1: engine error at a key of the user that a Move writes": {
+		"engine error at a key of the user that a Move writes": {
 			before:  stringtest.LinesLF("m:", "  k: 1"),
 			applies: []edit.Func{move("$.m.k", "$.m.'x\xffy'")},
 			err: stringtest.JoinLF(
@@ -11242,7 +11227,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 moves $.m.k to $.m.x\ufffdy",
 			),
 		},
-		"G23-1: engine error at a key of the user that a Move writes into a mapping that it creates": {
+		"engine error at a key of the user that a Move writes into a mapping that it creates": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  k: 1"),
 			applies: []edit.Func{move("$.m.k", "$.n.'x\xffy'")},
 			err: stringtest.JoinLF(
@@ -11252,9 +11237,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			),
 		},
 		// The key of a moved empty value stands for the value, which the
-		// user wrote. So a Set at its new place replaces that value (fix23
-		// G23-4).
-		"G23-4: engine error at an empty value that an earlier Apply moved": {
+		// user wrote. So a Set at its new place replaces that value.
+		"engine error at an empty value that an earlier Apply moved": {
 			before:  stringtest.LinesLF("a:", "b: 1"),
 			applies: []edit.Func{move("$.a", "$.nn.p"), at("$.nn.p", set(misread))},
 			err: stringtest.JoinLF(
@@ -11263,7 +11247,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 sets $.nn.p from this value",
 			),
 		},
-		"G23-4 control: user error at an empty value that an earlier Apply moved": {
+		"control: user error at an empty value that an earlier Apply moved": {
 			before:  stringtest.LinesLF("a:", "b: 1"),
 			applies: []edit.Func{move("$.a", "$.nn.p"), at("$.nn.p", set(dupMap))},
 			err: stringtest.JoinLF(
@@ -11272,7 +11256,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 sets $.nn.p from this value",
 			),
 		},
-		"G23-4: Set through a node at an empty value that an earlier Apply moved, after a removal": {
+		"Set through a node at an empty value that an earlier Apply moved, after a removal": {
 			// The node lost its place. So the problem binds where an error
 			// at the place of the removal bound before it ran, at the key
 			// of a.
@@ -11285,8 +11269,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		},
 		// No token of the text is the place of a merge key. So a Set of
 		// one below the root binds at the site of the mapping that holds
-		// it, as a place that the text does not hold does (fix23 G23-5).
-		"G23-5: engine error at a merge key written in place": {
+		// it, as a place that the text does not hold does.
+		"engine error at a merge key written in place": {
 			before:  stringtest.LinesLF("m:", "  <<: {a: 1}", "b: 1"),
 			applies: []edit.Func{at("$.m.<<", set(misread))},
 			err: stringtest.JoinLF(
@@ -11295,7 +11279,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 sets $.m.<<",
 			),
 		},
-		"G23-5: engine error at a merge key that reads an alias": {
+		"engine error at a merge key that reads an alias": {
 			before:  stringtest.LinesLF("s: &s {a: 1}", "m:", "  <<: *s", "  b: 2"),
 			applies: []edit.Func{at("$.m.<<", set(misread))},
 			err: stringtest.JoinLF(
@@ -11304,7 +11288,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 sets $.m.<<",
 			),
 		},
-		"G23-5: engine error at a merge key of a flow mapping": {
+		"engine error at a merge key of a flow mapping": {
 			before:  stringtest.LinesLF("s: &s {a: 1}", "m: {<<: *s, b: 2}"),
 			applies: []edit.Func{at("$.m.<<", set(misread))},
 			err: stringtest.JoinLF(
@@ -11313,7 +11297,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 sets $.m.<<",
 			),
 		},
-		"G23-5 control: user error at a merge key of a flow mapping": {
+		"control: user error at a merge key of a flow mapping": {
 			before:  stringtest.LinesLF("s: &s {a: 1}", "m: {<<: *s, b: 2}"),
 			applies: []edit.Func{at("$.m.<<", set(dupMap))},
 			err: stringtest.JoinLF(
@@ -11322,12 +11306,12 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 sets $.m.<<",
 			),
 		},
-		"G23-5 control: caller error at a flow mapping with a merge key": {
+		"control: caller error at a flow mapping with a merge key": {
 			before:  stringtest.LinesLF("s: &s {a: 1}", "m: {<<: *s, b: 2}"),
 			applies: []edit.Func{fail("$.m")},
 			err:     "test.yaml:2:1: $.m: bad",
 		},
-		"G23-5 control: user error at a merge key written in place": {
+		"control: user error at a merge key written in place": {
 			before:  stringtest.LinesLF("m:", "  <<: {a: 1}", "b: 1"),
 			applies: []edit.Func{at("$.m.<<", set(dupMap))},
 			err: stringtest.JoinLF(
@@ -11411,8 +11395,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		},
 		// The token of a value that the YAML of a marshaler writes under a
 		// tag stands for the value that it replaces. So a problem at the
-		// value binds where the user wrote the old value (fix24 G24-3).
-		"G24-3: engine error at a tagged scalar that a marshaler wrote over a value of the user": {
+		// value binds where the user wrote the old value.
+		"engine error at a tagged scalar that a marshaler wrote over a value of the user": {
 			before:  stringtest.LinesLF("m:", "  a: 1", "  b: 2"),
 			applies: []edit.Func{at("$.m.b", set(yamlMarshaler("!t x"))), at("$.m.b", set(misread))},
 			err: stringtest.JoinLF(
@@ -11422,24 +11406,24 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 sets $.m.b from this value",
 			),
 		},
-		"G24-3: caller error at a tagged scalar that a marshaler wrote over a value of the user": {
+		"caller error at a tagged scalar that a marshaler wrote over a value of the user": {
 			before:  stringtest.LinesLF("m:", "  a: 1", "  b: 2"),
 			applies: []edit.Func{at("$.m.b", set(yamlMarshaler("!t x"))), fail("$.m.b")},
 			bind:    "$.m.b",
 			err:     stringtest.JoinLF("test.yaml:3:6: $.m.b: bad", "`-- v1 sets $.m.b from this value"),
 			bound:   stringtest.JoinLF("test.yaml:3:6: $.m.b: bad", "`-- v1 sets $.m.b from this value"),
 		},
-		"G24-3: caller error at an item that a marshaler wrote as a tag alone": {
+		"caller error at an item that a marshaler wrote as a tag alone": {
 			before:  stringtest.LinesLF("l:", "- 1", "- 2"),
 			applies: []edit.Func{at("$.l[1]", set(yamlMarshaler("!!null\n"))), fail("$.l[1]")},
 			err:     stringtest.JoinLF("test.yaml:3:3: $.l[1]: bad", "`-- v1 sets $.l[1] from this value"),
 		},
-		"G24-3: caller error at a tagged mapping that a marshaler wrote over an item of a flow sequence": {
+		"caller error at a tagged mapping that a marshaler wrote over an item of a flow sequence": {
 			before:  stringtest.LinesLF("l: [0, 1]", "b: 1"),
 			applies: []edit.Func{at("$.l[0]", set(yamlMarshaler("!t {q: 1}\n"))), fail("$.l[0]")},
 			err:     stringtest.JoinLF("test.yaml:1:5: $.l[0]: bad", "`-- v1 sets $.l[0] from this value"),
 		},
-		"G24-3: engine error at a tagged mapping that a marshaler wrote over an item of a flow sequence and a Move took": {
+		"engine error at a tagged mapping that a marshaler wrote over an item of a flow sequence and a Move took": {
 			before: stringtest.LinesLF("l: [0, 1]", "b: 1"),
 			applies: []edit.Func{
 				at("$.l[0]", set(yamlMarshaler("!t {q: 1}\n"))),
@@ -11453,35 +11437,35 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v3 sets $.nn from this value",
 			),
 		},
-		"G24-3 control: caller error at a scalar that a marshaler wrote without a tag": {
+		"control: caller error at a scalar that a marshaler wrote without a tag": {
 			before:  stringtest.LinesLF("m:", "  a: 1", "  b: 2"),
 			applies: []edit.Func{at("$.m.b", set(yamlMarshaler("x"))), fail("$.m.b")},
 			err:     stringtest.JoinLF("test.yaml:3:6: $.m.b: bad", "`-- v1 sets $.m.b from this value"),
 		},
 		// No path selects a << merge key. So a caller error at a path that
 		// names one binds at the site of the mapping that holds it, as the
-		// problems of the edit at that path do (fix24 R24-1).
-		"R24-1: caller error at a path that names a merge key of an alias": {
+		// problems of the edit at that path do.
+		"caller error at a path that names a merge key of an alias": {
 			before:  stringtest.LinesLF("s: &s {a: 1}", "m:", "  <<: *s", "  b: 2"),
 			applies: []edit.Func{fail("$.m.<<")},
 			bind:    "$.m.<<",
 			err:     "test.yaml:2:1: $.m.<<: bad",
 			bound:   "test.yaml:2:1: $.m.<<: bad",
 		},
-		"R24-1: caller error at a path that names a merge key of a mapping": {
+		"caller error at a path that names a merge key of a mapping": {
 			before:  stringtest.LinesLF("m:", "  <<: {a: 1}", "b: 1"),
 			applies: []edit.Func{fail("$.m.<<")},
 			err:     "test.yaml:1:1: $.m.<<: bad",
 		},
-		"R24-1 control: engine error at a path that names a merge key": {
+		"control: engine error at a path that names a merge key": {
 			before:  stringtest.LinesLF("s: &s {a: 1}", "m:", "  <<: *s", "  b: 2"),
 			applies: []edit.Func{at("$.m.<<", set(misread))},
 			err:     stringtest.JoinLF("test.yaml:2:1: $.m: "+engine, report, "`-- v1 sets $.m.<<"),
 		},
 		// The key that a move writes for an item of a flow sequence stands
 		// for the item. Its site names the item, and its writer is the Set
-		// that wrote the item, as before the move (fix24 R24-2, R24-6).
-		"R24-2: engine error below a pair without braces that a Set replaced and a Move took": {
+		// that wrote the item, as before the move.
+		"engine error below a pair without braces that a Set replaced and a Move took": {
 			before: "l: [a: 0]\nb: 1\n",
 			applies: []edit.Func{
 				at("$.l[0]", set(map[string]int{"q": 1})),
@@ -11495,7 +11479,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v3 sets $.nn.zz",
 			),
 		},
-		"R24-2 control: engine error below a pair without braces that a Set replaced": {
+		"control: engine error below a pair without braces that a Set replaced": {
 			before:  "l: [a: 0]\nb: 1\n",
 			applies: []edit.Func{at("$.l[0]", set(map[string]int{"q": 1})), at("$.l[0].zz", set(misread))},
 			err: stringtest.JoinLF(
@@ -11505,7 +11489,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 sets $.l[0].zz",
 			),
 		},
-		"R24-6: engine error at an item of a flow sequence that a Set replaced and a Move took": {
+		"engine error at an item of a flow sequence that a Set replaced and a Move took": {
 			before: stringtest.LinesLF("l: [0, 1]", "b: 1"),
 			applies: []edit.Func{
 				at("$.l[0]", set(map[string]int{"q": 1})),
@@ -11519,7 +11503,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v3 sets $.nn from this value",
 			),
 		},
-		"R24-6: user error at an item of a flow sequence that a Set replaced and a Move took": {
+		"user error at an item of a flow sequence that a Set replaced and a Move took": {
 			before: stringtest.LinesLF("l: [0, 1]", "b: 1"),
 			applies: []edit.Func{
 				at("$.l[0]", set(map[string]int{"q": 1})),
@@ -11533,7 +11517,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v3 sets $.nn from this value",
 			),
 		},
-		"R24-6: caller error at a mapping that a Set wrote in a flow entry and a Move took": {
+		"caller error at a mapping that a Set wrote in a flow entry and a Move took": {
 			// The key that the move writes stands for the key of the user,
 			// so no call wrote its token, as before the move.
 			before: "m: {a: 0, b: 1}\n",
@@ -11544,7 +11528,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			},
 			err: "test.yaml:1:5: $.nn: bad",
 		},
-		"R24-6 control: caller error at an item of a flow sequence that a Set replaced and a Move took": {
+		"control: caller error at an item of a flow sequence that a Set replaced and a Move took": {
 			before: stringtest.LinesLF("l: [0, 1]", "b: 1"),
 			applies: []edit.Func{
 				at("$.l[0]", set(map[string]int{"q": 1})),
@@ -11555,10 +11539,9 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		},
 		// A read in the MarshalYAML method of the value of a Set runs
 		// inside the Set. The problems of the Set name the Set after the
-		// read (fix24 R24-5). The rows of such a read are controls,
-		// because they pass at FIX23. They guard against the regression of
-		// d1b8d652, where the read ended the Set.
-		"R24-5 control: engine error of a Set whose marshaler reads another node": {
+		// read. The rows guard against a regression in which the read ends
+		// the Set.
+		"control: engine error of a Set whose marshaler reads another node": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			applies: []edit.Func{func(ctx context.Context, n *edit.Node) error {
 				return n.At(paths.MustParse("$.a")).Set(ctx, readingMarshaler{
@@ -11567,7 +11550,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			}},
 			err: stringtest.JoinLF("test.yaml:1:4: $.a: "+engine, report, "`-- v1 sets $.a from this value"),
 		},
-		"R24-5 control: user error of a Set whose marshaler reads another node": {
+		"control: user error of a Set whose marshaler reads another node": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			applies: []edit.Func{func(ctx context.Context, n *edit.Node) error {
 				return n.At(paths.MustParse("$.a")).Set(ctx, readingMarshaler{
@@ -11585,8 +11568,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		// value that an edit created does not have a token of the user. So
 		// it binds at the site of the nearest value above it whose token
 		// the user wrote and the edits kept, also after a move took it
-		// elsewhere (fix25 P78, GT2-1).
-		"P78: two keys at a value that an edit created and a Move took": {
+		// elsewhere.
+		"two keys at a value that an edit created and a Move took": {
 			before: stringtest.LinesLF("o: 0", "m:", "  z: 1"),
 			applies: []edit.Func{
 				both(at("$.n.p", set(1)), move("$.n", "$.m.k")),
@@ -11599,7 +11582,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 sets $.m.k.p",
 			),
 		},
-		"P78 control: engine error at a value that an edit created and a Move took": {
+		"control: engine error at a value that an edit created and a Move took": {
 			before: stringtest.LinesLF("o: 0", "m:", "  z: 1"),
 			applies: []edit.Func{
 				both(at("$.n.p", set(1)), move("$.n", "$.m.k")),
@@ -11607,7 +11590,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			},
 			err: stringtest.JoinLF("test.yaml:2:1: $.m: "+engine, report, "|-- v1 sets $.n.p", "`-- v2 sets $.m.k.p"),
 		},
-		"P78 control: caller error at a value that an edit created and a Move took": {
+		"control: caller error at a value that an edit created and a Move took": {
 			before: stringtest.LinesLF("o: 0", "m:", "  z: 1"),
 			applies: []edit.Func{
 				both(at("$.n.p", set(1)), move("$.n", "$.m.k")),
@@ -11615,7 +11598,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			},
 			err: stringtest.JoinLF("test.yaml:2:1: $.m.k.p: bad", "`-- v1 sets $.n.p"),
 		},
-		"P78: two keys at an item that an edit created and a Move took": {
+		"two keys at an item that an edit created and a Move took": {
 			before: stringtest.LinesLF("o: 0", "l:", "- 1"),
 			applies: []edit.Func{
 				both(at("$.n", set(1)), move("$.n", "$.l[1]")),
@@ -11628,7 +11611,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 sets $.l[1]",
 			),
 		},
-		"P78: two keys at a value that a Set created inside the mapping that it wrote over a scalar": {
+		"two keys at a value that a Set created inside the mapping that it wrote over a scalar": {
 			before: stringtest.LinesLF("a: 0", "b: 1"),
 			applies: []edit.Func{
 				at("$.a", set(map[string]any{"x": map[string]int{"y": 1}})),
@@ -11641,7 +11624,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 sets $.a.x.y",
 			),
 		},
-		"P78 control: caller error at a value that a Set created inside the mapping that it wrote over a scalar": {
+		"control: caller error at a value that a Set created inside the mapping that it wrote over a scalar": {
 			before: stringtest.LinesLF("a: 0", "b: 1"),
 			applies: []edit.Func{
 				at("$.a", set(map[string]any{"x": map[string]int{"y": 1}})),
@@ -11649,7 +11632,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			},
 			err: stringtest.JoinLF("test.yaml:1:1: $.a.x.y: bad", "`-- v1 sets $.a from this value"),
 		},
-		"P78: rename to a key that the mapping holds, at a key that an edit created and a Move took": {
+		"rename to a key that the mapping holds, at a key that an edit created and a Move took": {
 			before: stringtest.LinesLF("o: 0", "m:", "  z: 1"),
 			applies: []edit.Func{
 				both(at("$.n", set(map[string]int{"p": 1, "q": 2})), move("$.n", "$.m.k")),
@@ -11664,7 +11647,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 renames $.m.k.p to \"q\"",
 			),
 		},
-		"P78 control: move to a key that the mapping holds, at a key that an edit created and a Move took": {
+		"control: move to a key that the mapping holds, at a key that an edit created and a Move took": {
 			before: stringtest.LinesLF("o: 0", "m:", "  z: 1"),
 			applies: []edit.Func{
 				both(at("$.n", set(map[string]int{"p": 1, "q": 2})), move("$.n", "$.m.k")),
@@ -11676,7 +11659,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 moves $.m.k.p to $.m.k.q",
 			),
 		},
-		"P78: engine error of a rename at a key that a Set created inside the mapping that it wrote over a scalar": {
+		"engine error of a rename at a key that a Set created inside the mapping that it wrote over a scalar": {
 			before: stringtest.LinesLF("a: 0", "b: 1"),
 			applies: []edit.Func{
 				at("$.a", set(map[string]int{"w": 1, "x": 2})),
@@ -11691,8 +11674,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		},
 		// The key that a move writes for an item of a flow sequence keeps
 		// the writer of the token of the item. A problem at the key itself
-		// names that writer too (fix25 P79, GT2-2).
-		"P79: rename to a key that the mapping holds, at a key that a Move wrote for an item that a Set wrote": {
+		// names that writer too.
+		"rename to a key that the mapping holds, at a key that a Move wrote for an item that a Set wrote": {
 			before: stringtest.LinesLF("l: [0, 1]", "b: 2"),
 			applies: []edit.Func{
 				at("$.l[0]", set(map[string]int{"q": 1})),
@@ -11706,7 +11689,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 renames $.n to \"b\"",
 			),
 		},
-		"P79: move to a key that the mapping holds, at a key that a Move wrote for an item that a Set wrote": {
+		"move to a key that the mapping holds, at a key that a Move wrote for an item that a Set wrote": {
 			before: stringtest.LinesLF("l: [0, 1]", "b: 2"),
 			applies: []edit.Func{
 				at("$.l[0]", set(5)),
@@ -11718,7 +11701,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 moves $.n to $.b",
 			),
 		},
-		"P79: repeated key at a key that a Move wrote for an item that a Set wrote": {
+		"repeated key at a key that a Move wrote for an item that a Set wrote": {
 			before: stringtest.LinesLF("l: [0, 1]", "b: 2"),
 			dup:    true,
 			applies: []edit.Func{
@@ -11734,7 +11717,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 renames $.n to \"b\"",
 			),
 		},
-		"P79 control: rename to a key that the mapping holds, at a key that a Move wrote for an item of the user": {
+		"control: rename to a key that the mapping holds, at a key that a Move wrote for an item of the user": {
 			before:  stringtest.LinesLF("l: [0, 1]", "b: 2"),
 			applies: []edit.Func{both(move("$.l[0]", "$.n"), rename("$.n", "b"))},
 			err: stringtest.JoinLF(
@@ -11745,18 +11728,18 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			),
 		},
 		// A decode of the user's text that fails while a call runs names
-		// the call, as every other problem of the call does (fix25 P79).
-		"P79: decode error of the user's text while a Set runs": {
+		// the call, as every other problem of the call does.
+		"decode error of the user's text while a Set runs": {
 			before:  stringtest.LinesLF("a: !!bool x", "b: 1"),
 			applies: []edit.Func{at("$.b", set(2))},
 			err:     stringtest.JoinLF(`test.yaml:1:11: $.a: cannot convert "x" to boolean`, "`-- v1 sets $.b"),
 		},
-		"P79 control: decode error of the user's text after the last call": {
+		"control: decode error of the user's text after the last call": {
 			before:  stringtest.LinesLF("a: !!bool x", "b: 1"),
 			applies: []edit.Func{func(context.Context, *edit.Node) error { return nil }},
 			err:     `test.yaml:1:11: $.a: cannot convert "x" to boolean`,
 		},
-		// A problem of a read names the read too (P74).
+		// A problem of a read names the read too.
 		"read of a missing key": {
 			before:  stringtest.LinesLF("a: 1", "b: 2"),
 			applies: []edit.Func{decode("$.zz")},
@@ -14481,8 +14464,7 @@ func TestWithProtected(t *testing.T) {
 		},
 		"set through an alias": {
 			// The problem binds at the token that the call reaches, under
-			// the path of the value that holds it in the user's text
-			// (fix19 P56).
+			// the path of the value that holds it in the user's text.
 			before:    shared,
 			protected: version,
 			path:      otherVersion,
@@ -14547,14 +14529,13 @@ func TestWithProtected(t *testing.T) {
 			fn: func(ctx context.Context, n *edit.Node) error {
 				return n.Set(ctx, map[string]any{"kind": "x"})
 			},
-			// The problem binds where a problem at $.a binds, at its value
-			// (fix20 G2-3).
+			// The problem binds where a problem at $.a binds, at its
+			// value.
 			err: "test.yaml:1:4: $.a: cafe.jacobcolvin.com/v1 sets $.a, which creates the protected value $.a.kind",
 		},
 		"set of a protected path that the text lacks": {
 			// The call creates the place, so the problem binds at the
-			// nearest value above it that the user wrote, under its path
-			// (fix19 G1-1).
+			// nearest value above it that the user wrote, under its path.
 			before:    "a: 1\n",
 			protected: []paths.Path{paths.Doc().Child("kind")},
 			path:      paths.Doc().Child("kind"),
@@ -14612,8 +14593,7 @@ func TestWithProtected(t *testing.T) {
 			path:      paths.Doc().Child("a"),
 			fn:        func(_ context.Context, n *edit.Node) error { return n.SetKey("kind") },
 			// The problem binds where a problem at $.a binds, at its
-			// value, as the refusal of a rename of a protected value does
-			// (fix20 G2-3).
+			// value, as the refusal of a rename of a protected value does.
 			err: "test.yaml:1:4: $.a: cafe.jacobcolvin.com/v1 renames $.a to \"kind\", " +
 				"which creates the protected value $.kind",
 		},
@@ -14761,8 +14741,7 @@ func TestWithProtected_Spellings(t *testing.T) {
 		},
 		"set through an alias of a value that a mapping hides": {
 			// The problem binds at the token that the call reaches, under
-			// the path of the value that holds it in the user's text
-			// (fix19 P56).
+			// the path of the value that holds it in the user's text.
 			before:    shadowed,
 			protected: []paths.Path{md.Child("version")},
 			path:      md.Child("version"),
@@ -14841,8 +14820,7 @@ func TestWithProtected_Spellings(t *testing.T) {
 		},
 		"set through the alias": {
 			// The problem binds at the token that the call reaches, under
-			// the path of the value that holds it in the user's text
-			// (fix19 P56).
+			// the path of the value that holds it in the user's text.
 			before: aliased,
 			path:   md.Child("version"),
 			fn:     func(ctx context.Context, n *edit.Node) error { return n.Set(ctx, "v2") },
@@ -14851,8 +14829,7 @@ func TestWithProtected_Spellings(t *testing.T) {
 		},
 		"set through the merge key": {
 			// The problem binds at the token that the call reaches, under
-			// the path of the value that holds it in the user's text
-			// (fix19 P56).
+			// the path of the value that holds it in the user's text.
 			before: merged,
 			path:   md.Child("version"),
 			fn:     func(ctx context.Context, n *edit.Node) error { return n.Set(ctx, "v2") },

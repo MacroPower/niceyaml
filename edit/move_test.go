@@ -49,7 +49,7 @@ func TestNode_Move(t *testing.T) {
 			// The path meets the flow collection at its second step. So
 			// the Move fails there before it checks its target. The target
 			// changes the keys of the root, whose merge key comes first in
-			// the text (P38).
+			// the text.
 			before: stringtest.LinesLF("<<: {k: 1}", "r1:", "  x: {a: 1, # c", "    b: 2}"),
 			moves:  [][2]paths.Path{{paths.MustParse("$.r1.x.b"), paths.MustParse("$.z")}},
 			err: "test.yaml:3:6: $.r1.x: cafe.jacobcolvin.com/v1 moves $.r1.x.b to $.z, which reaches a flow " +
@@ -58,7 +58,7 @@ func TestNode_Move(t *testing.T) {
 		"entry below an explicit key to a new key of a mapping whose merge key comes first": {
 			// The path meets the explicit key at its first step. So the
 			// Move fails there before it checks its target, though the
-			// merge key of the target comes first in the text (P38).
+			// merge key of the target comes first in the text.
 			before: stringtest.LinesLF("r0:", "  <<: {d: 2}", "? r1", ": {k: x}"),
 			moves:  [][2]paths.Path{{paths.MustParse("$.r1.k"), paths.MustParse("$.r0.z")}},
 			err: "test.yaml:3:1: $.r1: cafe.jacobcolvin.com/v1 moves $.r1.k to $.r0.z, which reaches an entry with an " +
@@ -76,7 +76,7 @@ func TestNode_Move(t *testing.T) {
 		},
 		"entry with an explicit key to a flow mapping with a comment before it": {
 			// The first step of the path meets the explicit key, and the
-			// target meets the flow collection at its second step (P38).
+			// target meets the flow collection at its second step.
 			before: stringtest.LinesLF("a:", "  b: {p: 1, # c", "    q: 2}", "? e", ": 1", "z: 0"),
 			moves:  [][2]paths.Path{{paths.MustParse("$.e"), paths.MustParse("$.a.b.r")}},
 			err: "test.yaml:4:1: $.e: cafe.jacobcolvin.com/v1 moves $.e to $.a.b.r, which reaches an entry with an " +
@@ -92,7 +92,7 @@ func TestNode_Move(t *testing.T) {
 		"entry through a merge key to a pair without braces before it": {
 			// The path looks a up through the merge key at its first step.
 			// So the Move fails there, though the pair of the target comes
-			// first in the text (P38).
+			// first in the text.
 			before: stringtest.LinesLF("r2: [a: 1]", "<<: {a: 1}"),
 			moves:  [][2]paths.Path{{paths.MustParse("$.a"), paths.MustParse("$.r2[0].z")}},
 			err: "test.yaml:2:1: $: cafe.jacobcolvin.com/v1 moves $.a to $.r2[0].z, which goes through a merge key " +
@@ -169,10 +169,10 @@ func TestNode_Move(t *testing.T) {
 			want:   stringtest.LinesLF("a: x", "c: y", "  # d", "z: |-", "  l1", "  l2"),
 		},
 		"anchored mapping into a merged entry, after which a merge list reads its anchor in place of a copy": {
-			// Sweep case 24152/19354. The path to target looks k up
-			// through the merge key of the root, which merges a sequence
-			// of aliases. So the move fails, and it does not change the
-			// anchor x0, which that sequence and the merge key of r1 read.
+			// The path to target looks k up through the merge key of the
+			// root, which merges a sequence of aliases. So the move fails,
+			// and it does not change the anchor x0, which that sequence
+			// and the merge key of r1 read.
 			before: stringtest.LinesLF("a: &x0", "  d: []", "r1: &x1", "  <<: *x0", "  k: {}", "<<: [*x0, *x1]"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("a"), paths.MustParse("$.k.n")}},
 			err:    "test.yaml:6:1: $: cafe.jacobcolvin.com/v1 moves $.a to $.k.n, which goes through a merge key that merges a sequence of aliases, and cafe does not edit through such a merge key",
@@ -381,14 +381,14 @@ func TestNode_Move(t *testing.T) {
 		},
 		"item to a target that exists": {
 			// The problem is about the key that the move writes for the
-			// "-" that held the value, so it binds at the "-" (fix19 F7).
+			// "-" that held the value, so it binds at the "-".
 			before: stringtest.LinesLF("l:", "  - x", "m:", "  b: 1"),
 			moves:  [][2]paths.Path{{paths.MustParse("$.l[0]"), paths.MustParse("$.m.b")}},
 			err:    "test.yaml:2:3: $.l[0]: cafe.jacobcolvin.com/v1 moves $.l[0] to $.m.b, which already exists",
 		},
 		"item that a move wrote to a target that exists": {
 			// The "-" that the first move wrote binds where the user wrote
-			// the key that held the value (fix19 F7).
+			// the key that held the value.
 			before: stringtest.LinesLF("l:", "  - x", "m:", "  b: 1", "  c: 2"),
 			moves: [][2]paths.Path{
 				{paths.MustParse("$.m.c"), paths.MustParse("$.l[1]")},
