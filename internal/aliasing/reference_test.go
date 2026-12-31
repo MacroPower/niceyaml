@@ -300,6 +300,11 @@ func TestReferenceWeights(t *testing.T) {
 			input: "v: {<<: *m}\n",
 			want:  "1:9: " + ratio,
 		},
+		"alias to an anchor that merges itself": {
+			refs:  []string{"m: &m {<<: *m}\n"},
+			input: "v: *m\n",
+			want:  "1:4: " + ratio,
+		},
 		"anchor beside an anchor around an alias of its name": {
 			refs:  []string{selfLoop + small},
 			input: "v: *d\n",

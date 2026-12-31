@@ -12,9 +12,7 @@
 // document past the limit, it returns a [*RatioError] before a decode
 // reads a node that holds an alias. The error matches
 // [aliaslimit.ErrExcessiveAliasing] and holds the alias that repeats the
-// most nodes. Where the decoder writes a node out as text, each alias to a
-// scalar copies the text of the scalar. The count therefore weighs such a
-// copy by its length in bytes.
+// most nodes.
 //
 // Every decode of a niceyaml Node runs [CheckDecode], including the decode
 // that the schema validator runs and the decodes of the content and text
@@ -29,28 +27,14 @@
 // that the parser reads. The aliases of a document within those limits can
 // still write out far more text, or nest it far deeper.
 //
-// The readers that write such text count it as they write it. So the
-// Budget bounds the text that a read writes and not every alias of the
-// document. The decoder counts the text that it hands to the values that
-// read text. It fails at the outermost alias whose text passes a bound. A
-// niceyaml merge of layers counts the text that it writes for the aliases
-// of each layer in the same way. Either failure is an [*ExpansionError].
+// The decoder and a niceyaml merge of layers count the text against the
+// Budget as they write it. Either one fails with an [*ExpansionError] when
+// the text passes a bound.
 //
 // [CheckDecode] and [CheckDecodeText] read through an alias that only a
 // reference document of the decode resolves, such as one of
-// niceyaml.WithReferences. The alias counts what the anchor of its name
-// holds in the reference documents, and [ReferenceWeights] keeps that
-// weight for every document that reads them. For the alias limit, a
-// document thus gets the verdict that it gets with the reference anchors
-// that it reaches defined inside it. A document that reaches a loop of
-// names among the reference anchors is past the limit instead. An alias of
-// a name that several reference anchors share weighs the anchor that a
-// decode reads for it. ReferenceWeights describes what a loop and a shared
-// name weigh.
-//
-// The text of an alias that reads a reference anchor counts against the
-// Budget where a reader writes it, with the text of each alias inside the
-// anchor.
+// niceyaml.WithReferences. [ReferenceWeights] describes what such an alias
+// weighs.
 //
 // The source of a document can turn the limit and the Budget off for all
 // of these readers with niceyaml.WithAliasLimit. Both checks then pass

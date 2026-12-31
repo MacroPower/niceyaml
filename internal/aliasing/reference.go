@@ -16,71 +16,21 @@ import (
 // [CheckDecodeText] weigh such an alias by the weight of its name.
 //
 // The weight of a name holds the number of nodes that one alias of the
-// name repeats, for each way that the decoder reads it. An alias under a
-// reference anchor reads the reference documents by name too, so the
-// weight of the anchor includes the weight of that name.
-//
-// The count of a document also adds one read of each anchor that its
-// aliases reach, as the definition of an anchor counts in its own
-// document. The weight holds what that read adds, with the anchors inside
-// the anchor. The aliases of a document can reach an anchor and an anchor
-// inside it. The document then counts only the read of the outer anchor,
-// so each node of the reference documents counts once.
-//
-// The first function that [NewReferenceWeights] takes finds the anchor
-// that the decoder reads for a name. Every alias that the reference
-// documents resolve reads that anchor, an alias inside a reference
-// document too. So the weight of the name is the weight of that anchor.
-// Where the reference documents define a name more than once, the weight
-// thus counts only the anchor that the decoder reads. The second function
-// finds the node that an alias of the name reads. Where a tag comes before
-// the anchor, as in `!!str &k 5`, that node is the tag right above the
-// anchor. The weight of the name then counts the tag. The count of an
-// alias of such an anchor in its own document counts the tag the same way.
+// name repeats. An alias under a reference anchor reads the reference
+// documents by name too, so the weight of the anchor includes the weight
+// of that name. Where the reference documents define a name more than
+// once, its weight counts only the anchor that the decoder reads.
 //
 // The anchors of reference documents can reach each other by name in a
 // loop, as `&x [*y]` and `&y [*x]` do. An anchor that holds an alias of
-// its own name, as `&m {k: *m}` does, is a loop of one name. The content
-// that an alias of such a name stands for does not end. An alias that
-// closes a loop of names therefore weighs [aliaslimit.CountCap], and a
-// document whose aliases reach the loop is past the limit.
-//
-// A decode ends at a loop of one name, whatever its target. In `&m {k:
-// *m}`, the alias is a value inside a collection of the anchor, and an
-// item of a sequence reads the same way. A decode into any or into a Go
-// type takes such an alias as null, a recursive Go type included. A `<<`
-// merge of the anchor does the same, and a decode into a type that reads
-// text writes the alias out as null. The alias can be the value of a `<<`
-// merge key inside the anchor of its own name, as in `&m {<<: *m}`. The
-// decode then fails with an error that says the merge key loops back to
-// its own anchor, in one file too.
-//
-// Where the anchor holds the alias itself, as `&e !t *e` does, a decode
-// takes the alias as null too. A decode of that anchor into a Go map,
-// struct, slice, or array reads the zero value of the type. A pointer to
-// one of them reads nil. A `<<` merge of the anchor fails with an error
-// that says the merge key loops back to its own anchor.
-//
-// The weights hold one verdict for every loop of one name, so a document
-// that reaches the loop is past the limit for every reader.
-//
-// A decode into any also ends at a loop of more names. It takes an alias
-// as null where it is still reading the anchor of the alias. With x and y,
-// a decode of an alias to x takes the alias *x inside y as null. With `&a
-// {b: &b {k: *a}, c: *b}`, the anchor b of the loop lies inside the anchor
-// a. A decode of an alias to a takes the alias *a under b as null. A
-// decode of an alias to b reads a through the alias *a under b, and it
-// takes the alias *b under a as null. The weights hold one verdict for
-// each of these loops too.
+// its own name, as `&m {k: *m}` does, is a loop of one name. An alias that
+// closes a loop of names weighs [aliaslimit.CountCap]. So a document whose
+// aliases reach a loop is past the limit for every reader, even though a
+// decode without the limit ends at the loop.
 //
 // The weights depend on the reference documents alone, so every document
 // that reads those documents shares them, and a ReferenceWeights weighs
-// each name once. It also keeps what it found under each anchor. The
-// weight of a name whose anchor lies around that anchor takes what it
-// kept. It does not read the nodes under the inner anchor again. A
-// ReferenceWeights thus reads each node of the reference documents a fixed
-// number of times, however deep the anchors nest and however the anchors
-// reach each other.
+// each name once.
 //
 // A ReferenceWeights is safe for concurrent use. A nil ReferenceWeights
 // does not hold any anchors.
@@ -219,7 +169,11 @@ type refWeight struct {
 	repeats bool
 }
 
-// loopWeight is the weight of an alias that closes a loop of names.
+// loopWeight is the weight of an alias that closes a loop of names. The
+// content that such an alias stands for does not end. A decode ends at the
+// loop, because it takes the alias as null or refuses it under a merge
+// key. But what it reads before that depends on its target and on the
+// anchor where it enters the loop. So every loop gets this one weight.
 //
 //nolint:gochecknoglobals // Every counter reads it, and none writes to it.
 var loopWeight = &refWeight{

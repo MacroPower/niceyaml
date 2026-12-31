@@ -40,8 +40,6 @@ type Node interface {
 //
 // A document thus gets the verdict that it gets with those anchors defined
 // inside it, unless the anchors form a loop of names or share a name.
-// Where the reference documents define one anchor name more than once,
-// each alias of the name weighs the anchor that a decode reads for it.
 // ReferenceWeights describes what a loop and a shared name weigh.
 //
 // The count depends on the document and its reference documents alone, so
@@ -122,7 +120,8 @@ func CheckDecodeText(n Node) error {
 // counts the text that it hands to unmarshalers, with each alias written
 // out in full. A merge of layers counts the text that it writes for the
 // aliases of each layer. Each byte of that text counts once, also inside
-// the text of an outer alias.
+// the text of an outer alias. The text of an alias that reads a reference
+// document counts too, with the text of each alias inside its anchor.
 type Budget struct {
 	// Bytes is the most text that the aliases of the document write out,
 	// in bytes, with the indent of each line.
