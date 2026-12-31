@@ -982,7 +982,9 @@ func newDocEncoder(c config) *docEncoder {
 // other fields. Encode keeps the merge of such an anchor when the pointer
 // leads to a struct and the mapping holds every entry that the pointer
 // wrote. It writes the pointer in full when another field replaced one of
-// these entries, or when the pointer leads to a map.
+// these entries, or when the pointer leads to a map. The same rules hold for
+// the pointer of a field tagged `yaml:",inline"` inside the
+// `yaml:",inline,alias"` field.
 //
 // When the pointer wrote a "<<" key, or shares that of an earlier field,
 // another field can replace an entry of that merge. Encode then also writes
@@ -1075,8 +1077,9 @@ func newDocEncoder(c config) *docEncoder {
 // mapping and the struct at the anchor y has the key w too.
 //
 // A decode sets a field tagged `yaml:",inline,alias"` only from a "<<" key
-// that names one alias, and not from plain keys. Encode writes that key for
-// the pointer in the field only when an earlier anchor holds the pointer and
+// that names one alias, and not from plain keys. The same holds for a field
+// tagged `yaml:",inline"` inside that field. Encode writes the key for the
+// pointer in either field only when an earlier anchor holds the pointer and
 // the alias reads its value. When Encode does not write that key, it writes
 // the entries of the value, such as "w: 1" or a merge of a pointer inside
 // the value. The value then might not read back, and Encode does not return
@@ -1092,8 +1095,9 @@ func newDocEncoder(c config) *docEncoder {
 // Encode writes an alias that might read another value in these cases, and it
 // does not return an error for any of them:
 //
-//   - A field tagged `yaml:",inline,alias"` holds the pointer to a struct of
-//     an earlier field tagged `yaml:",inline,anchor"`. Encode writes the
+//   - A field tagged `yaml:",inline,alias"`, or a field tagged
+//     `yaml:",inline"` inside it, holds the pointer to a struct of an
+//     earlier field tagged `yaml:",inline,anchor"`. Encode writes the
 //     merge of the alias also when the mapping of the anchor holds entries
 //     of other fields beside every entry of the pointer. The merge then
 //     brings in those entries too. Such an entry sets a field of the struct

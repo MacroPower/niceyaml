@@ -2110,9 +2110,10 @@ type replacingDoc[P, B, C any] struct {
 // inline alias field as a merge of an alias when the last anchor of the name
 // holds the value of the pointer. It does so also when the mapping of an
 // unnamed inline anchor holds entries of other fields beside every entry of a
-// pointer to a struct. A decode reads the field only from a merge, so the
-// pointer in full reads back as nil. The copy writes it in full when the alias
-// reads another value, and after an inline field with a named anchor.
+// pointer to a struct. The same rule covers the pointer of an inline field
+// inside the inline alias field. A decode reads both fields only from a merge,
+// so the pointer in full reads back as nil. The copy writes it in full when the
+// alias reads another value, and after an inline field with a named anchor.
 func TestEncoderInlineAliasField(t *testing.T) {
 	t.Parallel()
 
@@ -2344,6 +2345,29 @@ func TestEncoderInlineAliasField(t *testing.T) {
 		U *fields    `yaml:",inline,anchor"`
 	}
 
+	type quotaInAlias struct {
+		V struct {
+			P *quota `yaml:",inline"`
+		} `yaml:",inline,alias"`
+	}
+
+	type spareInAlias struct {
+		S *fields      `yaml:"s,anchor=x"`
+		D quotaInAlias `yaml:"d"`
+		U *fields      `yaml:",inline,anchor"`
+	}
+
+	type inAliasField struct {
+		V inlinePointer `yaml:",inline,alias"`
+	}
+
+	type twoInAliasField struct {
+		V struct {
+			P *fields `yaml:",inline"`
+			Q *fields `yaml:",inline"`
+		} `yaml:",inline,alias"`
+	}
+
 	type entryJ struct {
 		J int `yaml:"j"`
 	}
@@ -2387,6 +2411,14 @@ func TestEncoderInlineAliasField(t *testing.T) {
 	m := &map[string]int{"w": 1}
 	dev, prod := &image{Image: "dev:1"}, &image{Image: "prod:1"}
 	zero, one := 0, 1
+
+	var (
+		inQuota quotaInAlias
+		inTwo   twoInAliasField
+	)
+
+	inQuota.V.P = q
+	inTwo.V.P, inTwo.V.Q = p, p
 
 	tcs := map[string]struct {
 		value any
@@ -2985,6 +3017,47 @@ func TestEncoderInlineAliasField(t *testing.T) {
 			want:      "a: &anchor\n  q: 5\nb:\n  d:\n    <<: *anchor\n  s: &s\n    w: 1\n  <<: *s\n",
 			readsBack: true,
 		},
+		"in an inline field inside the field beside an unnamed inline anchor": {
+			value: struct {
+				A sibling      `yaml:"a"`
+				C inAliasField `yaml:"c"`
+			}{
+				A: sibling{V: p, S: 2},
+				C: inAliasField{V: inlinePointer{P: p}},
+			},
+			want:      "a: &anchor\n  w: 1\n  s: 2\nc:\n  <<: *anchor\n",
+			readsBack: true,
+		},
+		"in an inline field inside the field with a repeated name": {
+			value: struct {
+				A *fields      `yaml:"a,anchor=x"`
+				B *fields      `yaml:"b,anchor=x"`
+				C inAliasField `yaml:"c"`
+			}{A: p, B: equal, C: inAliasField{V: inlinePointer{P: p}}},
+			want:      "a: &x\n  w: 1\nb: &x\n  w: 1\nc:\n  <<: *x\n",
+			readsBack: true,
+		},
+		"in an inline field inside the field ahead of a spare unnamed anchor": {
+			value: struct {
+				A unnamedQuota `yaml:"a"`
+				C spareInAlias `yaml:"c"`
+			}{
+				A: unnamedQuota{V: q},
+				C: spareInAlias{S: p2, D: inQuota, U: p2},
+			},
+			want: "a: &anchor\n  q: 5\nc:\n  s: &x\n    w: 2\n" +
+				"  d:\n    <<: *anchor\n  <<: *x\n",
+			readsBack: true,
+		},
+		"in two inline fields inside the field with a repeated name": {
+			value: struct {
+				A *fields         `yaml:"a,anchor=x"`
+				B *fields         `yaml:"b,anchor=x"`
+				C twoInAliasField `yaml:"c"`
+			}{A: p, B: equal, C: inTwo},
+			want:      "a: &x\n  w: 1\nb: &x\n  w: 1\nc:\n  <<: *x\n",
+			readsBack: true,
+		},
 		"merge key of the anchor beside a field with another key": {
 			value: struct {
 				A *fields `yaml:"a,anchor=x"`
@@ -3547,6 +3620,11 @@ func TestEncoderInlineMergeKeys(t *testing.T) {
 		T *mergeFields             `yaml:",inline,alias"`
 		B inlineAnchor             `yaml:"b"`
 		N mergeInline[mergeFields] `yaml:",inline,alias"`
+	}
+
+	type inlineBesideAlias struct {
+		N mergeInline[mergeFields] `yaml:",inline,alias"`
+		U *mergeQuota              `yaml:",inline,alias"`
 	}
 
 	type keyedReuse struct {
@@ -4543,6 +4621,15 @@ func TestEncoderInlineMergeKeys(t *testing.T) {
 				A: first,
 				V: aliasCycle,
 				C: mergeInlineBefore[mergeAliasCycle, *mergeAliasCycle]{V: aliasCycle, U: aliasCycle},
+			},
+			err: twoError,
+		},
+		"pointer with a repeated name in an alias field beside an alias field": {
+			value: mergeReuse[*mergeQuota, inlineBesideAlias]{
+				A: first,
+				V: q,
+				B: p,
+				C: inlineBesideAlias{N: mergeInline[mergeFields]{V: first}, U: q},
 			},
 			err: twoError,
 		},

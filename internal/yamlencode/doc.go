@@ -72,7 +72,9 @@
 // encoder keeps the alias when that anchor holds a deeply equal value of the
 // same type. It also keeps the alias when the anchor is the unnamed inline
 // anchor of the pointer to a struct beside other entries, and no field
-// replaced an entry of the pointer.
+// replaced an entry of the pointer. The same rules hold for the pointer of an
+// inline field inside the field, because a decode reads that pointer only from
+// the merge key too.
 //
 // When the pointer wrote a merge key, or shares that of an earlier field, the
 // encoder does not compare the merged entries. It writes the pointer in full
