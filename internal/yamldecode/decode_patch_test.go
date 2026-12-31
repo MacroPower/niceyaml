@@ -20172,6 +20172,76 @@ func TestUnmarshalerBytesDoubleQuotedTab(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesEscapedQuoteAtLineStart(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml drops the spaces after an escaped quote that opens a line of a
+	// single-quoted scalar, and it reads a line break after that quote as an
+	// empty line. So the text that an unmarshaler gets writes such a scalar
+	// with Go's quoting of its value.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"space after the quote": {
+			src:  "v:\n  k: 'a\n    '' b'\n",
+			want: `k: "a ' b"`,
+		},
+		"line break after the quote": {
+			src:  "v:\n  k: 'a\n    ''\n    b'\n",
+			want: `k: "a ' b"`,
+		},
+		"crlf after the quote": {
+			src:  "v:\r\n  k: 'a\r\n    ''\r\n    b'\r\n",
+			want: `k: "a ' b"`,
+		},
+		"space between the quote and the closing quote": {
+			src:  "v: ['a\n  '' ', 1]\n",
+			want: `["a ' ", 1]`,
+		},
+		"alias": {
+			src:  "a: &x 'a\n  '' b'\nv:\n  k: *x\n",
+			want: `k: "a ' b"`,
+		},
+		"text after the quote": {
+			src:  "v:\n  k: 'a\n    ''b c'\n",
+			want: "k: 'a\n  ''b c'",
+		},
+		"closing quote after the quote": {
+			src:  "v:\n  k: 'a\n    '''\n",
+			want: "k: 'a\n  '''",
+		},
+		"space after a single quote in a double-quoted scalar": {
+			src:  "v:\n  k: \"a\n    ' b\"\n",
+			want: "k: \"a\n  ' b\"",
+		},
+		"space after a quote on the first line": {
+			src:  "v:\n  k: ''' a\n    b'\n",
+			want: "k: ''' a\n  b'",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.EqualValues(t, want.V, stock)
+		})
+	}
+}
+
 func TestUnmarshalerBytesPlainScalarTab(t *testing.T) {
 	t.Parallel()
 

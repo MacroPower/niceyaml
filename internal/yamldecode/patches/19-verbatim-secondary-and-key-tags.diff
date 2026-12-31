@@ -367,7 +367,7 @@
  	f.commentIndent = -1
  	if cm := f.dropped[tk]; cm != nil && f.existsComment {
  		text += cm.Origin
-@@ -874,6 +1090,66 @@
+@@ -874,6 +1090,89 @@
  	f.spent[next] += lineBreaks(cm.Origin)
  }
  
@@ -395,10 +395,11 @@
 +// space for each tab of the blanks right after the closing quote. The
 +// scanner gives those blanks to the scalar, and a colon can follow them,
 +// as in "{'a'\t: 1}". Go-yaml refuses a tab between a quoted key and its
-+// colon. When a tab stands between the quotes of tk, quoteTabs also writes
-+// Go's quoting of the value of tk in place of the scalar. Each escape of
-+// Go's quoting is a YAML escape, so go-yaml reads the value back. The
-+// other blanks and line breaks around the scalar stay.
++// colon. When a tab stands between the quotes of tk, or when
++// blankAfterEscape reports the scalar, quoteTabs also writes Go's quoting of
++// the value of tk in place of the scalar. Each escape of Go's quoting is a
++// YAML escape, so go-yaml reads the value back. The other blanks and line
++// breaks around the scalar stay.
 +func quoteTabs(text string, tk *token.Token) string {
 +	quote := byte('"')
 +	if tk.Type == token.SingleQuoteType {
@@ -410,12 +411,34 @@
 +		return text
 +	}
 +	scalar := text[open : end+1]
-+	if strings.Contains(scalar, "\t") {
++	if strings.Contains(scalar, "\t") || quote == '\'' && blankAfterEscape(scalar) {
 +		scalar = strconv.Quote(tk.Value)
 +	}
 +	rest := text[end+1:]
 +	blanks := len(rest) - len(strings.TrimLeft(rest, " \t"))
 +	return text[:open] + scalar + strings.ReplaceAll(rest[:blanks], "\t", " ") + rest[blanks:]
++}
++
++// blankAfterEscape reports whether a line below the first line of scalar, a
++// single-quoted scalar with its quotes, opens with an escaped quote that a
++// space or a line break follows. Go-yaml reads the text after such a quote as
++// the indent of the line. So it drops the space, and it reads the line break
++// as an empty line. It reads "a 'b" or "a '\nb" for the value "a ' b".
++func blankAfterEscape(scalar string) bool {
++	lines := strings.FieldsFunc(scalar, func(r rune) bool { return r == '\n' || r == '\r' })
++	for i, line := range lines {
++		if i == 0 {
++			continue
++		}
++		body := strings.TrimLeft(line, " \t")
++		rest := strings.TrimLeft(body, "'")
++		// The last line holds the closing quote, so its quotes can end it
++		// without a line break after them.
++		if len(rest) < len(body) && (strings.HasPrefix(rest, " ") || rest == "" && i < len(lines)-1) {
++			return true
++		}
++	}
++	return false
 +}
 +
 +// nameTabs returns text, the origin of the token after the name of an

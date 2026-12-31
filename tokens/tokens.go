@@ -493,6 +493,12 @@ import (
 //     last tab before the line break, and the spaces and tabs before that
 //     tab. So it reads "a: 'b\t\n  c'" as {a: "b\t c"}. The copy reads
 //     {a: "b c"}.
+//   - An escaped quote that opens a line of a single-quoted scalar ends the
+//     indent of that line. The lexer reads the text after the quote as
+//     indent too. So it drops the spaces and tabs there, and it reads a line
+//     break there as an empty line. It reads the value "b ' c" as "b 'c"
+//     when a line break stands before the quote. It reads "b '\nc" when
+//     one stands on each side of it. The copy reads "b ' c" for both.
 //   - A "#" opens a comment only after a space, a tab, or a line break, or
 //     at the start of the source. Outside a plain scalar, the copy reports
 //     a "#" that another rune precedes as an invalid token that runs to

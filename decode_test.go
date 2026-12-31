@@ -20818,6 +20818,20 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "m: ['b\t\n  c']\n",
 			want:  map[string]any{"m": []any{"b c"}},
 		},
+		"space after an escaped quote that opens a line of a single-quoted value": {
+			// Go-yaml drops the space, so it reads "a 'b".
+			input: "v: 'a\n '' b'\n",
+			want:  map[string]any{"v": "a ' b"},
+		},
+		"escaped quote alone on a line of a single-quoted value": {
+			// Go-yaml reads "a '\nb".
+			input: "v: 'a\n ''\n b'\n",
+			want:  map[string]any{"v": "a ' b"},
+		},
+		"space after an escaped quote that opens a line of a single-quoted key": {
+			input: "? 'a\n '' b'\n: 1\n",
+			want:  map[string]any{"a ' b": uint64(1)},
+		},
 		"crlf inside a double-quoted item of a flow sequence": {
 			input: stringtest.LinesCRLF(`m: ["b`, `  c"]`),
 			want:  map[string]any{"m": []any{"b c"}},

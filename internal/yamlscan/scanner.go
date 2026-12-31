@@ -412,6 +412,10 @@ func (s *Scanner) scanSingleQuote(ctx *Context) (*token.Token, error) {
 		} else if idx+1 < len(ctx.src) && ctx.src[idx+1] == '\'' {
 			// '' handle as ' character
 			value = append(value, c)
+			// niceyaml: the quote is text, so it ends the indent of its line.
+			// Upstream drops the white space after it, and it reads a line
+			// break after it as an empty line.
+			isFirstLineChar = false
 			ctx.addOriginBuf(c)
 			idx++
 			s.progressColumn(ctx, 1)

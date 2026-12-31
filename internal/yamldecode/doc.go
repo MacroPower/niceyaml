@@ -115,7 +115,11 @@
 // "!!binary \"aGk=\"" for "!!binary >-\n  aG\n  k=".
 // Go-yaml reads a CRLF between quotes as two line breaks, so it reads "a\nb"
 // where a document holds "a b". So the text writes "\n" for each line break in
-// a quoted scalar, as in "'a\n  b'" for "'a\r\n  b'". The diffs also add the
+// a quoted scalar, as in "'a\n  b'" for "'a\r\n  b'". Go-yaml reads
+// the text after an escaped quote that opens a line of a single-quoted scalar
+// as the indent of the line. It drops a space there, and it reads a line break
+// there as an empty line. So the text writes such a scalar in double quotes, as
+// in "\"a ' b\"" where go-yaml reads "a 'b" or "a '\nb". The diffs also add the
 // options and error types of this package. The tests in decode_patch_test.go
 // pin each case.
 //

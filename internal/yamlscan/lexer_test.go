@@ -7333,6 +7333,52 @@ func TestTokenize_Values(t *testing.T) {
 			input: "a: 'b\tc\n  d\t'",
 			want:  "b\tc d\t",
 		},
+		"space after an escaped quote that opens a line": {
+			// Go-yaml drops the space and reads "a 'b".
+			input: "v: 'a\n '' b'",
+			want:  "a ' b",
+		},
+		"tab after an escaped quote that opens a line": {
+			// Go-yaml drops the tab and reads "a 'b".
+			input: "v: 'a\n ''\tb'",
+			want:  "a '\tb",
+		},
+		"spaces after two escaped quotes that open a line": {
+			// Go-yaml drops the spaces and reads "a ''b".
+			input: "v: 'a\n ''''  b'",
+			want:  "a ''  b",
+		},
+		"space between an escaped quote that opens a line and the closing quote": {
+			// Go-yaml drops the space and reads "a '".
+			input: "v: 'a\n '' '",
+			want:  "a ' ",
+		},
+		"escaped quote alone on a line": {
+			// Go-yaml reads the second line break as an empty line, so it
+			// reads "a '\nb".
+			input: "v: 'a\n ''\n b'",
+			want:  "a ' b",
+		},
+		"escaped quote alone on a line that ends with crlf": {
+			// Go-yaml reads "a\n'\n\nb".
+			input: "v: 'a\r\n ''\r\n b'",
+			want:  "a ' b",
+		},
+		"escaped quote alone on a line above an empty line": {
+			// Go-yaml reads "a '\n\nb".
+			input: "v: 'a\n ''\n\n b'",
+			want:  "a '\nb",
+		},
+		"spaces after an escaped quote on the first line of a scalar": {
+			// Control: go-yaml reads the same text.
+			input: "v: '''  a\n b'",
+			want:  "'  a b",
+		},
+		"spaces after an escaped double quote that opens a line": {
+			// Control: go-yaml reads the same text.
+			input: "v: \"a\n \\\"  b\"",
+			want:  "a \"  b",
+		},
 		"tab before a line break inside a double-quoted scalar": {
 			// Control: go-yaml reads the same text.
 			input: "a: \"b\t\n  c\"",
