@@ -55,8 +55,9 @@ var (
 // decode function counts too, because it can decode the node into any
 // type, including one that reads text.
 //
-// The decoder skips a struct field that is unexported and not embedded, or
-// that a yaml or json tag of "-" leaves out. Those fields do not count. An
+// The decoder skips a struct field that is unexported and not embedded. It
+// also skips a field with a yaml tag of "-", or with a json tag of "-"
+// when the field does not have a yaml tag. Those fields do not count. An
 // UnmarshalYAML method that takes the node does not read text, and the
 // decoder calls it ahead of an UnmarshalText method. The decoder does not
 // reach the fields or elements of a type with such a method, so they do
@@ -82,10 +83,10 @@ func DecodesText(t reflect.Type) bool {
 // DecodesTextWith reports what [DecodesText] reports for a decode with the
 // unmarshalers u. In such a decode, a type that u gives a function counts
 // too. The function gets a decode function, which can decode the node into
-// a type that reads text. A type with an UnmarshalJSON method counts when u
-// turns on UnmarshalJSON methods, because the decoder hands the method the
-// node with each alias in it written out in full. The answer holds for that
-// decode alone, so each call reads t again.
+// a type that reads text. When u turns on UnmarshalJSON methods, a type
+// with such a method counts. The decoder hands the method the node as
+// JSON, with each alias in it written out in full. The answer holds for
+// that decode alone, so each call reads t again.
 func DecodesTextWith(t reflect.Type, u unmarshaler.Options) bool {
 	if u.Empty() {
 		return DecodesText(t)

@@ -3,16 +3,16 @@
 // also holds the [Budget] of the source of the document, which the decoder
 // and the layer merge apply as they write text.
 //
-// The decoder writes out the whole content of an alias that it spells as
-// text, such as an alias used as a key. It also reads a mapping that a
-// merge key brings in again at every merge. A document of a few hundred
-// bytes can therefore take minutes to decode.
+// Where the decoder writes an alias out as text, such as in a key, it
+// writes the whole content of the alias. It also reads the mapping of a
+// merge key again at every merge. A document of a few hundred bytes can
+// therefore take minutes to decode.
 //
-// [CheckDecode] counts what a decode of the whole document reads. It
-// returns a [*RatioError] for a document past the limit before anything
-// decodes a node in it that holds an alias. The error matches
-// [aliaslimit.ErrExcessiveAliasing] and names the alias that repeats the
-// most. Where the decoder writes a node out as text, each alias to a
+// [CheckDecode] counts what a decode of the whole document reads. For a
+// document past the limit, it returns a [*RatioError] before a decode
+// reads a node that holds an alias. The error matches
+// [aliaslimit.ErrExcessiveAliasing] and holds the alias that repeats the
+// most nodes. Where the decoder writes a node out as text, each alias to a
 // scalar copies the text of the scalar. The count therefore weighs such a
 // copy by its length in bytes.
 //
@@ -42,21 +42,23 @@
 // holds in the reference documents, and [ReferenceWeights] keeps that
 // weight for every document that reads them. For the alias limit, a
 // document thus gets the verdict that it gets with the reference anchors
-// that it reaches defined inside it. Reference anchors that form a loop of
-// names are past the limit instead. An alias of a name that several
-// reference anchors share weighs the anchor that a decode reads for it.
-// ReferenceWeights describes what a loop and a shared name weigh.
+// that it reaches defined inside it. A document that reaches a loop of
+// names among the reference anchors is past the limit instead. An alias of
+// a name that several reference anchors share weighs the anchor that a
+// decode reads for it. ReferenceWeights describes what a loop and a shared
+// name weigh.
 //
 // The text of an alias that reads a reference anchor counts against the
 // Budget where a reader writes it, with the text of each alias inside the
 // anchor.
 //
-// The source of a document turns the limit and the Budget off for all of
-// these readers with niceyaml.WithAliasLimit. Both checks then pass every
-// node of the document.
+// The source of a document can turn the limit and the Budget off for all
+// of these readers with niceyaml.WithAliasLimit. Both checks then pass
+// every node of the document.
 //
 // Every Node of a document shares one [State], so a check of each item of
 // a list counts the document once. [StateOf] returns that State. The State
-// holds the [Facts] of the document, its anchors and aliases from one
-// walk. The decode tree and the layer merge read the Facts as well.
+// also holds the [Facts] of the document, which one walk finds about its
+// anchors and aliases. Other readers of the document, such as the decode
+// tree and the layer merge, take the Facts from the State too.
 package aliasing

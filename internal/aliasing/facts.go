@@ -21,8 +21,7 @@ type Facts struct {
 	// to, other than one that a `<<` merge key merges. The decoder reads
 	// such an alias as null.
 	Enclosed map[*ast.AliasNode]bool
-	// The aliases that the decoder reads as null, as [NewFacts] finds
-	// them.
+	// The aliases that count as null, as [NewFacts] describes them.
 	nulls map[*ast.AliasNode]bool
 	// Aliases holds each alias of the document, in document order.
 	Aliases []AliasFact
@@ -57,8 +56,8 @@ type AnchorFact struct {
 	Node *ast.AnchorNode
 	// Name is the name of the anchor, or empty when it does not have one.
 	Name string
-	// Extent holds the offsets of the first and the last token under the
-	// anchor, comments included, as [astnode.Bounds] finds them.
+	// Extent holds the lowest and the highest offset of the tokens under
+	// the anchor, comments included, as [astnode.Bounds] finds them.
 	Extent astnode.Extent
 }
 
@@ -88,11 +87,11 @@ func NewFacts(body ast.Node, r *paths.Resolver) *Facts {
 		// The aliases `<<` merge keys merge.
 		merged = map[*ast.AliasNode]bool{}
 		visit  func(ast.Node) bool
-		// The comment group of the node that the walk visited last, when
-		// that group starts with the comment of the colon above the node,
-		// as [astnode.SplitColonComment] finds it. The token of the group
-		// that [astnode.CommentToken] gives. The walk visits that group
-		// next.
+		// The comment group of the node that the walk visited last, and
+		// the token that [astnode.CommentToken] gives for that node. The
+		// walk visits the group next. It sets both only when the group
+		// starts with the comment of the colon above the node, as
+		// [astnode.SplitColonComment] finds it.
 		colonGroup *ast.CommentGroupNode
 		colonToken *token.Token
 	)
@@ -149,9 +148,10 @@ func NewFacts(body ast.Node, r *paths.Resolver) *Facts {
 			return false
 		}
 
-		// The walk visits the nodes of a collection, not the token that
-		// closes a flow collection or the "-" that opens each entry of a
-		// block sequence, which the node holds beside them.
+		// The walk visits the nodes inside a collection. It does not visit
+		// the token that closes a flow collection or the "-" that opens
+		// each entry of a block sequence, so the switch widens the Extent
+		// to them.
 		widen(node.GetToken())
 
 		switch n := node.(type) {
@@ -186,9 +186,9 @@ func NewFacts(body ast.Node, r *paths.Resolver) *Facts {
 	return f
 }
 
-// alias returns the [AliasFact] of alias, which a `<<` merge key merges
-// when merge is set, and records whether the decoder reads it as null. The
-// open set holds the anchors that the walk is inside.
+// alias returns the [AliasFact] of alias and records whether alias counts
+// as null. With merge set, a `<<` merge key merges alias. The open set
+// holds the anchors that the walk is inside.
 func (f *Facts) alias(alias *ast.AliasNode, merge bool, open map[*ast.AnchorNode]bool) AliasFact {
 	fact := AliasFact{Node: alias, Merge: merge}
 	fact.Name, _ = astnode.Name(alias.Value)

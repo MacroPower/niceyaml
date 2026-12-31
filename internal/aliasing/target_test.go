@@ -82,8 +82,9 @@ type embeddedTime struct {
 	time.Time
 }
 
-// prefixHolder holds a text field. Go-yaml decodes into its fields when
-// another struct embeds it, though its name is unexported.
+// prefixHolder holds a text field. Go-yaml decodes into that field when
+// another struct embeds prefixHolder, although the name of the type is
+// unexported.
 type prefixHolder struct {
 	Addr netip.Prefix
 }
@@ -102,7 +103,8 @@ func (*nodeJSONValue) UnmarshalYAML(ast.Node) error { return nil }
 
 func (*nodeJSONValue) UnmarshalJSON([]byte) error { return nil }
 
-// plainValue has no method, so only a function of a decode reads its text.
+// plainValue does not have a method, so only a function of a decode reads
+// its text.
 type plainValue struct{}
 
 func TestDecodesText(t *testing.T) {
@@ -241,8 +243,8 @@ func TestDecodesText(t *testing.T) {
 			typ: reflect.TypeFor[nodeJSONValue](),
 			u:   unmarshaler.Options{JSON: true},
 		},
-		// The decoder parses a time from its value, though it has an
-		// UnmarshalJSON method.
+		// The decoder parses a time from its value, although the type has
+		// an UnmarshalJSON method.
 		"time under the json option": {
 			typ: reflect.TypeFor[time.Time](),
 			u:   unmarshaler.Options{JSON: true},

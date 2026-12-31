@@ -18,9 +18,9 @@ import (
 	"go.jacobcolvin.com/niceyaml/paths"
 )
 
-// anchoredAliasLevels returns the list [yamltest.AliasLevels] returns for
-// seven levels, but with each alias in a block item under a tag and an
-// anchor of its own, such as `&p1_0 !foo *l0`.
+// anchoredAliasLevels returns the list that [yamltest.AliasLevels] returns
+// for seven levels, with one change. Each alias is a block item under a
+// tag and an anchor of its own, such as `&p1_0 !foo *l0`.
 func anchoredAliasLevels() string {
 	var sb strings.Builder
 
@@ -55,10 +55,10 @@ func anchoredInMapping() string {
 	)
 }
 
-// taggedAliasChain returns the lines of a chain of links tagged aliases.
-// Key a0 holds end, and each later key up to a<links> holds an alias to
-// the key before it under the tag !t. Each key anchors its value under its
-// own name.
+// taggedAliasChain returns the lines of a chain of tagged aliases, where
+// links is the number of aliases. Key a0 holds end. Each later key up to
+// a<links> holds an alias to the key before it, under the tag !t. Each key
+// anchors its value under its own name.
 func taggedAliasChain(end string, links int) string {
 	var sb strings.Builder
 
@@ -93,8 +93,8 @@ func TestCheckDecode(t *testing.T) {
 		"alias to a small sequence": {input: stringtest.LinesLF("s: &s [a, b]", "t: *s")},
 		"aliases to a small mapping in a long sequence": {
 			// Each alias is a node of the document as well as a read of
-			// its anchor, so the 150 aliases add 150 nodes to the 13 the
-			// document holds without them.
+			// its anchor. So the 150 aliases add 150 nodes to the 13 that
+			// the document holds without them.
 			input: stringtest.LinesLF(
 				"base: &b {os: linux, arch: amd64, go: stable, cgo: false}",
 				"matrix: "+yamltest.FlowSequence("*b", 150),
@@ -122,7 +122,7 @@ func TestCheckDecode(t *testing.T) {
 		},
 		"node holding an alias with a bomb outside it": {
 			// The limit applies to the whole document, even where a decode
-			// of the node would read only the anchor it needs.
+			// of the node reads only the anchor that the node needs.
 			input: "k: &k a\n" + yamltest.AliasLevels(7) + yamltest.AliasKey("b", 7) + "c: [*k]\n",
 			path:  paths.Current().Child("c"),
 			err:   aliaslimit.ErrExcessiveAliasing,
@@ -211,7 +211,8 @@ func TestCheckDecode(t *testing.T) {
 			err: aliaslimit.ErrExcessiveAliasing,
 		},
 		"aliases to a string tag over an alias to scalar aliases": {
-			// Each *s writes out k as text, with a copy of a for each *a.
+			// The check counts k as text at each *s, with a copy of a for
+			// each *a.
 			input: stringtest.LinesLF(
 				longScalar,
 				"k: &k "+yamltest.FlowSequence("*a", 50),
@@ -274,10 +275,10 @@ func TestCheckDecode(t *testing.T) {
 			),
 		},
 		"aliases to a tag over an alias to its own anchor in a merge": {
-			// The *b under the tag leads back to b, so b does not resolve,
-			// and each *b in y counts as one unaliased node. The aliases
-			// of k sit right at the limit, so one more aliased node for
-			// each *b in y passes it.
+			// The *b under the tag leads back to b, so *b does not
+			// resolve, and each *b in y counts as one unaliased node. The
+			// aliases of k reach almost the limit, so a count of one
+			// aliased node for each *b in y passes it.
 			input: stringtest.LinesLF(
 				"k: &k",
 				strings.TrimSuffix(yamltest.GenerateLines(100, "  k%d: v"), "\n"),
@@ -321,8 +322,8 @@ func TestCheckDecode(t *testing.T) {
 			err: aliaslimit.ErrExcessiveAliasing,
 		},
 		"aliases to a string tag over an alias to a scalar": {
-			// The decoder converts a again at each *s, so each *s copies
-			// its text.
+			// A decode into a named string type converts a again at each
+			// *s, so each *s copies its text.
 			input: stringtest.LinesLF(
 				longScalar,
 				"s: &s !!str *a",
@@ -332,8 +333,8 @@ func TestCheckDecode(t *testing.T) {
 		},
 		"aliases to a custom tag under a secondary tag directive": {
 			// After a %TAG directive that redefines the "!!" handle, the
-			// decoder writes out the scalar under a "!!" tag as text, so
-			// each *s copies its text.
+			// decoder reads the scalar under a "!!" tag as text, so each
+			// *s copies its text.
 			input: stringtest.LinesLF(
 				"%TAG !! tag:example.com,2000:",
 				"---",
@@ -344,7 +345,8 @@ func TestCheckDecode(t *testing.T) {
 		},
 		"aliases to a custom tag on a sequence under a secondary tag directive": {
 			// A sequence under a "!!" tag of the directive reads as it
-			// does without the tag, so the decoder shares it at each *s.
+			// does without the tag, so the decoder shares its scalar at
+			// each *s.
 			input: stringtest.LinesLF(
 				"%TAG !! tag:example.com,2000:",
 				"---",
@@ -415,7 +417,7 @@ func TestCheckDecode(t *testing.T) {
 		},
 		"aliases to a tag over an alias to a binary scalar": {
 			// A decode shares the bytes under b between the aliases to s,
-			// and the schema validator spells them as text at each.
+			// but the schema validator spells them as text at each.
 			input: stringtest.LinesLF(
 				"b: &b "+binaryScalar,
 				"s: &s !foo *b",
@@ -489,8 +491,8 @@ func TestCheckDecode(t *testing.T) {
 			),
 		},
 		"aliases to a mapping holding an anchored scalar under a string tag": {
-			// Each *base writes out the mapping as text, with a copy of
-			// the scalar under n.
+			// The check counts the mapping as text at each *base, with a
+			// copy of the scalar under n.
 			input: stringtest.LinesLF(
 				anchoredInMapping(),
 				"items: "+yamltest.FlowSequence("!!str *base", 300),
@@ -498,8 +500,8 @@ func TestCheckDecode(t *testing.T) {
 			err: aliaslimit.ErrExcessiveAliasing,
 		},
 		"aliases to a mapping holding an anchored scalar under a string tag of a %TAG handle": {
-			// The directive makes !e!str the tag !!str, so each *base
-			// writes out the mapping as text, as under !!str.
+			// The directive makes !e!str the tag !!str, so the check
+			// counts the mapping as text at each *base, as under !!str.
 			input: "%TAG !e! tag:yaml.org,2002:\n---\n" + stringtest.LinesLF(
 				anchoredInMapping(),
 				"items: "+yamltest.FlowSequence("!e!str *base", 300),
@@ -695,8 +697,8 @@ func TestRatioError(t *testing.T) {
 		text bool
 	}{
 		"alias that reads the chain": {
-			// The use repeats ten times what each alias of the last level
-			// repeats.
+			// The use reads ten aliases of the last level, so it repeats
+			// more nodes than each of them.
 			input: yamltest.AliasLevels(7) + "use: *l7\n",
 			want:  "10:6",
 		},
@@ -729,7 +731,7 @@ func TestRatioError(t *testing.T) {
 			want:  "12:11",
 		},
 		"text of many aliases to a long scalar": {
-			// With the document byte limit off, the text of the aliases
+			// The document byte limit is off, but the text of the aliases
 			// still makes up too much of the read.
 			input: stringtest.LinesLF(longScalar, "kind: "+yamltest.FlowSequence("*a", 500)),
 			opts:  []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(niceyaml.NoLimit)},

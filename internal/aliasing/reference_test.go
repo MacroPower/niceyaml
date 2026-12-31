@@ -67,8 +67,9 @@ func TestReferenceWeights(t *testing.T) {
 	)
 
 	tcs := map[string]struct {
-		// The message of the error under the line and the column of the
-		// alias that it reports, or empty for a document that passes.
+		// The line and the column of the alias that the error reports and
+		// then its message, as placed returns them. Empty for a document
+		// that passes.
 		want string
 		// The document that reads the reference documents of refs.
 		input string
@@ -125,7 +126,7 @@ func TestReferenceWeights(t *testing.T) {
 		"one alias to a large sequence": {
 			// The read of the anchor counts once, as it does in the
 			// document that defines it. One alias thus repeats half of
-			// what the decode reads.
+			// what the check counts.
 			refs:    []string{"d: &d " + yamltest.FlowSequence("x", 5000) + "\n"},
 			input:   "v: *d\n",
 			oneFile: true,
@@ -165,9 +166,9 @@ func TestReferenceWeights(t *testing.T) {
 			oneFile: true,
 		},
 		"alias to the last of a chain of anchors": {
-			// The decoder reads a and b before it reads c. The read of
-			// each of the three anchors counts once, as its definition
-			// does in one file.
+			// A read of c reaches b, and through it a. The read of each of
+			// the three anchors counts once, as its definition does in one
+			// file.
 			refs: []string{stringtest.LinesLF(
 				"a: &a "+yamltest.FlowSequence("x", 100),
 				"b: &b "+yamltest.FlowSequence("*a", 10),
@@ -191,9 +192,9 @@ func TestReferenceWeights(t *testing.T) {
 			oneFile: true,
 		},
 		"text of aliases to a sequence": {
-			// The read of the anchor counts each of its nodes once for the
-			// text of a decode, as its definition does in one file. The
-			// 150 aliases then repeat too large a share of that text.
+			// The read of the anchor counts each of its nodes once, as its
+			// definition does in one file. The 150 aliases repeat too
+			// large a share of the nodes.
 			refs:    []string{wide},
 			input:   "v: " + yamltest.FlowSequence("*d", 150) + "\n",
 			opts:    []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(niceyaml.NoLimit)},
@@ -204,8 +205,8 @@ func TestReferenceWeights(t *testing.T) {
 		"text of an alias to an anchor that repeats a scalar": {
 			// A decode into a value shares the scalar of s between the
 			// aliases inside b. The text of a decode copies the scalar at
-			// each of them, and the read of b counts those copies as the
-			// aliases of one file count.
+			// each of them. The read of b counts those copies, as the
+			// definition of b does in one file.
 			refs: []string{stringtest.LinesLF(
 				"s: &s "+strings.Repeat("x", 150),
 				"b: &b "+yamltest.FlowSequence("*s", 150),
@@ -216,8 +217,8 @@ func TestReferenceWeights(t *testing.T) {
 			oneFile: true,
 		},
 		"alias to a long scalar beside aliases to a sequence": {
-			// The alias *s counts as one node, and the read of the anchor
-			// s counts the text of its scalar once, as its definition does
+			// The alias *s counts as one node. The read of the anchor s
+			// counts the text of its scalar once, as its definition does
 			// in one file. Beside that text, the aliases *d repeat a share
 			// that the limit allows.
 			refs: []string{stringtest.LinesLF(
@@ -376,7 +377,7 @@ func TestReferenceWeights(t *testing.T) {
 		},
 		"one alias to a large last anchor after a small one inside another": {
 			// The decode reads the last anchor d, and that read counts
-			// once, so one alias repeats half of what the decode reads.
+			// once, so one alias repeats half of what the check counts.
 			refs:  []string{"o: &o {d: &d x}\ne: &d " + yamltest.FlowSequence("x", 5000) + "\n"},
 			input: "v: *d\n",
 		},
@@ -459,8 +460,9 @@ func TestReferenceWeights(t *testing.T) {
 			input: "v: *x\n",
 		},
 		"aliases to a small last anchor after a large one inside a hidden anchor": {
-			// The anchor b hides the first anchor o, so no decode reads
-			// the anchor x inside it.
+			// The second anchor o hides the first, and the last anchor x
+			// hides the one inside the first o. So no decode reads the
+			// large anchor x.
 			refs: []string{
 				"a: &o {x: &x " + yamltest.FlowSequence("x", 1000) + "}\nb: &o 1\nc: &x 1\n",
 			},
@@ -521,8 +523,8 @@ func TestReferenceWeights(t *testing.T) {
 			oneFile: true,
 		},
 		"alias to an anchor around an alias to a large anchor inside another": {
-			// The decoder reads d before it reads a, so the read of d
-			// counts once, as its definition does in one file.
+			// A read of a reaches d, so the read of d counts once, as its
+			// definition does in one file.
 			refs:    []string{"d: &d " + yamltest.FlowSequence("x", 5000) + "\na: &a {b: &b [*d]}\n"},
 			input:   "v: *a\n",
 			oneFile: true,

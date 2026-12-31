@@ -84,13 +84,14 @@ func PastLimit(n Node) bool {
 
 // CheckDecodeText returns a [*RatioError] when n holds an alias and
 // aliases make up too much of the text that the decoder writes out for the
-// node. To decode a type with an UnmarshalText method, or one that reads
-// YAML bytes, the decoder writes the node out as text with each alias in
-// full. The count covers the whole document as [CheckDecode] does. It
-// reads every node as text, so each scalar counts one node per byte of its
-// text. A node without an alias passes. So do a nil Node and every node of
-// a document that the limit does not apply to. The document keeps the
-// result of the count, as it keeps the result of CheckDecode.
+// document of n. To decode a type with an UnmarshalText method, or one
+// that reads YAML bytes, the decoder writes the node out as text with each
+// alias in full. The count covers the whole document, as the count of
+// [CheckDecode] does. It reads every node as text, so each scalar counts
+// one node per byte of its text. A node without an alias passes. So do a
+// nil Node and every node of a document that the limit does not apply to.
+// The document keeps the result of the count, as it keeps the result of
+// CheckDecode.
 //
 // An alias that only a reference document resolves writes out the text
 // that the anchor of its name holds there. That text counts against the
@@ -99,7 +100,7 @@ func PastLimit(n Node) bool {
 // A caller that decodes n into a type that [DecodesText] reports runs
 // CheckDecodeText as well as CheckDecode. CheckDecodeText does not apply
 // the [Budget] of the document. The decoder and the layer merge count the
-// text that they write against it.
+// text that they write against the Budget.
 func CheckDecodeText(n Node) error {
 	state := stateOf(n)
 	if state == nil || !state.AliasLimit() || !holdsAlias(n.AST()) {
@@ -118,10 +119,10 @@ func CheckDecodeText(n Node) error {
 // is off.
 //
 // The readers that write the text count it as they write it. The decoder
-// counts the text that it hands to unmarshalers, which reads each alias in
-// full. A merge of layers counts the text that it writes for the aliases
-// of each layer. Each byte of that text counts once, also inside the text
-// of an outer alias.
+// counts the text that it hands to unmarshalers, with each alias written
+// out in full. A merge of layers counts the text that it writes for the
+// aliases of each layer. Each byte of that text counts once, also inside
+// the text of an outer alias.
 type Budget struct {
 	// Bytes is the most text that the aliases of the document write out,
 	// in bytes, with the indent of each line.
@@ -144,8 +145,8 @@ type ExpansionError struct {
 	// Limit is the bound that the text passes, in bytes for the byte bound
 	// and in levels for the depth bound.
 	Limit int
-	// Depth reports that the text passes the depth bound of the Budget and
-	// not its byte bound.
+	// Depth reports whether the text passes the depth bound of the Budget.
+	// When Depth is false, the text passes the byte bound.
 	Depth bool
 }
 
@@ -169,12 +170,12 @@ func (e *ExpansionError) Is(target error) bool {
 // of what a decode of it reads, as [aliaslimit.Excessive] reports. It
 // matches [aliaslimit.ErrExcessiveAliasing].
 type RatioError struct {
-	// Alias is the alias outside the content of every other alias that
-	// repeats the most nodes. When several aliases repeat that count,
-	// Alias is the first of them outside every anchor, such as the value
-	// that reads a chain of anchors, or else the first of them. Counts
-	// stop at [aliaslimit.CountCap], so in a deep enough chain several
-	// aliases repeat the same count.
+	// Alias is the alias of the document that repeats the most nodes. It
+	// is never an alias of a reference document. When several aliases
+	// repeat that count, Alias is the first of them outside every anchor,
+	// such as the value that reads a chain of anchors, or else the first
+	// of them. Counts stop at [aliaslimit.CountCap], so in a deep enough
+	// chain several aliases repeat the same count.
 	Alias *ast.AliasNode
 }
 
@@ -198,9 +199,9 @@ func stateOf(n Node) *State {
 	return StateOf(n)
 }
 
-// checkRead returns the error of what a decode of the document of state
-// reads as mode. It returns a [*RatioError] when the aliases of the
-// document make up too much of the read.
+// checkRead counts what a decode of the document of state reads as mode.
+// It returns a [*RatioError] when the aliases of the document make up too
+// much of the read.
 func checkRead(state *State, mode readMode) error {
 	f := state.Facts()
 
@@ -296,24 +297,25 @@ const (
 // into it.
 //
 // An alias that does not resolve counts as one unaliased node. So does an
-// alias in the nulls set, which holds the aliases that the decoder reads
-// as null, as [NewFacts] finds them in a document. Either kind of alias
-// counts as one node wherever the counter reads it, so the count does not
-// depend on the order of the aliases.
+// alias in the nulls set, which holds the aliases that count as null, as
+// [NewFacts] describes them for a document. Either kind of alias counts as
+// one node wherever the counter reads it, so the count does not depend on
+// the order of the aliases.
 //
 // Where the decoder reads a node into a value, an alias to a scalar counts
 // as one unaliased node, as a shared scalar does in a decoded value. The
-// decoder writes some nodes out as text instead. It does so for a key that
-// is or refers to a mapping, a sequence, or a !!binary scalar. It also
-// does so for the value under a text tag. A text tag is a !!str, !!int,
-// !!bool, or !!binary tag, or a "!!" tag over a scalar after a %TAG
-// directive that redefines the "!!" handle.
+// decoder reads some nodes as text instead. It writes out a key that is or
+// refers to a mapping, a sequence, or a !!binary scalar. It also converts
+// the scalar under a text tag from its text, so the value under such a tag
+// counts as text. A text tag is a !!str, !!int, !!bool, or !!binary tag,
+// or a "!!" tag over a scalar after a %TAG directive that redefines the
+// "!!" handle.
 //
-// Each copy of a scalar in that text costs its length. In that text, a
-// scalar therefore counts one node per byte of its text. An alias to one
-// adds that count to the aliased nodes. The content of an anchor on a
-// scalar counts its bytes too where the counter reads its definition. A
-// scalar written out once therefore weighs what its anchor does.
+// Each copy of a scalar in that text costs its length. A scalar read as
+// text therefore counts one node per byte, and an alias to it adds that
+// count to the aliased nodes. The content of an anchor on a scalar counts
+// its bytes too where the counter reads its definition. A scalar written
+// out once therefore weighs what its anchor does.
 //
 // An alias to a text tag, such as *s for `&s !!str x`, counts the text
 // under the tag even where the decoder reads the alias into a value. Some
@@ -339,10 +341,10 @@ const (
 // in the tree is one of them. The aliased field counts the nodes that the
 // aliases in the tree repeat. The sizes maps hold the size of the content
 // of each alias after the counter has read it, one map for each read mode.
-// A chain of nested aliases therefore costs one read per anchor. The open
-// map holds the content of each alias that the counter is reading. An
-// alias that leads back into that content then counts as one node, and the
-// count ends.
+// A chain of nested aliases therefore costs one read per anchor in each
+// mode. The open map holds the content of each alias that the counter is
+// reading. An alias that leads back into that content then counts as one
+// node, and the count ends.
 //
 // The reached set holds the weight of each name of the reference documents
 // whose anchor the aliases of a document reach, as [treeCounter.reach]
@@ -350,7 +352,7 @@ const (
 // reach has read. After the counter has read the document,
 // [treeCounter.addReached] adds the reads of those anchors to the count.
 // The mode field holds the mode that the document reads as. A counter of a
-// reference anchor has a nil reached set and does not add any.
+// reference anchor has a nil reached set and does not add any reads.
 //
 // A counter of a reference anchor shares the [anchorCounts] of its
 // [ReferenceWeights] in the kept field. It keeps there what it found for
@@ -366,9 +368,9 @@ const (
 // The heaviest field holds the alias of the tree that repeats the most
 // nodes so far, as [RatioError] picks it. The heaviestSize field holds
 // what that alias repeats. The anchored field counts the anchors around
-// the node that the counter reads in the tree, outside the content of
-// every alias. The heaviestAnchored field holds whether an anchor lies
-// around heaviest.
+// the node that the counter reads, but not the anchors that it reads
+// through an alias. The heaviestAnchored field holds whether an anchor
+// lies around heaviest.
 type treeCounter struct {
 	resolver  *paths.Resolver
 	reference func(name string) *refWeight
@@ -392,9 +394,10 @@ type treeCounter struct {
 	heaviestAnchored bool
 }
 
-// newTreeCounter creates a new [*treeCounter] of a tree whose aliases in
-// nulls the decoder reads as null. The counter does not resolve any alias
-// until its caller sets the resolver, the reference function, or both.
+// newTreeCounter creates a new [*treeCounter] of a tree. The set nulls
+// holds the aliases of the tree that count as null. The counter does not
+// resolve any alias until its caller sets the resolver, the reference
+// function, or both.
 func newTreeCounter(nulls map[*ast.AliasNode]bool) *treeCounter {
 	return &treeCounter{
 		nulls:    nulls,
@@ -407,20 +410,19 @@ func newTreeCounter(nulls map[*ast.AliasNode]bool) *treeCounter {
 }
 
 // resolve returns what alias reads. It reports false for an alias that the
-// counter takes as one node. Such an alias does not resolve, or the
-// decoder reads it as null. An alias reads one of two things:
+// counter takes as one node. Such an alias does not resolve, or it counts
+// as null. An alias reads one of two things:
 //
 //   - The content of an anchor of the tree, which is the first result.
 //     That content can be nil.
 //   - The anchor of its name in the reference documents, whose weight is
 //     the second result.
 //
-// An alias that only a reference document resolves reads the weight of
-// that name. Where a tag lies on the way, as in `&a !!str *b`, the alias
-// reads the tag as content. The counter resolves the alias under the tag
-// when it reads that content. Where a tag comes before the anchor, as in
-// `!!str &a 5`, the alias reads that tag too, as
-// [paths.Resolver.AliasValue] gives it.
+// Where a tag lies on the way, as in `&a !!str *b`, the alias reads the
+// tag as content. The counter resolves the alias under the tag when it
+// reads that content. Where a tag comes before the anchor, as in `!!str &a
+// 5`, the alias reads that tag too, as [paths.Resolver.AliasValue] gives
+// it.
 func (c *treeCounter) resolve(alias *ast.AliasNode) (ast.Node, *refWeight, bool) {
 	if c.nulls[alias] {
 		return nil, nil, false
@@ -485,9 +487,9 @@ const (
 // tagged aliases thus reads the rest of the chain each time. Every alias
 // on the way leads to the same end of the walk. So deref keeps the result
 // of each alias that it follows, and stops at an alias that it has kept.
-// It keeps an alias as derefFailed before it follows it. A walk that
-// returns to that alias then fails, as Deref fails for an alias that leads
-// back to itself.
+// It keeps derefFailed for an alias before it follows the alias. A walk
+// that returns to that alias then fails, as Deref fails for an alias that
+// leads back to itself.
 func (c *treeCounter) deref(alias *ast.AliasNode) deref {
 	var (
 		// The aliases that the walk follows, in order.
@@ -500,8 +502,8 @@ func (c *treeCounter) deref(alias *ast.AliasNode) deref {
 	)
 
 	// Sets the target of each alias of untagged to target. Each alias
-	// stays derefFailed until the walk ends, so a walk that passes a tag
-	// and returns to it fails.
+	// keeps derefFailed until the walk ends, so a walk that passes a tag
+	// and returns to the tag fails.
 	reach := func(target ast.Node) {
 		for _, a := range untagged {
 			c.derefs[a] = deref{target: target, end: derefFailed}
@@ -573,8 +575,8 @@ walk:
 	return c.derefs[alias]
 }
 
-// named returns the weight of the anchors that the reference documents
-// hold for the name of alias, or nil when they do not hold one.
+// named returns the weight of the anchor that the reference documents hold
+// for the name of alias, or nil when they do not hold one.
 func (c *treeCounter) named(alias *ast.AliasNode) *refWeight {
 	name, ok := astnode.Name(alias.Value)
 	if !ok || c.reference == nil {
@@ -585,11 +587,12 @@ func (c *treeCounter) named(alias *ast.AliasNode) *refWeight {
 }
 
 // reach records the reference anchor of ref as an anchor that the aliases
-// of a document reach. The decoder reads each such anchor once, before it
-// reads the document. It also reads each anchor that an alias under such
-// an anchor names, so reach records those the same way. The walked set
-// holds each anchor whose aliases reach has read, so it reads the aliases
-// under each reference anchor once for a document.
+// of a document reach. The count of the document adds one read of each
+// such anchor, as [treeCounter.addReached] describes. A read of an anchor
+// also reads each anchor that an alias under it names, so reach records
+// those the same way. The walked set holds each anchor whose aliases reach
+// has read, so reach reads the aliases under each reference anchor once
+// for a document.
 func (c *treeCounter) reach(ref *refWeight) {
 	if c.reached == nil || c.reached[ref] {
 		return
@@ -597,7 +600,8 @@ func (c *treeCounter) reach(ref *refWeight) {
 
 	c.reached[ref] = true
 
-	// A stack keeps a long chain of anchors out of the call stack.
+	// The depth of the call stack does not grow with the length of a chain
+	// of anchors, because the loop keeps the anchors in pending.
 	for pending := []*refAnchor{ref.read}; len(pending) > 0; {
 		last := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
@@ -664,9 +668,9 @@ func (c *treeCounter) addReached() {
 // scalar counts one, or its length in bytes when read as text. A mapping
 // or a sequence counts one plus the count of each key, value, or element
 // in it. An anchor, a tag, or the `?` of an explicit key counts what it
-// wraps. With top set, node lies outside the content of every alias. Then
-// count adds its nodes to distinct and the nodes that its aliases repeat
-// to aliased.
+// wraps. With top set, the counter reads node where the tree writes it and
+// not through an alias. Then count adds its nodes to distinct and the
+// nodes that its aliases repeat to aliased.
 func (c *treeCounter) count(node ast.Node, top bool, mode readMode) int {
 	if astnode.IsNil(node) {
 		return 0
@@ -730,10 +734,10 @@ func (c *treeCounter) entry(entry *ast.MappingValueNode, top bool, mode readMode
 	return aliaslimit.AddCapped(key, c.count(entry.Value, top, mode))
 }
 
-// keyAsText reports whether the decoder writes key out as text. It does so
-// for a key that decodes to neither a string nor a number. Such a key is a
-// mapping, a sequence, or a !!binary scalar, or an alias that refers to
-// one through the aliases that [treeCounter.reaches] follows.
+// keyAsText reports whether the decoder writes the whole value of key out
+// as text. It does so for a mapping, a sequence, or a !!binary scalar, and
+// for an alias that refers to one through the aliases that
+// [treeCounter.reaches] follows.
 func (c *treeCounter) keyAsText(key ast.Node) bool {
 	if astnode.IsNil(key) {
 		return false
@@ -754,10 +758,10 @@ func (c *treeCounter) tagMode(tag *ast.TagNode, mode readMode) readMode {
 
 // isTextTag reports whether node is a text tag. A text tag is a !!str,
 // !!int, !!bool, or !!binary tag, or a "!!" tag over a scalar after a %TAG
-// directive that redefines the "!!" handle. The decoder writes out the
-// value under such a tag as text to convert it. Under a "!!" tag of a %TAG
-// directive, a mapping or a sequence, also through its anchors and
-// aliases, reads as it does without the tag. A verbatim core tag, such as
+// directive that redefines the "!!" handle. The decoder converts the
+// scalar under such a tag from its text. A mapping or a sequence under a
+// "!!" tag of a %TAG directive, also under an anchor or through an alias,
+// reads as it does without the tag. A verbatim core tag, such as
 // "!<tag:yaml.org,2002:int>", reads as its shorthand. So does a tag whose
 // %TAG handle maps to the prefix of the YAML core schema, such as "!e!int"
 // when a directive gives "!e!" the prefix "tag:yaml.org,2002:".
@@ -785,8 +789,9 @@ func (c *treeCounter) isTextTag(node ast.Node) bool {
 // a scalar counts as text there, because an alias to it might copy that
 // text. Elsewhere, such as in an alias to a mapping around the anchor, the
 // decoder reads the anchored scalar as it reads any other. The scalar then
-// counts as mode reads it. An anchor on an alias does not define content
-// of its own, so its alias counts the same as an alias without the anchor.
+// counts as mode reads it. An anchor on an alias, also under a tag, does
+// not define content of its own, so its alias counts the same as an alias
+// without the anchor.
 //
 // A counter of a reference anchor keeps what it found for anchor in its
 // [anchorCounts]. A later count of an anchor around anchor takes that
@@ -835,27 +840,28 @@ func (c *treeCounter) countAnchor(anchor *ast.AnchorNode, top bool, mode readMod
 }
 
 // alias returns the number of nodes that a decode of the alias reads as
-// mode. The number is one for an alias that the decoder reads as null and
-// for an alias to a shared scalar that it does not read as text. Otherwise
-// it is one for the alias itself, plus the size of what the alias refers
-// to. That is the size of a mapping or a sequence, or the length of the
-// text of a scalar read as text.
+// mode. The number is one for an alias that does not resolve or that
+// counts as null, and for an alias to a shared scalar that it does not
+// read as text. Otherwise it is one for the alias itself, plus the size of
+// what the alias refers to. That is the size of a mapping or a sequence,
+// or the length of the text of a scalar read as text.
 //
 // An alias to a text tag reads the text under the tag in either mode. A
 // !!str tag is such a tag, and so is a "!!" tag over a scalar after a %TAG
 // directive that redefines the "!!" handle. An alias that refers to a
 // !!binary scalar under other tags and anchors or through a tagged alias,
-// as [treeCounter.holdsBinary] finds it, reads its text too. Any other
-// alias counts one. An alias to a tag over another alias, as in `&s !foo
-// *k`, refers to what that alias refers to.
+// as [treeCounter.holdsBinary] finds it, reads its text too. Where the
+// decoder reads it into a value, an alias to any other scalar counts one.
+// An alias to a tag over another alias, as in `&s !foo *k`, refers to what
+// that alias refers to.
 //
 // An alias that reads the reference documents counts the size that their
 // [refWeight] holds for mode, by the same rules.
 //
-// With top set, the alias lies outside the content of every other alias.
-// It is then a node of the tree itself. So alias adds one to distinct and
-// adds the size of what the alias repeats to aliased. An alias that reads
-// the reference documents also records their anchors as reached, with
+// With top set, the counter reads the alias where the tree writes it and
+// not through another alias. The method then adds one to distinct and adds
+// the size of what the alias repeats to aliased. For an alias that reads
+// the reference documents, it also records their anchors as reached, with
 // [treeCounter.reach].
 func (c *treeCounter) alias(alias *ast.AliasNode, top bool, mode readMode) int {
 	target, ref, ok := c.resolve(alias)
@@ -908,8 +914,8 @@ func (c *treeCounter) contentSize(target ast.Node, ref *refWeight, mode readMode
 
 // weigh records alias, an alias of the tree that repeats size nodes, as
 // the heaviest when it repeats more nodes than the heaviest so far. On a
-// tie, an alias outside every anchor takes the place of one inside an
-// anchor, and otherwise the earlier alias stays.
+// tie, an alias outside every anchor replaces one inside an anchor. In any
+// other tie, weigh keeps the earlier alias.
 func (c *treeCounter) weigh(alias *ast.AliasNode, size int) {
 	anchored := c.anchored > 0
 
@@ -925,7 +931,7 @@ func (c *treeCounter) weigh(alias *ast.AliasNode, size int) {
 
 // repeats reports whether each alias reads more than a shared scalar where
 // the decoder reads the alias into a value. The alias reads target, the
-// content of an anchor of the tree, or ref, the weight of the anchors of
+// content of an anchor of the tree, or ref, the weight of the anchor of
 // its name in the reference documents. The answer for target depends on
 // target alone, so the counter keeps it. The counter walks the anchors and
 // tags of target once, however many aliases refer to the anchor.
@@ -1021,20 +1027,20 @@ func (t trait) of(node ast.Node) bool {
 
 // reaches reports whether node has the trait want, or the content of an
 // alias that node leads to has it. It follows the alias under the anchors
-// and tags of node to the content of its anchor. It goes on from there in
-// the same way. [paths.Resolver.Deref] stops at a tag. An alias to an
+// and tags of node to the content of its anchor. It continues from there
+// in the same way. [paths.Resolver.Deref] stops at a tag. An alias to an
 // anchor such as `&s !foo *k` therefore gives the tag over *k, and reaches
-// goes on to the content that *k refers to. It stops at an alias that does
-// not resolve, at one that the decoder reads as null, and at one that it
-// has followed before. At an alias that reads the reference documents, it
+// continues to the content that *k refers to. It stops at an alias that
+// does not resolve, at one that counts as null, and at one that it has
+// followed before. At an alias that reads the reference documents, it
 // takes the answer that their [refWeight] holds.
 //
 // For each alias that reaches has followed for want, the traits map of
 // want holds whether the content that the alias leads to has the trait.
 // That answer does not depend on where the walk began. So reaches records
 // it for every alias on the way and stops at an alias that it has
-// recorded. It records an alias as false before it follows it, so a walk
-// that returns to that alias finds false.
+// recorded. It records false for an alias before it follows the alias, so
+// a walk that returns to that alias finds false.
 func (c *treeCounter) reaches(node ast.Node, want trait) bool {
 	if want.of(node) {
 		return true

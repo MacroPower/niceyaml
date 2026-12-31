@@ -15,7 +15,7 @@ import (
 // sequence of 20000 items, as in `&n0 [&n1 [&n2 [x, x, x]]]`. Each run
 // reads a new reference Source, so the check weighs every anchor. The
 // weights keep what they found under each anchor for the anchors around
-// it, so the time per item stays flat as the anchors deepen.
+// it, so the time per item does not grow with the depth of the anchors.
 func BenchmarkReferenceWeights_NestedAnchors(b *testing.B) {
 	const items = 20000
 

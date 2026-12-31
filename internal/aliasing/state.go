@@ -8,17 +8,19 @@ import (
 	"go.jacobcolvin.com/niceyaml/paths"
 )
 
-// StateOf returns the [*State] of the document of n, which must be a
-// *niceyaml.Node, or nil for a nil Node. The niceyaml package sets it when
-// it loads, because this package cannot import niceyaml.
+// StateOf returns the [*State] of the document of n, or nil for a nil
+// Node. It panics unless n is a *niceyaml.Node or the [Node] that niceyaml
+// passes to the checks for one. The niceyaml package sets StateOf when it
+// loads, because this package cannot import niceyaml.
 var StateOf func(n any) *State
 
 // State is what one YAML document keeps for the checks of this package. It
-// holds whether the alias limit applies to the document and the [Budget]
-// of the text that its aliases write out. It also holds the [Facts] of its
-// anchors and aliases, the [ReferenceWeights] of its reference documents,
-// and the result of each count. Every Node of the document shares it, so a
-// check of each item of a list counts the document once.
+// holds the [Budget] of the text that the aliases of the document write
+// out, and whether the alias limit applies to the document. It also holds
+// the [Facts] of its anchors and aliases, the [ReferenceWeights] of its
+// reference documents, and the result of each count. Every Node of the
+// document shares it, so a check of each item of a list counts the
+// document once.
 //
 // Create instances with [NewState].
 type State struct {
@@ -91,8 +93,8 @@ func (s *State) ExcessiveAliasing(count func() error) error {
 
 // ExcessiveTextAliasing returns the error of count, which checks the text
 // that the decoder writes out for the document. The first call runs count,
-// and every later call returns its error. The State keeps it apart from
-// the error of [State.ExcessiveAliasing].
+// and every later call returns its error. The State keeps that error apart
+// from the error of [State.ExcessiveAliasing].
 func (s *State) ExcessiveTextAliasing(count func() error) error {
 	s.textOnce.Do(func() {
 		s.textErr = count()
