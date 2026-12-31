@@ -17,32 +17,10 @@
 //		fmt.Println(escape.Line(problem.Message()))
 //	}
 //
-// # Coverage
-//
-// [Control] replaces the C0 controls, U+0000 through U+001F, and DEL,
-// U+007F, each with its Unicode Control Picture, so an escape reads as "␛"
-// and DEL as "␡". The C1 controls, U+0080 through U+009F, do not have
-// pictures, so each becomes the replacement character, U+FFFD. So does
-// each byte that is not valid UTF-8. A C1 control written as one byte,
-// such as 0x9B, is not valid UTF-8.
-//
-// A display that applies the Unicode bidirectional algorithm, such as a
-// browser that shows a CI log, reorders the runes of a row at an explicit
-// embedding, override, or isolate. A name that holds the right-to-left
-// override U+202E can thus show as another name. The carets under an
-// excerpt then point at what looks like other text. Control replaces the
-// embeddings and overrides, U+202A through U+202E, and the isolates,
-// U+2066 through U+2069, with U+FFFD too. It keeps the implicit direction
-// marks U+200E, U+200F, and U+061C, because right-to-left text needs them.
-// A mark never reorders the letters of left-to-right text, but it can move
-// the digits and punctuation next to it. A name that holds U+200F can thus
-// still show "file-1.yaml" as "file1-.yaml".
-//
-// Each replacement is one rune, so every rune of the text keeps its
-// column. Control does not change any other rune. The runes that it keeps
-// include the other Unicode format characters, such as the zero width
-// space U+200B, and the line and paragraph separators, U+2028 and U+2029.
-// [strconv.Quote] escapes those.
+// [Control] lists the characters that it replaces. They include the
+// bidirectional overrides, which can make a name read as another. Control
+// puts one rune in place of each character, so every other rune of the
+// text keeps its column.
 //
 // # Rows and Tabs
 //

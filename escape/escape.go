@@ -56,8 +56,9 @@ const TabWidth = 4
 // program did not write can thus make a name or a key read as another, so
 // Control replaces those runes. It keeps the implicit direction marks
 // U+200E, U+200F, and U+061C, because right-to-left text needs them. A
-// mark can move the digits and punctuation next to it. It never reorders
-// the letters of left-to-right text.
+// mark never reorders the letters of left-to-right text, but it can move
+// the digits and punctuation next to it. A name that holds U+200F can thus
+// still show "file-1.yaml" as "file1-.yaml".
 //
 // Control does not change any other rune. The runes that it keeps include
 // the other Unicode format characters, such as U+200B, and the line and
