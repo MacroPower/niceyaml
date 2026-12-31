@@ -100,14 +100,25 @@
  }
  
  // inlineSource describes the mapping that decodeStruct builds for an inline
-@@ -330,7 +337,9 @@
- // [ResolveAlias] binds to a null still closes the loop. The entries that
- // a merge of an alias brings in repeat the text of its anchor, so the
- // returned ctx marks their reads as reads through an alias, which charge
+@@ -325,12 +332,15 @@
+ // For an alias, the decoder reads those entries inside the anchor of the
+ // alias. It also reads them inside the anchor of each alias that the anchor
+ // holds in turn. A merge of an alias inside the anchor that it reads closes
+-// a loop, so it fails with a MergeLoopError. The decoder keys each alias
+-// here through mergeAliasKey, so an alias that the resolver from
+-// [ResolveAlias] binds to a null still closes the loop. The entries that
+-// a merge of an alias brings in repeat the text of its anchor, so the
+-// returned ctx marks their reads as reads through an alias, which charge
 -// the text budget of [AliasBudget].
-+// the text budget of [AliasBudget]. The mark keeps the outermost alias of
-+// that text: the alias of the first merge outside the content of every
-+// alias that the decoder follows.
++// a loop, so it fails with a MergeLoopError. The decoder keys each alias here
++// through mergeAliasKey, so an alias that the resolver from [ResolveAlias]
++// binds to a null still closes the loop.
++//
++// The entries that a merge of an alias brings in repeat the text of its
++// anchor. So the returned ctx marks their reads as reads through an alias,
++// which charge the text budget of [AliasBudget]. The mark keeps the outermost
++// alias of that text. That is the alias of the first merge outside the content
++// of every alias that the decoder follows.
  func (d *Decoder) enterMerge(ctx context.Context, node ast.Node) (context.Context, error) {
  	for {
  		alias, ok := nodeContent(node).(*ast.AliasNode)
@@ -133,18 +144,17 @@
  			return d.mapEntries(ctx, n.Value, isMerge)
  		case *ast.AnchorNode:
  			d.anchorNodeMap[d.anchorKey(n)] = d.anchored(n)
-@@ -965,9 +980,38 @@
+@@ -965,9 +980,37 @@
  // than [AliasBudget] allows.
  var ErrAliasBudget = errors.New("aliases repeat more of the document than the alias budget allows")
  
-+// AliasBudgetError is the error of a decode whose text for aliases runs
-+// out the text bound or the depth bound of [AliasBudget]. It matches
-+// [ErrAliasBudget].
++// AliasBudgetError is the error of a decode whose text for aliases passes the
++// text bound or the depth bound of [AliasBudget]. It matches [ErrAliasBudget].
 +type AliasBudgetError struct {
-+	// Alias is the outermost alias whose text the decoder was writing
-+	// when the bound ran out. For the text of a value that the decoder
-+	// reads through an alias, or that a merge of an alias brings in, it is
-+	// the alias that the decoder followed to that value.
++	// Alias is the outermost alias whose text the decoder was writing when the
++	// text passed the bound. The text can also be that of a value that the
++	// decoder reads through an alias, or that a merge of an alias brings in.
++	// Alias is then the alias that the decoder followed to that value.
 +	Alias *ast.AliasNode
 +	// Depth reports that the text passed the depth bound and not the text
 +	// bound.
@@ -165,14 +175,15 @@
 +}
 +
  // tick counts one node that the decoder reads. It returns the error of ctx
- // once ctx has ended, and [ErrAliasBudget] once the decoder has read more
+-// once ctx has ended, and [ErrAliasBudget] once the decoder has read more
 -// nodes through aliases than its budget allows.
-+// nodes through aliases than its budget allows. Once the text of aliases
-+// has run out a bound of the budget, it returns the [*AliasBudgetError]
-+// of that bound.
++// after ctx ends. It returns [ErrAliasBudget] after the decoder reads more
++// nodes through aliases than its budget allows. After the text of aliases
++// passes a bound of the budget, it returns the [*AliasBudgetError] of that
++// bound.
  //
- // The decoder goes on after the error of an element or a field, so the
- // error of tick stays: every later tick returns it, and the decode returns
+ // The decoder continues after the error of an element or a field. So every
+ // later tick returns the error of tick again, and the decode returns that
 @@ -983,7 +1027,7 @@
  	if d.bounded && d.aliasDepth > 0 {
  		d.aliasNodesLeft--
@@ -239,7 +250,7 @@
  		return d.getArrayNode(tag.Value)
  	}
  	arrayNode, ok := node.(ast.ArrayNode)
-@@ -2343,40 +2407,77 @@
+@@ -2343,40 +2407,76 @@
  	})
  }
  
@@ -248,10 +259,10 @@
 -func (d *Decoder) textBudget() *int {
 -	if !d.bounded {
 -		return nil
-+// textAlias returns the alias that the decoder followed to node, when the
-+// text of node repeats the content of that alias: below an alias that the
-+// decoder follows to its anchor, and in an entry that a merge of an alias
-+// brings in. It reports false for any other node.
++// textAlias returns the alias whose content the text of a node repeats when
++// the decoder reads the node with ctx. The text does so below an alias that
++// the decoder follows to its anchor, and in an entry that a merge of an alias
++// brings in. For any other node, textAlias reports false.
 +func (d *Decoder) textAlias(ctx context.Context) (*ast.AliasNode, bool) {
 +	if alias := getAnchorFrame(ctx).mergedAlias(); alias != nil {
 +		return alias, true
@@ -270,12 +281,11 @@
 -// text repeats the anchor, so the decoder takes the rest of the text off
 -// the budget too.
 +// text budget of [AliasBudget], and counts the levels of that text against
-+// its depth bound. Where textAlias reports the text of node as the text of
-+// an alias, the formatter counts each level of node against the depth
-+// bound, and the decoder takes the rest of the text off the text budget.
-+// Once a bound runs out, formatUnmarshalable keeps the
-+// [*AliasBudgetError] of that bound as the error of the decode and
-+// returns it.
++// its depth bound. Where textAlias reports the text of node as the text of an
++// alias, the formatter counts each level of node against the depth bound. The
++// decoder then takes the rest of the text off the text budget. When a bound
++// runs out, formatUnmarshalable keeps the [*AliasBudgetError] of that bound as
++// the error of the decode and returns it.
  //
  // For the mapping that decodeStruct builds for an inline field, the text is
  // that of the node that the struct decodes from, as written returns it.
@@ -383,10 +393,11 @@
  			// A resolver binds an alias inside its own anchor to a null of
  			// the token of the alias, which no anchor holds.
  			unmarshals = anchor != nil && anchor.Type() == ast.NullType &&
-@@ -3747,16 +3854,19 @@
+@@ -3746,17 +3853,19 @@
+ // aliases, to a null. A tag on the way still applies to a scalar, or to a
  // pointer to one. So a tag that reads a null as another value, such as
  // "!!str", gives that value there. Maps, structs, slices, and arrays, and
- // pointers to them, read a tagged null as null. They read a tagged alias
+-// pointers to them, read a tagged null as null. They read a tagged alias
 -// that reads as null the same way. A "!!null" tag
 -// reads every scalar as null, so it also makes a null of a scalar with
 -// text, such as "!!null x", and no tag after it on the way applies. A
@@ -397,18 +408,18 @@
 -// tag of a tagged null, and a pointer to one points to an interface that
 -// holds it. So neither one takes a tagged null as a null. An alias inside
 -// the anchor that it names does not count, because readsOpenAlias reads it.
-+// that reads as null the same way. A "!!str" or "!!binary" tag over a
-+// written null, as textOverWrittenNull reports it, is the exception: every
-+// target reads that node by the text of the null, so it is no null. A
-+// "!!null" tag reads every scalar as null, so it also makes a null of a
-+// scalar with text, such as "!!null x", and no tag after it on the way
-+// applies. A go-yaml node type, as isNodeType reports it, or a pointer to
-+// one, takes the node of such a scalar instead. A type that decodes
-+// itself, as decodesItself reports it, or a pointer to one, reads the text
-+// of a null under an anchor or a tag. A value of the [ast.Node] interface
-+// holds the tag of a tagged null, and a pointer to one points to an
-+// interface that holds it. So neither one takes a tagged null as a null.
-+// An alias inside the anchor that it names does not count, because
++// pointers to them, read a tagged null as null. They read a tagged alias that
++// reads as null the same way. A "!!str" or "!!binary" tag over a written null,
++// as textOverWrittenNull reports it, is the exception. Every target reads that
++// node by the text of the null, so the node is not a null. A "!!null" tag
++// reads every scalar as null, so it also makes a null of a scalar with text,
++// such as "!!null x". No tag after it on the way applies. A go-yaml node type,
++// as isNodeType reports it, or a pointer to one, takes the node of such a
++// scalar instead. A type that decodes itself, as decodesItself reports it, or
++// a pointer to one, reads the text of a null under an anchor or a tag. A value
++// of the [ast.Node] interface holds the tag of a tagged null, and a pointer to
++// one points to an interface that holds it. So neither one takes a tagged null
++// as a null. An alias inside the anchor that it names does not count, because
 +// readsOpenAlias reads it.
  func (d *Decoder) readsNull(ctx context.Context, typ reflect.Type, node ast.Node) ([]*ast.AnchorNode, bool) {
  	var (
@@ -436,10 +447,10 @@
 +// under the anchors of node, as the document writes it. The parser types a
 +// plain scalar by its text before the decoder reads its tag. So a "!!str"
 +// or a "!!binary" tag reads such a scalar by this text, such as "0x1" or
-+// "~", and not by its value, such as 1 or nil. The null that the parser
-+// puts where the document writes no value has no text, so writtenText
-+// reports false for it. YAML refuses a tag on an alias, so writtenText
-+// does not follow one.
++// "~", and not by its value, such as 1 or nil. The null that the parser puts
++// where the document does not write a value does not have a text, so
++// writtenText reports false for it. YAML refuses a tag on an alias, so
++// writtenText does not follow one.
  func writtenText(node ast.Node) (string, bool) {
  	for {
  		switch n := node.(type) {
@@ -459,7 +470,7 @@
  
 +// writtenNull reports whether node is a null that the document writes,
 +// such as "null" or "~". The parser marks the null that it puts where the
-+// document writes no value, as in "k: !!str", with
++// document does not write a value, as in "k: !!str", with
 +// [token.ImplicitNullType].
 +func writtenNull(node *ast.NullNode) bool {
 +	return node.Token != nil && node.Token.Type != token.ImplicitNullType
@@ -506,11 +517,11 @@
 +// "a: 1\n". Go-yaml's lexer leaves them out, so the text that the decoder
 +// hands an unmarshaler ends where the last node of the input ends. The
 +// implicit nulls that the parser appends do not come from input, so the
-+// token before them takes the trim, as in "-" for "- \n". The token keeps
-+// its text when its Origin does not end with the blanks and the line
-+// breaks that end input, as when a comment follows it that a parse
-+// without comments leaves out of the token chain. The content of a block
-+// scalar keeps its line breaks, because they belong to its value, and so
++// token before them takes the trim, as in "-" for "- \n". The token keeps its
++// text when its Origin does not end with the blanks and the line breaks that
++// end input. That is the case when a comment follows the token and a parse
++// without comments leaves the comment out of the token chain. The content of a
++// block scalar keeps its line breaks, because they belong to its value, and so
 +// does a comment. A token of blanks and line breaks alone keeps its text.
 +func trimInputEnd(f *ast.File, input []byte) {
 +	var last *token.Token
@@ -545,7 +556,7 @@
 +	}
 +}
 +
-+// lastToken returns a token of doc, or nil when doc holds none.
++// lastToken returns a token of doc, or nil when doc does not hold one.
 +func lastToken(doc *ast.DocumentNode) *token.Token {
 +	if doc == nil {
 +		return nil

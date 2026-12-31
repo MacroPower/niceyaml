@@ -221,7 +221,7 @@ func CommentToMap(cm CommentMap) DecodeOption {
 // AliasBudget bounds what one decoder reads through aliases. The argument
 // nodes counts the nodes that the decoder can decode again below an alias.
 // A decode past it fails with [ErrAliasBudget]. An alias that takes the
-// value the decoder holds for its anchor costs nothing.
+// value that the decoder holds for its anchor does not count against it.
 //
 // The arguments textBytes and depth bound the text that the decoder hands
 // to unmarshalers, as the formatter writes it. The argument textBytes
@@ -233,9 +233,9 @@ func CommentToMap(cm CommentMap) DecodeOption {
 // of mappings and sequences that the text of an alias can nest, from the
 // root of the text that an unmarshaler reads. A decode past either bound
 // fails with an [*AliasBudgetError] at the outermost alias whose text
-// passed the bound. That error comes back alone, also under
-// [CollectErrors]. A map key that the decoder reads through an alias
-// counts against the budget as an alias value does.
+// passed the bound. The decode returns that error alone, also under
+// [CollectErrors]. A map key that the decoder reads through an alias counts
+// against the budget as an alias value does.
 func AliasBudget(nodes, textBytes, depth int) DecodeOption {
 	return func(d *Decoder) error {
 		d.bounded, d.aliasNodesLeft = true, nodes
@@ -255,18 +255,21 @@ func AliasBudget(nodes, textBytes, depth int) DecodeOption {
 // unmarshaler.
 //
 // The decoder then holds each anchor by the node that its aliases read and
-// not by its name. So two anchors of one name stay apart. The decoder also
-// reads an anchor outside the node that it decodes without an earlier pass
-// over that anchor. It keeps the value of an anchor that an alias reads
-// into an any value, as it keeps the value of an anchor that it reads.
-// Each later alias of the anchor takes that value, but an any value takes
-// only a value that another any value read. A place of another type, such
-// as map[string]any, does not take a value that an any value read, because
-// an any value names some map keys differently. An alias in a place whose
-// type decodes itself takes only a value that the unmarshaler of that type
-// gave. A place that does not take a value reads the anchor again. The
-// decoder does not keep the value of a read in which an alias inside its
-// open anchor read as null, because that null depends on where the read
+// not by its name. So an anchor does not take the place of an earlier
+// anchor of its name. The decoder also reads an anchor outside the node
+// that it decodes without an earlier pass over that anchor.
+//
+// The decoder keeps the value of an anchor that an alias reads into an any
+// value, as it keeps the value of an anchor that it reads. Each later alias
+// of the anchor takes that value, but an any value takes only a value that
+// another any value read. A place of another type, such as map[string]any,
+// does not take a value that an any value read, because an any value names
+// some map keys differently. An alias in a place whose type decodes itself
+// takes only a value that the unmarshaler of that type gave. A place that
+// does not take a value reads the anchor again.
+//
+// The decoder does not keep the value of a read in which an alias inside
+// its open anchor read as null, because that null depends on where the read
 // starts. An inline field with the alias option reads the anchor of its
 // merge key in the same way.
 func ResolveAlias(resolve func(alias *ast.AliasNode) (ast.Node, bool)) DecodeOption {
@@ -297,17 +300,19 @@ func ResolveMergeAlias(resolve func(alias *ast.AliasNode) (ast.Node, bool)) Deco
 	}
 }
 
-// CollectErrors has a decode go on past the error of a field, an element,
-// or an entry. The decode returns every error it finds as an [Errors] in
-// the order of the document, with each unknown field under
+// CollectErrors has a decode continue past the error of a field, an
+// element, or an entry. The decode returns every error that it finds as an
+// [Errors] in the order of the document, with each unknown field under
 // [DisallowUnknownField] among them. A decode that finds one error returns
-// that error alone. Each error comes in a [PathError] with the path on
-// which the decoder read its value. The path names a key with an anchor or
-// a tag by its text, and a block scalar key by its content. It names an
-// alias key by the text of the node of its anchor. A key that is a
-// collection does not have a name, and [Step.Unnamed] marks its step. A map
-// still stops at the error of a key or of a `<<` merge key, as go-yaml
-// does. Without CollectErrors, a decode returns the first error it finds.
+// that error alone. A map still stops at the error of a key or of a `<<`
+// merge key, as go-yaml does. Without CollectErrors, a decode returns the
+// first error that it finds.
+//
+// Each error comes in a [PathError] with the path on which the decoder read
+// its value. The path names a key with an anchor or a tag by its text, and
+// a block scalar key by its content. It names an alias key by the text of
+// the node of its anchor. A key that is a collection does not have a name,
+// and [Step.Unnamed] marks its step.
 func CollectErrors() DecodeOption {
 	return func(d *Decoder) error {
 		d.collectErrors = true
@@ -316,20 +321,21 @@ func CollectErrors() DecodeOption {
 }
 
 // ReportUnknownField has a decode find the unknown fields of each struct,
-// as [DisallowUnknownField] does, and hand the error of each one to fn.
-// The decode does not return those errors, so an unknown field does not
-// fail it, and an unmarshaler whose callback reads a mapping with such a
-// field does not see the error. Each struct hands its fields in the order
-// of the document. Under [CollectErrors], each error comes in a
+// as [DisallowUnknownField] does, and hand the error of each one to fn. The
+// decode does not return those errors, so an unknown field does not fail
+// it. An unmarshaler whose callback reads a mapping with such a field does
+// not see the error. The decode hands fn the fields of each struct in the
+// order of the document. Under [CollectErrors], each error comes in a
 // [PathError] with the path on which the decoder read the key.
 //
 // The decode hands fn the same fields that [DisallowUnknownField] fails
-// for. An alias that takes the value that the decoder read for its anchor
-// hands on the fields of that read again, at its own path. A call of the
-// callback of an unmarshaler that fails holds its fields. The decode hands
-// them on only when the unmarshaler returns the error of that call as it
-// is, or the error inside its [PathError], because an unmarshaler that
-// drops the error can read the value another way.
+// for. An alias can take the value that the decoder read for its anchor.
+// The decode then hands fn the fields of that read again, at the path of
+// the alias. When a call of the callback of an unmarshaler fails, the
+// decode holds the fields of that call. It hands them to fn only when the
+// unmarshaler returns the error of that call unchanged, or the error inside
+// its [PathError]. An unmarshaler that drops the error can read the value
+// another way.
 func ReportUnknownField(fn func(err error)) DecodeOption {
 	return func(d *Decoder) error {
 		d.disallowUnknownField = true
@@ -378,9 +384,9 @@ func ReportUnknownField(fn func(err error)) DecodeOption {
 //
 // The decoder compares the start of the place of the alias with a copy of
 // the start of the place of the anchor, made before it decodes the anchor.
-// The copy shares funcs, channels, and the unexported fields of structs
-// with the start. An unmarshaler that writes into an unexported map or
-// pointer target of its start thus can make an alias after it decode the
+// The copy shares funcs, channels, map keys, and the unexported fields of
+// structs with the start. An unmarshaler that writes into an unexported map
+// or pointer target of its start thus can make an alias after it decode the
 // anchor again. Two funcs count as equal when they have one code pointer,
 // and two NaN floats count as equal.
 func StartValue(start func(reflect.Type, ast.Node) reflect.Value) DecodeOption {

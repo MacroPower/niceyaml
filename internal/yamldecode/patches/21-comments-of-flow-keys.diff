@@ -35,14 +35,15 @@
  	} else {
  		d.addCommentToMap(commentPath, LineComment(texts[0]))
  	}
-@@ -1710,7 +1724,10 @@
+@@ -1710,7 +1724,11 @@
  			}
  		}
  	}
 -	firstElemHeadComment := node.GetComment()
-+	// niceyaml: the parser moves the comments after the first off a flow
-+	// sequence that is the value of a pair of a block mapping, as
-+	// parser.ValueComment describes, and that function gives them back.
++	// niceyaml: when a flow sequence is the value of a pair of a block
++	// mapping, the parser moves the comments after the first off the sequence.
++	// The parser.ValueComment function gives those comments back, as its
++	// comment describes.
 +	firstElemHeadComment := parser.ValueComment(node)
  	if firstElemHeadComment != nil {
  		texts := make([]string, 0, len(firstElemHeadComment.Comments))

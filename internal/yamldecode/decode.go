@@ -146,9 +146,9 @@ type Decoder struct {
 	// that bind the anchor. Such a read reads the anchor below the tag as
 	// its value alone.
 	through map[*ast.AnchorNode]int
-	// anyTagHandle makes the parse read a tag with a named handle that
-	// no %TAG directive of its document declares, as in the text that
-	// the decoder writes from a node for an unmarshaler.
+	// anyTagHandle makes the parse read a tag with a named handle that no %TAG
+	// directive of its document declares. The text that the decoder writes
+	// from a node for an unmarshaler can hold such a tag.
 	anyTagHandle bool
 	// tagText, from TagText, returns the text that the decoder writes in
 	// place of the text of a tag token in the text of an unmarshaler.
@@ -172,8 +172,7 @@ type inlineSource struct {
 // placeStart is the value that the place of an anchor started from under
 // StartValue.
 type placeStart struct {
-	// value is a copy of the start that shares no memory with the place,
-	// as copyStart makes it.
+	// value is the copy of the start that copyStart makes.
 	value reflect.Value
 	// fresh is set when the place did not hold a value of its own, so that
 	// it started from the start of the type of value.
@@ -186,15 +185,16 @@ type placeStart struct {
 // anchor was open. Such a null depends on the anchors open around the read,
 // so a read from another place can give another value. Without a resolver,
 // keeps reports true for every anchor, as go-yaml keeps each value. The
-// decoder keeps no value for an anchor that createDecodedNewValue reads as
-// a null, whether the anchor leads to a written null or to its own alias.
+// decoder does not keep a value for an anchor that createDecodedNewValue reads
+// as a null, whether the anchor leads to a written null or to its own alias.
 func (d *Decoder) keeps(mark int) bool {
 	return d.resolveAlias == nil || d.openNulls == mark
 }
 
-// anchorKey returns the key under which the decoder holds the anchor n: its
-// name, or with a resolver from [ResolveAlias] the identity of the node
-// that its aliases read, as anchored returns it.
+// anchorKey returns the key under which the decoder holds the anchor n.
+// Without a resolver from [ResolveAlias], the key is the name of n. With a
+// resolver, it is the identity of the node that the aliases of n read, as
+// anchored returns it.
 func (d *Decoder) anchorKey(n *ast.AnchorNode) string {
 	if d.resolveAlias == nil {
 		return n.Name.GetToken().Value
@@ -241,8 +241,8 @@ func (d *Decoder) bindingAnchor(node ast.Node) (*ast.AnchorNode, ast.Node) {
 	return nil, nil
 }
 
-// readThrough calls read with the anchor below tag in through, so the
-// reads in read take the anchor as its value alone.
+// readThrough calls read with anchor in through. A tag sits right above
+// anchor, so the reads in read take anchor as its value alone.
 func (d *Decoder) readThrough(anchor *ast.AnchorNode, read func() error) error {
 	if d.through == nil {
 		d.through = map[*ast.AnchorNode]int{}
@@ -257,8 +257,8 @@ func (d *Decoder) readThrough(anchor *ast.AnchorNode, read func() error) error {
 }
 
 // noteHolders records in holders the tag above each anchor below node that
-// comes after a tag. A node that it walks again records the same tags, so
-// it keeps no record of the nodes that it walked. It makes holders at the
+// comes after a tag. A node that it walks again records the same tags, so it
+// does not keep a record of the nodes that it walked. It makes holders at the
 // first such tag.
 func (d *Decoder) noteHolders(node ast.Node) {
 	ast.Walk(holderNoter{d}, node)
@@ -332,14 +332,15 @@ func (d *Decoder) mergeAliasKey(alias *ast.AliasNode) string {
 // For an alias, the decoder reads those entries inside the anchor of the
 // alias. It also reads them inside the anchor of each alias that the anchor
 // holds in turn. A merge of an alias inside the anchor that it reads closes
-// a loop, so it fails with a MergeLoopError. The decoder keys each alias
-// here through mergeAliasKey, so an alias that the resolver from
-// [ResolveAlias] binds to a null still closes the loop. The entries that
-// a merge of an alias brings in repeat the text of its anchor, so the
-// returned ctx marks their reads as reads through an alias, which charge
-// the text budget of [AliasBudget]. The mark keeps the outermost alias of
-// that text: the alias of the first merge outside the content of every
-// alias that the decoder follows.
+// a loop, so it fails with a MergeLoopError. The decoder keys each alias here
+// through mergeAliasKey, so an alias that the resolver from [ResolveAlias]
+// binds to a null still closes the loop.
+//
+// The entries that a merge of an alias brings in repeat the text of its
+// anchor. So the returned ctx marks their reads as reads through an alias,
+// which charge the text budget of [AliasBudget]. The mark keeps the outermost
+// alias of that text. That is the alias of the first merge outside the content
+// of every alias that the decoder follows.
 func (d *Decoder) enterMerge(ctx context.Context, node ast.Node) (context.Context, error) {
 	for {
 		alias, ok := nodeContent(node).(*ast.AliasNode)
@@ -426,14 +427,14 @@ func nodeContent(node ast.Node) ast.Node {
 	}
 }
 
-// mapEntries returns an iterator over the entries that a read of node goes
-// through, in order, as getMapNode returns them. Under a merge key, a
-// sequence brings in the entries of each of its elements, and the decoder
-// reads the entries of an element inside the anchor of that element alone.
-// An alias under a merge key that reads a sequence brings in the elements
-// of that sequence the same way. So a merge of an alias inside the anchor
-// that it reads closes the loop in enterMerge, in a sequence too. The
-// decoder reads the entries of any other node with ctx.
+// mapEntries returns an iterator over the entries that a read of node visits,
+// in order, as getMapNode returns them. Under a merge key, a sequence brings
+// in the entries of each of its elements, and the decoder reads the entries of
+// an element inside the anchor of that element alone. An alias under a merge
+// key that reads a sequence brings in the elements of that sequence the same
+// way. So a merge of an alias inside the anchor that it reads closes the loop
+// in enterMerge, in a sequence too. The decoder reads the entries of any other
+// node with ctx.
 func (d *Decoder) mapEntries(ctx context.Context, node ast.Node, isMerge bool) (*entryIter, error) {
 	if isMerge {
 		d.stepIn()
@@ -509,8 +510,8 @@ func entryContext(ctx context.Context, node ast.Node) context.Context {
 	return ctx
 }
 
-// entryPart is a mapping whose entries a read goes through, with the
-// context for the reads of those entries.
+// entryPart is a mapping whose entries a read visits, with the context for the
+// reads of those entries.
 type entryPart struct {
 	ctx  context.Context
 	node ast.MapNode
@@ -537,13 +538,13 @@ func (it *entryIter) Next() bool {
 	return true
 }
 
-// mergeParts returns the mappings that value, the value of a merge key,
-// brings in, in order, each with the context for the reads of its entries,
-// as mapEntries gives them. YAML's merge spec reads a key of the mapping that
-// holds the merge key over a key that the merge brings in, and a key of an
-// earlier mapping of the merge over one of a later mapping. So the
-// callers take a key from each mapping only where neither the mapping that
-// holds the merge key nor an earlier merged mapping sets that key.
+// mergeParts returns the mappings that value, the value of a merge key, brings
+// in, in order. Each part holds the context for the reads of its entries, as
+// mapEntries gives it. YAML's merge spec reads a key of the mapping that holds
+// the merge key over a key that the merge brings in. It reads a key of an
+// earlier mapping of the merge over one of a later mapping. So the callers
+// take a key from each mapping only where neither the mapping that holds the
+// merge key nor an earlier merged mapping sets that key.
 func (d *Decoder) mergeParts(ctx context.Context, value ast.Node) ([]entryPart, error) {
 	var it *entryIter
 	err := d.at(Step{Merge: true, Node: value}, func() error {
@@ -580,21 +581,21 @@ func (d *Decoder) mergeToMapValue(ctx context.Context, value ast.Node, m map[str
 	return nil
 }
 
-// mapFill tracks which mapping set each key of a map that one mapping
-// fills, so that the decoder writes the entries of every merged mapping
-// straight into the map. The decoder numbers the mappings of the merge
-// keys in the order that it starts to read them, and the mapping itself
-// takes 0. While the decoder reads a mapping, every mapping with a higher
-// number that set a key is one that it reached through the merge keys of
-// that mapping, and every one with a lower number wins over it, as
-// mergeParts describes. K is the type of the keys of the map.
+// mapFill tracks which mapping set each key of a map that one mapping fills.
+// So the decoder writes the entries of every merged mapping straight into the
+// map. The decoder numbers the mappings of the merge keys in the order that it
+// starts to read them, and the mapping itself takes 0. While the decoder reads
+// one mapping, other mappings can have set keys of the map already. It reached
+// each one with a higher number through the merge keys of the mapping that it
+// reads. Each one with a lower number wins over that mapping, as mergeParts
+// describes. K is the type of the keys of the map.
 //
 // The mapping that decodeStruct builds for an inline field holds the entries
 // of merged mappings beside those of the mapping itself, in the order of the
 // document. The decoder reads each entry of it under the number that
-// inlineSource.parts gives. So two of its keys that a map reads as one, such
-// as 1 and "1" in a map of string keys, replace each other as they do where
-// the map reads the merge keys itself.
+// inlineSource.parts gives. So two of its keys can read as one key of the map,
+// such as 1 and "1" in a map of string keys. They then replace each other as
+// they do where the map reads the merge keys itself.
 type mapFill[K comparable] struct {
 	// from holds, for each key that a merged mapping set, the number of
 	// the mapping that set it last.
@@ -706,11 +707,11 @@ func (r *mergedItems) newPart(m MapSlice) int {
 	return r.parts
 }
 
-// set sets item, an entry of the mapping that num numbers, in m. An item of
-// m with the same key that a mapping with a higher number set takes the
-// value of item in its place, and m drops each later item with that key.
-// A key that the same mapping set gets another item, and a key that a
-// mapping with a lower number set keeps its item.
+// set sets item, an entry of the mapping that num numbers, in m. When a
+// mapping with a higher number set items of m with the same key, item takes
+// the place of the first one, and m drops the others. A key that the same
+// mapping set gets another item, and a key that a mapping with a lower number
+// set keeps its item.
 func (r *mergedItems) set(m *MapSlice, item MapItem, num int) {
 	if r.keys == nil || !isComparable(item.Key) {
 		*m = append(*m, item)
@@ -730,9 +731,9 @@ func (r *mergedItems) set(m *MapSlice, item MapItem, num int) {
 	}
 }
 
-// replace sets item, an entry of the mapping that num numbers, in place of
-// the first item of m at the indexes at, which a merged mapping set, and
-// drops the items at each later index.
+// replace sets item, an entry of the mapping that num numbers, in place of the
+// first item of m at the indexes at. A merged mapping set the items at those
+// indexes, and replace drops the items at each later index.
 func (r *mergedItems) replace(m *MapSlice, item MapItem, at []int, num int) {
 	(*m)[at[0]] = item
 	k := mergedKey{from: num}
@@ -782,8 +783,8 @@ type ownKey[K comparable] struct {
 // validateOwnKey records key, the key of an entry of the mapping that num
 // numbers, in own, which holds the keys of the earlier entries of each
 // mapping of a merge. A key that own holds for num is a duplicate key, at
-// the node of keyNode. The decoder that allows duplicate keys records
-// nothing.
+// the node of keyNode. A decoder that allows duplicate keys does not record a
+// key.
 func (d *Decoder) validateOwnKey(own *map[ownKey[string]]struct{}, num int, key string, keyNode ast.MapKeyNode) error {
 	if d.allowDuplicateMapKey {
 		return nil
@@ -864,7 +865,7 @@ func (d *Decoder) partOf(node ast.Node, i, num int) int {
 // taggedToken returns the token by which an error names the value of tag.
 // It is the token of the value, or the token of tag where ValueToken
 // returns the "?" of a key. The token of tag names the value and never the
-// key, whoever reads the error.
+// key.
 func taggedToken(tag *ast.TagNode) *token.Token {
 	tk := tag.Value.GetToken()
 	if ValueToken(tag.Value) != tk {
@@ -954,8 +955,8 @@ func isComparable(key interface{}) bool {
 	return key == nil || reflect.TypeOf(key).Comparable()
 }
 
-// MissingAnchorError is the error of an alias under a merge key that the
-// decoder holds no anchor for. Its message is upstream's.
+// MissingAnchorError is the error of an alias under a merge key when the
+// decoder does not hold the anchor of the alias. Its message is go-yaml's.
 type MissingAnchorError struct {
 	Alias *ast.AliasNode
 }
@@ -980,14 +981,13 @@ func (e *MergeLoopError) Error() string {
 // than [AliasBudget] allows.
 var ErrAliasBudget = errors.New("aliases repeat more of the document than the alias budget allows")
 
-// AliasBudgetError is the error of a decode whose text for aliases runs
-// out the text bound or the depth bound of [AliasBudget]. It matches
-// [ErrAliasBudget].
+// AliasBudgetError is the error of a decode whose text for aliases passes the
+// text bound or the depth bound of [AliasBudget]. It matches [ErrAliasBudget].
 type AliasBudgetError struct {
-	// Alias is the outermost alias whose text the decoder was writing
-	// when the bound ran out. For the text of a value that the decoder
-	// reads through an alias, or that a merge of an alias brings in, it is
-	// the alias that the decoder followed to that value.
+	// Alias is the outermost alias whose text the decoder was writing when the
+	// text passed the bound. The text can also be that of a value that the
+	// decoder reads through an alias, or that a merge of an alias brings in.
+	// Alias is then the alias that the decoder followed to that value.
 	Alias *ast.AliasNode
 	// Depth reports that the text passed the depth bound and not the text
 	// bound.
@@ -1008,14 +1008,14 @@ func (e *AliasBudgetError) Is(target error) bool {
 }
 
 // tick counts one node that the decoder reads. It returns the error of ctx
-// once ctx has ended, and [ErrAliasBudget] once the decoder has read more
-// nodes through aliases than its budget allows. Once the text of aliases
-// has run out a bound of the budget, it returns the [*AliasBudgetError]
-// of that bound.
+// after ctx ends. It returns [ErrAliasBudget] after the decoder reads more
+// nodes through aliases than its budget allows. After the text of aliases
+// passes a bound of the budget, it returns the [*AliasBudgetError] of that
+// bound.
 //
-// The decoder goes on after the error of an element or a field, so the
-// error of tick stays: every later tick returns it, and the decode returns
-// it alone.
+// The decoder continues after the error of an element or a field. So every
+// later tick returns the error of tick again, and the decode returns that
+// error alone.
 func (d *Decoder) tick(ctx context.Context) error {
 	if d.stopped != nil {
 		return d.stopped
@@ -1048,9 +1048,9 @@ func (d *Decoder) finish(err error) error {
 	return err
 }
 
-// Step is one step on the way from the node of a decode to a value below
-// it: the entry of a key, the element at an index, the key of an entry, or
-// the value of a `<<` merge key.
+// Step is one step on the way from the node of a decode to a value below it.
+// It leads to the entry of a key, the element at an index, the key of an
+// entry, or the value of a `<<` merge key.
 type Step struct {
 	// The name of the key, for an entry or a key.
 	Key string
@@ -1077,14 +1077,14 @@ type Step struct {
 	Node ast.Node
 }
 
-// PathError is an error of a decode under [CollectErrors] with the path of
-// the value that it is about. The path names the way the decode read the
-// value, through each alias and each `<<` merge key, so a value that
-// several aliases read gives one error for each of them, each with its own
-// path. An inline alias field adds a step with Merge set, and another
-// inline field does not add a step. An entry that a merge brings in has the
-// path of an entry of the mapping that holds the merge key. The value of a
-// merge that the decoder rejects has a step with Merge set.
+// PathError is an error of a decode under [CollectErrors] with the path of the
+// value that it is about. The path names the way the decode read the value,
+// through each alias and each `<<` merge key. So a value that several aliases
+// read gives one error for each of them, each with its own path. An inline
+// alias field adds a step with Merge set, and another inline field does not
+// add a step. An entry that a merge brings in has the path of an entry of the
+// mapping that holds the merge key. The value of a merge that the decoder
+// rejects has a step with Merge set.
 type PathError struct {
 	Err  error
 	Path []Step
@@ -1096,7 +1096,7 @@ func (e *PathError) Unwrap() error { return e.Err }
 
 // located returns err with the path of the value that the decoder is in,
 // and then steps. An error that holds a path already keeps it. Without
-// [CollectErrors], err comes back as it is.
+// [CollectErrors], located returns err unchanged.
 func (d *Decoder) located(err error, steps ...Step) error {
 	if !d.collectErrors || err == nil {
 		return err
@@ -1264,8 +1264,8 @@ func (d *Decoder) replayUnknown(key string) {
 	}
 }
 
-// Errors holds every error that a decode under [CollectErrors] found, in
-// the order of the document. An error without a place in the document goes
+// Errors holds every error that a decode under [CollectErrors] found, in the
+// order of the document. The errors without a place in the document come
 // first.
 type Errors []error
 
@@ -1295,8 +1295,8 @@ func (d *Decoder) note(found *[]error, err error) {
 	*found = append(*found, err)
 }
 
-// noted returns the error for found, with last after it when last is not
-// nil. Without [CollectErrors], last comes back alone.
+// noted returns the error for found, with last after it when last is not nil.
+// Without [CollectErrors], it returns last alone when last is not nil.
 func (d *Decoder) noted(found []error, last error) error {
 	if last != nil {
 		if !d.collectErrors {
@@ -1327,9 +1327,9 @@ func (d *Decoder) noteField(found *[]error, err error, typ, field string, inline
 		list = Errors{err}
 	}
 	for _, err := range list {
-		// The decoder names the field only in a TypeError of its own, so
-		// an error that wraps a TypeError and the error of an unmarshaler
-		// stay as they are. A TypeError of its own can carry a path.
+		// The decoder names the field only in a TypeError of its own. So it
+		// does not change an error that wraps a TypeError or the error of an
+		// unmarshaler. A PathError can hold a TypeError of the decoder's own.
 		own := err
 		if located, ok := own.(*PathError); ok {
 			own = located.Err
@@ -1372,13 +1372,13 @@ func offsetOf(err error) int {
 	return tk.Position.Offset
 }
 
-// UnmarshalerError is the error of a value that decodes itself: one with an
-// unmarshaler method, one that a function from [CustomUnmarshaler] or
-// [CallbackUnmarshaler] decodes, a [time.Time], or a [time.Duration]. It
-// holds the node that the decoder handed the value and unwraps to the error
-// of the unmarshaler. The decoder writes the name of a field only into a
-// TypeError of its own, so a TypeError that an unmarshaler returns keeps
-// the field of the decode that made it.
+// UnmarshalerError is the error of a value that decodes itself. Such a value
+// has an unmarshaler method, or a function from [CustomUnmarshaler] or
+// [CallbackUnmarshaler] decodes it, or it is a [time.Time] or a
+// [time.Duration]. The error holds the node that the decoder handed the value
+// and unwraps to the error of the unmarshaler. The decoder writes the name of
+// a field only into a TypeError of its own, so a TypeError that an unmarshaler
+// returns keeps the field of the decode that made it.
 type UnmarshalerError struct {
 	// The error that the unmarshaler returned.
 	Err error
@@ -1395,9 +1395,9 @@ func (e *UnmarshalerError) Unwrap() error { return e.Err }
 
 // unmarshalerError returns err, the error that the unmarshaler of a value
 // that decodes from src returned, as an [UnmarshalerError] at src. The
-// unmarshaler can return an error that its callback returned, unchanged.
-// Such an error, one of passed, is the decoder's own, so it stays as it is
-// with the place where the decoder found it.
+// unmarshaler can return an error that its callback returned, unchanged. Such
+// an error, one of passed, is the decoder's own. So unmarshalerError returns
+// it unchanged, with the place where the decoder found it.
 func (d *Decoder) unmarshalerError(err error, src ast.Node, passed ...error) error {
 	for _, p := range passed {
 		if sameError(err, p) {
@@ -1407,10 +1407,10 @@ func (d *Decoder) unmarshalerError(err error, src ast.Node, passed ...error) err
 	return &UnmarshalerError{Err: err, Node: src, dec: d}
 }
 
-// ownError returns err, the error of a value that decodes itself from src,
-// as an [UnmarshalerError] at src. An error that the decoder placed stays
-// as it is: an error at a token, and an error of the decoder for a value
-// inside this one.
+// ownError returns err, the error of a value that decodes itself from src, as
+// an [UnmarshalerError] at src. It returns an error that the decoder placed
+// unchanged. Such an error is one at a token, or one of the decoder for a
+// value inside this one.
 func (d *Decoder) ownError(err error, src ast.Node) error {
 	switch e := err.(type) {
 	case errors.Error:
@@ -1448,10 +1448,10 @@ func sameError(a, b error) bool {
 	return a == b
 }
 
-// sameCallError reports whether err is given, the error that a call of the
-// callback returned, or a copy of it. An error of [CallbackError] can report
-// itself as a copy through a CopyOf method. A copy of an [Errors] holds a copy
-// of each of its errors.
+// sameCallError reports whether err equals given, the error that a call of the
+// callback returned, or is a copy of it. An error of [CallbackError] can
+// report itself as a copy through a CopyOf method. A copy of an [Errors] holds
+// a copy of each of its errors.
 func sameCallError(err, given error) bool {
 	if sameError(err, given) {
 		return true
@@ -1505,8 +1505,8 @@ func NewDecoder(r io.Reader, opts ...DecodeOption) *Decoder {
 
 const maxDecodeDepth = 10000
 
-// maxPointerDepth is the most pointers the decoder follows from a type to
-// the type of the value it decodes.
+// maxPointerDepth is the number of pointers that the decoder follows at most
+// from a type to the type of the value that it decodes.
 const maxPointerDepth = 64
 
 func (d *Decoder) stepIn() {
@@ -1838,9 +1838,10 @@ func (d *Decoder) addSequenceNodeCommentToMap(node *ast.SequenceNode) {
 			}
 		}
 	}
-	// niceyaml: the parser moves the comments after the first off a flow
-	// sequence that is the value of a pair of a block mapping, as
-	// parser.ValueComment describes, and that function gives them back.
+	// niceyaml: when a flow sequence is the value of a pair of a block
+	// mapping, the parser moves the comments after the first off the sequence.
+	// The parser.ValueComment function gives those comments back, as its
+	// comment describes.
 	firstElemHeadComment := parser.ValueComment(node)
 	if firstElemHeadComment != nil {
 		texts := make([]string, 0, len(firstElemHeadComment.Comments))
@@ -2407,10 +2408,10 @@ func keepUnread(keys, unread map[any]ast.Node) {
 	})
 }
 
-// textAlias returns the alias that the decoder followed to node, when the
-// text of node repeats the content of that alias: below an alias that the
-// decoder follows to its anchor, and in an entry that a merge of an alias
-// brings in. It reports false for any other node.
+// textAlias returns the alias whose content the text of a node repeats when
+// the decoder reads the node with ctx. The text does so below an alias that
+// the decoder follows to its anchor, and in an entry that a merge of an alias
+// brings in. For any other node, textAlias reports false.
 func (d *Decoder) textAlias(ctx context.Context) (*ast.AliasNode, bool) {
 	if alias := getAnchorFrame(ctx).mergedAlias(); alias != nil {
 		return alias, true
@@ -2424,12 +2425,11 @@ func (d *Decoder) textAlias(ctx context.Context) (*ast.AliasNode, bool) {
 // formatUnmarshalable returns the text of node that the decoder hands an
 // unmarshaler. The formatter takes the text of each alias in node off the
 // text budget of [AliasBudget], and counts the levels of that text against
-// its depth bound. Where textAlias reports the text of node as the text of
-// an alias, the formatter counts each level of node against the depth
-// bound, and the decoder takes the rest of the text off the text budget.
-// Once a bound runs out, formatUnmarshalable keeps the
-// [*AliasBudgetError] of that bound as the error of the decode and
-// returns it.
+// its depth bound. Where textAlias reports the text of node as the text of an
+// alias, the formatter counts each level of node against the depth bound. The
+// decoder then takes the rest of the text off the text budget. When a bound
+// runs out, formatUnmarshalable keeps the [*AliasBudgetError] of that bound as
+// the error of the decode and returns it.
 //
 // For the mapping that decodeStruct builds for an inline field, the text is
 // that of the node that the struct decodes from, as written returns it.
@@ -2813,8 +2813,9 @@ func (d *Decoder) leadsToNull(node ast.Node) bool {
 	return node != nil && node.Type() == ast.NullType
 }
 
-// result returns err, the result of the unmarshaler, as unmarshalerError
-// does for an error, after it settles the calls.
+// result settles the calls of an unmarshaler that returned err. It returns nil
+// for the nil error that settle returns, and the result of unmarshalerError
+// for any other error.
 func (c *callbackCalls) result(err error) error {
 	err = c.settle(err)
 	if err == nil {
@@ -2916,8 +2917,8 @@ func (d *Decoder) decodeValue(ctx context.Context, dst reflect.Value, src ast.No
 		if node == anchor.Value && baseType(dst.Type()) == anchorNodeType &&
 			!d.decodesItself(anchorNodeType) && !d.ReadsNull(ctx, dst.Type(), src) {
 			// The value takes a copy of the anchor itself, and a pointer
-			// points to the anchor. An alias reads the content of the
-			// anchor, so the decoder keeps no value.
+			// points to the anchor. An alias reads the content of the anchor,
+			// so the decoder does not keep the value.
 			setAnchorNode(dst, anchor)
 			d.forget(anchorName)
 			return nil
@@ -2967,10 +2968,9 @@ func (d *Decoder) decodeValue(ctx context.Context, dst reflect.Value, src ast.No
 			d.freshAnchor = fresh
 			return d.decodeValue(withAnchor(ctx, key), dst, d.anchorNodeMap[key])
 		}
-		// An alias inside the anchor it names reads as null, as
-		// nodeToValue reads it, and so does an alias under a "!!null"
-		// tag. A pointer reads the null as nil, and any other value
-		// stays at its start.
+		// An alias inside the anchor that it names reads as null, as
+		// nodeToValue reads it, and so does an alias under a "!!null" tag. A
+		// pointer reads the null as nil, and any other value keeps its start.
 		d.openNulls++
 		if dst.Kind() != reflect.Ptr {
 			return nil
@@ -3197,8 +3197,9 @@ func (d *Decoder) decodeValue(ctx context.Context, dst reflect.Value, src ast.No
 // through its pointers, for the node that the decoder reads into it. Under
 // StartValue, the value holds the start of its type.
 func (d *Decoder) createDecodableValue(typ reflect.Type, node ast.Node) reflect.Value {
-	// A type such as "type P *P" never ends in a type that is not a
-	// pointer, so the walk gives up, and the caller rejects the pointer.
+	// A type such as "type P *P" never ends in a type that is not a pointer.
+	// So baseType stops after maxPointerDepth pointers, and the caller rejects
+	// the pointer.
 	typ = baseType(typ)
 	v := reflect.New(typ).Elem()
 	if d.startValue != nil {
@@ -3260,11 +3261,11 @@ func baseType(typ reflect.Type) reflect.Type {
 	return typ
 }
 
-// copyStart returns a copy of v that shares no map, slice, array, or
-// pointer target with v, so that a decode into v leaves the copy as it was.
-// It copies the value that an interface holds the same way. The copy shares
-// funcs, channels, and the unexported fields of structs with v. The copy of
-// a zero value is the zero value of its type.
+// copyStart returns a copy of v that does not share a map, a slice, an array,
+// or a pointer target with v. So a decode into v does not change the copy. It
+// copies the value that an interface holds the same way. The copy shares
+// funcs, channels, map keys, and the unexported fields of structs with v. The
+// copy of a zero value is the zero value of its type.
 func copyStart(v reflect.Value) reflect.Value {
 	if v.IsZero() {
 		return reflect.Zero(v.Type())
@@ -3369,10 +3370,10 @@ func (d *Decoder) isAny(typ reflect.Type) bool {
 
 // kept returns the value that the decoder keeps for a place at an alias of
 // the anchor with the key key, and whether it keeps one. The anyPlace
-// argument tells whether isAny reports true for the type of the place. With
-// a resolver from [ResolveAlias], an any place gets only a value that
-// another any place gave, and any other place gets only a value that a
-// place other than an any place gave.
+// argument tells whether isAny reports true for the type of the place. With a
+// resolver from [ResolveAlias], an any place gets only a value that another
+// any place gave. Any other place then gets only a value that did not come
+// from an any place.
 func (d *Decoder) kept(key string, anyPlace bool) (reflect.Value, bool) {
 	values := d.anchorValueMap
 	if d.resolveAlias != nil && anyPlace {
@@ -3406,18 +3407,18 @@ func (d *Decoder) forget(key string) {
 	delete(d.anchorUnknown, key)
 }
 
-// startsApart reports whether a place of type typ that holds held starts
-// from another value than the place of the anchor with the key key did,
-// under [StartValue]. The decoder reads the alias node into the place.
-// Such a place decodes the anchor again from its own start, which
+// startsApart reports whether a place of type typ starts from another value
+// than the place of the anchor with the key key did, under [StartValue]. The
+// place holds held, and the decoder reads the alias node into it. A place that
+// starts from another value decodes the anchor again from its own start, which
 // startsApart returns. Two places of one type that do not hold a value of
-// their own start from the start of that type, and startsApart does not
-// ask StartValue for it. A place that holds a value starts from that
-// value, and startsApart copies it only for a place that starts apart.
-// Without a resolver from [ResolveAlias], an anchor that the decoder read
-// into an any value started from nil. Places of two types start from one
-// value only when both start from zero. An interface value does not decode
-// the anchor again for its start. It takes the value that kept returns.
+// their own start from the start of that type, and startsApart does not ask
+// StartValue for it. A place that holds a value starts from that value, and
+// startsApart copies it only for a place that decodes the anchor again.
+// Without a resolver from [ResolveAlias], an anchor that the decoder read into
+// an any value started from nil. Places of two types start from one value only
+// when both start from zero. An interface value does not decode the anchor
+// again for its start. It takes the value that kept returns.
 func (d *Decoder) startsApart(
 	key string, typ reflect.Type, held reflect.Value, node ast.Node,
 ) (reflect.Value, bool) {
@@ -3464,10 +3465,10 @@ type comparedRefs struct {
 // sameStart reports whether a and b, two values of one type, hold equal
 // values. It follows the values as copyValue copies them, and it compares
 // unexported fields too. Two funcs are equal when both are nil or both have
-// the same code pointer. Two floats are equal when both are NaN. Starts that
-// one function of defaults sets thus compare equal. The compared map
-// holds each pair of pointers, maps, and slices that sameStart compares, so
-// that two cycles compare equal.
+// the same code pointer. Two NaN floats are equal too. Starts that one
+// function of defaults sets thus compare equal. The compared map holds each
+// pair of pointers, maps, and slices that sameStart compares, so that two
+// cycles compare equal.
 func sameStart(a, b reflect.Value, compared map[comparedRefs]bool) bool {
 	switch a.Kind() {
 	case reflect.Ptr, reflect.Map, reflect.Slice:
@@ -3569,7 +3570,7 @@ func (d *Decoder) castToAssignableValue(value reflect.Value, target reflect.Type
 			break
 		}
 		if !value.CanAddr() {
-			// A pointer to a pointer: the inner pointer needs a place.
+			// The inner pointer of a pointer to a pointer needs a place.
 			held := reflect.New(value.Type())
 			held.Elem().Set(value)
 			value = held
@@ -3592,7 +3593,8 @@ func (d *Decoder) takesKept(value reflect.Value, typ reflect.Type) bool {
 	place, kept := baseType(typ), baseType(value.Type())
 	if d.decodesItself(place) {
 		// decodeValue keeps the place that it fills, which has an address.
-		// nodeToValue calls no unmarshaler, and a value from it has none.
+		// nodeToValue does not call an unmarshaler, and a value from it does
+		// not have an address.
 		return kept == place && value.CanAddr()
 	}
 	return place.Kind() == reflect.Interface || !d.decodesItself(kept)
@@ -3601,16 +3603,17 @@ func (d *Decoder) takesKept(value reflect.Value, typ reflect.Type) bool {
 func (d *Decoder) createDecodedNewValue(
 	ctx context.Context, typ reflect.Type, defaultVal reflect.Value, node ast.Node,
 ) (reflect.Value, error) {
-	// The value that the place starts from, once the decoder has made it.
+	// start is the value that the place starts from. It is not valid until the
+	// decoder makes that value.
 	var start reflect.Value
-	// Set for an alias of a null under an anchor, in a place of a type that
-	// decodes itself. The unmarshaler reads that null, as it does at the
-	// anchor.
+	// unmarshals is set for an alias of a null under an anchor, in a place of
+	// a type that decodes itself. The unmarshaler reads that null, as it does
+	// at the anchor.
 	unmarshals := false
 	if node.Type() == ast.AliasType {
 		aliasName := d.aliasKey(node.(*ast.AliasNode))
 		if d.isOpen(ctx, aliasName) {
-			// An alias inside the anchor it names reads as null, as
+			// An alias inside the anchor that it names reads as null, as
 			// nodeToValue reads it.
 			d.openNulls++
 			return d.createDecodedNewValue(ctx, typ, defaultVal, ast.Null(token.New("null", "null", node.GetToken().Position)))
@@ -3672,11 +3675,11 @@ func (d *Decoder) createDecodedNewValue(
 	anchors, ok := d.readsNull(ctx, typ, node)
 	if !ok && d.resolveAlias == nil && d.readsOpenAlias(ctx, typ, node) &&
 		(d.readsAliasTarget(reflect.Zero(typ), node) || CopiesNode(typ, node)) {
-		// With a resolver, the decoder keeps no value for an anchor that
-		// read an open alias, as keeps reports, so only a decode without
-		// a resolver walks the node again here. A value that takes a copy
-		// of the node forgets the anchors too, because a later alias in a
-		// place of another type reads the null.
+		// With a resolver, the decoder does not keep a value for an anchor
+		// that read an open alias, as keeps reports. So only a decode without
+		// a resolver walks the node again here. A value that takes a copy of
+		// the node forgets the anchors too, because a later alias in a place
+		// of another type reads the null.
 		anchors, ok = d.ownAliasAnchors(node)
 	}
 	if ok {
@@ -3796,12 +3799,12 @@ func (d *Decoder) readsOpenNull(ctx context.Context, typ reflect.Type, node ast.
 // the walk that reads a null as another value, such as "!!str", still
 // applies to a scalar, or to a pointer to one. nodeToValue reads the tag
 // of the alias for those. Only maps, structs, slices, and arrays, and
-// pointers to them, read an alias under such a tag as null. When no tag
-// on the walk reads a null as another value, and every tag keeps the
-// null as keepsNull reports it, such as "!t" or "!!null", every target
-// reads the alias as null. A converting tag earlier on the walk still
-// applies after such a tag. A tag after a "!!null" tag does not apply,
-// because a "!!null" tag does not read what is under it.
+// pointers to them, read an alias under such a tag as null. When no tag on the
+// walk reads a null as another value, every target reads the alias as null.
+// Every tag then keeps the null, as keepsNull reports it, such as "!t" or
+// "!!null". A converting tag earlier on the walk still applies after such a
+// tag. A tag after a "!!null" tag does not apply, because a "!!null" tag does
+// not read what is under it.
 func (d *Decoder) readsOpenAlias(ctx context.Context, typ reflect.Type, node ast.Node) bool {
 	if d.resolveAlias != nil {
 		// Only a walk that loops, or that passes a collection, can lead
@@ -3853,19 +3856,18 @@ func (d *Decoder) readsOpenAlias(ctx context.Context, typ reflect.Type, node ast
 // aliases, to a null. A tag on the way still applies to a scalar, or to a
 // pointer to one. So a tag that reads a null as another value, such as
 // "!!str", gives that value there. Maps, structs, slices, and arrays, and
-// pointers to them, read a tagged null as null. They read a tagged alias
-// that reads as null the same way. A "!!str" or "!!binary" tag over a
-// written null, as textOverWrittenNull reports it, is the exception: every
-// target reads that node by the text of the null, so it is no null. A
-// "!!null" tag reads every scalar as null, so it also makes a null of a
-// scalar with text, such as "!!null x", and no tag after it on the way
-// applies. A go-yaml node type, as isNodeType reports it, or a pointer to
-// one, takes the node of such a scalar instead. A type that decodes
-// itself, as decodesItself reports it, or a pointer to one, reads the text
-// of a null under an anchor or a tag. A value of the [ast.Node] interface
-// holds the tag of a tagged null, and a pointer to one points to an
-// interface that holds it. So neither one takes a tagged null as a null.
-// An alias inside the anchor that it names does not count, because
+// pointers to them, read a tagged null as null. They read a tagged alias that
+// reads as null the same way. A "!!str" or "!!binary" tag over a written null,
+// as textOverWrittenNull reports it, is the exception. Every target reads that
+// node by the text of the null, so the node is not a null. A "!!null" tag
+// reads every scalar as null, so it also makes a null of a scalar with text,
+// such as "!!null x". No tag after it on the way applies. A go-yaml node type,
+// as isNodeType reports it, or a pointer to one, takes the node of such a
+// scalar instead. A type that decodes itself, as decodesItself reports it, or
+// a pointer to one, reads the text of a null under an anchor or a tag. A value
+// of the [ast.Node] interface holds the tag of a tagged null, and a pointer to
+// one points to an interface that holds it. So neither one takes a tagged null
+// as a null. An alias inside the anchor that it names does not count, because
 // readsOpenAlias reads it.
 func (d *Decoder) readsNull(ctx context.Context, typ reflect.Type, node ast.Node) ([]*ast.AnchorNode, bool) {
 	var (
@@ -4036,8 +4038,8 @@ func (d *Decoder) readNode(node ast.Node) ast.Node {
 }
 
 // aliased returns the node that node leads to through the "?" of an
-// explicit key and through its anchors and aliases. It returns nil when
-// they lead to no node, or back to an alias on the way.
+// explicit key and through its anchors and aliases. It returns nil when they
+// do not lead to a node, or when they lead back to an alias on the way.
 func (d *Decoder) aliased(node ast.Node) ast.Node {
 	read := map[*ast.AliasNode]bool{}
 	for {
@@ -4062,10 +4064,10 @@ func (d *Decoder) aliased(node ast.Node) ast.Node {
 // under the anchors of node, as the document writes it. The parser types a
 // plain scalar by its text before the decoder reads its tag. So a "!!str"
 // or a "!!binary" tag reads such a scalar by this text, such as "0x1" or
-// "~", and not by its value, such as 1 or nil. The null that the parser
-// puts where the document writes no value has no text, so writtenText
-// reports false for it. YAML refuses a tag on an alias, so writtenText
-// does not follow one.
+// "~", and not by its value, such as 1 or nil. The null that the parser puts
+// where the document does not write a value does not have a text, so
+// writtenText reports false for it. YAML refuses a tag on an alias, so
+// writtenText does not follow one.
 func writtenText(node ast.Node) (string, bool) {
 	for {
 		switch n := node.(type) {
@@ -4091,7 +4093,7 @@ func writtenText(node ast.Node) (string, bool) {
 
 // writtenNull reports whether node is a null that the document writes,
 // such as "null" or "~". The parser marks the null that it puts where the
-// document writes no value, as in "k: !!str", with
+// document does not write a value, as in "k: !!str", with
 // [token.ImplicitNullType].
 func writtenNull(node *ast.NullNode) bool {
 	return node.Token != nil && node.Token.Type != token.ImplicitNullType
@@ -4152,16 +4154,16 @@ func (d *Decoder) collectionType(ctx context.Context, node ast.Node) (reflect.Ty
 	return typ, true
 }
 
-// passesOpenAnchor reports whether node leads to a mapping or a sequence,
-// through its tags, its anchors, and its aliases, and the last alias on the
-// way names an anchor that ctx has entered. The decoder reads such an alias
-// as null and not as the collection. The decoder enters each anchor that it
-// reads a collection through. So with a resolver, when ctx has entered the
-// anchor of any alias on the way, it has entered the anchor of the last one.
-// Without a resolver, a later anchor can take the name of an open anchor and
-// lead to another collection. passesOpenAnchor then reports false, so the
-// tag refuses that collection. It also reports false for a node that leads
-// anywhere else, such as to a scalar or back to an alias on the way.
+// passesOpenAnchor reports whether node leads to a mapping or a sequence
+// through an open anchor. The way there passes tags, anchors, and aliases, and
+// the last alias on it names an anchor that ctx has entered. The decoder reads
+// such an alias as null and not as the collection. The decoder enters each
+// anchor that it reads a collection through. So with a resolver, when ctx has
+// entered the anchor of any alias on the way, it has entered the anchor of the
+// last one. Without a resolver, a later anchor can take the name of an open
+// anchor and lead to another collection. passesOpenAnchor then reports false,
+// so the tag refuses that collection. It also reports false for a node that
+// leads anywhere else, such as to a scalar or back to an alias on the way.
 func (d *Decoder) passesOpenAnchor(ctx context.Context, node ast.Node) bool {
 	end := d.endOf(node)
 	switch end.node.(type) {
@@ -4205,8 +4207,8 @@ type nodeEnd struct {
 // that the decoder is reading, as it passes any other alias.
 // passesOpenAnchor and readsOpenAlias find such an alias in the context of
 // a read. passesOpenAnchor reads the last alias of the walk from the result,
-// so it does not walk the chain again. Without a resolver, a later anchor
-// can take the name of an alias, so endOf keeps nothing.
+// so it does not walk the chain again. Without a resolver, a later anchor can
+// take the name of an alias, so endOf does not keep the result.
 func (d *Decoder) endOf(node ast.Node) nodeEnd {
 	// part is the walk from one node to the next alias. The walk has a
 	// part for node, and one for each node that it reaches through an
@@ -4349,12 +4351,12 @@ func (d *Decoder) pointedNode(typ reflect.Type, node ast.Node) (reflect.Value, b
 // tags of node. That is the node that pointedNode finds in the anchor of the
 // alias, or in the anchor of a later alias of the chain. So the pointer
 // points to the node of the document, as it does at an alias without a tag,
-// and not to the copy that a decode of the value makes. It also reports
-// false without a resolver, because a later anchor of the name of an alias
-// in the chain then takes the place of the anchor that the alias read. Call
-// it only after a decode of node succeeded and gave a value other than a
-// null, because the chain of aliases then ends. The chain of a type that
-// decodes itself can lead back to itself, because the null checks do not
+// and not to the copy that a decode of the value makes. pointedBelowAlias
+// reports false without a resolver. A later anchor can then take the name of
+// an alias in the chain, and with it the place of the anchor that the alias
+// read. Call it only after a decode of node succeeded and gave a value other
+// than a null, because the chain of aliases then ends. The chain of a type
+// that decodes itself can lead back to itself, because the null checks do not
 // cover such a type. So pointedBelowAlias reports false for that type before
 // it follows the chain.
 func (d *Decoder) pointedBelowAlias(typ reflect.Type, node ast.Node) (reflect.Value, bool) {
@@ -4468,8 +4470,8 @@ func (d *Decoder) refusesNode(typ reflect.Type, node ast.Node) error {
 // alias of the anchor takes the value and does not read the anchor again.
 // A place of another type does not take it, as kept describes. The decoder
 // thus treats an anchor outside the node that it decodes as one inside.
-// Without a resolver, the key is a name that a later anchor can take, so
-// the decoder keeps nothing.
+// Without a resolver, the key is a name that a later anchor can take, so the
+// decoder does not keep the value.
 func (d *Decoder) readAliasedAnchor(ctx context.Context, key string, node ast.Node) (any, error) {
 	d.aliasDepth++
 	defer func() { d.aliasDepth-- }()
@@ -4485,17 +4487,17 @@ func (d *Decoder) readAliasedAnchor(ctx context.Context, key string, node ast.No
 }
 
 // keyToNodeMap reads the entries of node. The result holds each entry by its
-// key, as nodeFill.key returns it, and the context for the read of each
-// entry by the value node of that entry. The decoder reads the entries that
-// a merge key brings in inside the anchor of the merge, and the entries of a
-// mapping built for an inline field as entryContext gives them.
+// key, as nodeFill.key returns it. It holds the context for the read of each
+// entry by the value node of that entry. The decoder reads the entries that a
+// merge key brings in inside the anchor of the merge. It reads each entry of a
+// mapping built for an inline field in the context that entryContext returns.
 //
-// A key of a mapping wins over a key that a merge key of the mapping
-// brings in, and a key of an earlier mapping of a merge wins over a key
-// of a later one, as mergeParts describes. Only a key that two entries of
-// one mapping set is a duplicate key, as in a decode into a map. A key
-// that a merge key brings in is not a duplicate of a key of the mapping
-// that holds the merge key, or of a key of another mapping of the merge.
+// A key of a mapping wins over a key that a merge key of the mapping brings
+// in. A key of an earlier mapping of a merge wins over a key of a later one,
+// as mergeParts describes. Only a key that two entries of one mapping set is a
+// duplicate key, as in a decode into a map. A key that a merge key brings in
+// does not duplicate a key of the mapping that holds the merge key, or a key
+// of another mapping of the merge.
 //
 // A struct field reads only a key that reads as a string. Every other key
 // is one that no field declares.
@@ -4531,10 +4533,10 @@ type nodeFill struct {
 // differ, because each holds a pointer to a zone of its own. The text names
 // the value of the key, and num numbers the mapping that holds the key, as
 // [mapFill] numbers it. N counts the earlier keys with that text in that
-// mapping. So each such key keeps an entry of its own. The read of a mapping
-// and the read of the one that decodeStruct builds from it for an inline
-// field give a key the same unmatchedKey, although they can meet the merged
-// mappings in another order.
+// mapping. So each such key keeps an entry of its own. The mapping that
+// decodeStruct builds for an inline field gives a key the same unmatchedKey as
+// the mapping that it comes from. It does so although the two reads can meet
+// the merged mappings in another order.
 type unmatchedKey struct {
 	text string
 	num  int
@@ -4963,7 +4965,7 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 	// The parent struct checks the keys that remain.
 	d.leaveUnread(src, unknownFields)
 	if len(unknownFields) != 0 && d.disallowUnknownField && !d.readsInline(src) {
-		// The keys go in the order of the document, so the decoder names
+		// The decoder takes the keys in the order of the document, so it names
 		// the same field at every decode.
 		keys := slices.SortedFunc(maps.Keys(unknownFields), func(x, y any) int {
 			a, b := unknownFields[x].GetToken(), unknownFields[y].GetToken()
@@ -5239,11 +5241,11 @@ func (d *Decoder) decodeMapItem(ctx context.Context, dst *MapItem, src ast.Node)
 }
 
 // validateDuplicateKey records key, the key of an entry of the mapping that
-// num numbers, in keyMap, which holds the keys of the earlier entries. A
-// key that keyMap holds for num is a duplicate key, at the node that keyNodeOf
+// num numbers, in keyMap, which holds the keys of the earlier entries. A key
+// that keyMap holds for num is a duplicate key, at the node that keyNodeOf
 // returns for keyNode, unless the decoder allows duplicate keys. The check
-// compares the keys as Go values, so it reaches a key of any comparable
-// type, and it skips a key that a Go map cannot hold.
+// compares the keys as Go values. So it reaches a key of any comparable type,
+// and it skips a key that a Go map cannot hold.
 func (d *Decoder) validateDuplicateKey(keyMap map[ownKey[any]]struct{}, num int, key interface{}, keyNode ast.Node) error {
 	if !isComparable(key) {
 		return nil
@@ -5399,9 +5401,9 @@ func (d *Decoder) fillMap(ctx context.Context, mapValue reflect.Value, src ast.N
 		keyStep := valueStep
 		keyStep.IsKey, keyStep.Node = true, keyNode
 		k := d.createDecodableValue(keyType, keyNode)
-		// A key of a pointer type decodes as a pointer value does, so a
-		// null gives a nil pointer and an alias takes the pointer of its
-		// anchor, whether or not the type it points to decodes itself.
+		// A key of a pointer type decodes as a pointer value does, whether or
+		// not the type that it points to decodes itself. So a null gives a nil
+		// pointer, and an alias takes the pointer of its anchor.
 		if keyType.Kind() != reflect.Ptr && d.canDecodeByUnmarshaler(k) {
 			// The step of the key is on the path before the unmarshaler
 			// runs, because its callback adds the path to an error.
@@ -5569,11 +5571,11 @@ func (d *Decoder) resolveReference(ctx context.Context) error {
 // "a: 1\n". Go-yaml's lexer leaves them out, so the text that the decoder
 // hands an unmarshaler ends where the last node of the input ends. The
 // implicit nulls that the parser appends do not come from input, so the
-// token before them takes the trim, as in "-" for "- \n". The token keeps
-// its text when its Origin does not end with the blanks and the line
-// breaks that end input, as when a comment follows it that a parse
-// without comments leaves out of the token chain. The content of a block
-// scalar keeps its line breaks, because they belong to its value, and so
+// token before them takes the trim, as in "-" for "- \n". The token keeps its
+// text when its Origin does not end with the blanks and the line breaks that
+// end input. That is the case when a comment follows the token and a parse
+// without comments leaves the comment out of the token chain. The content of a
+// block scalar keeps its line breaks, because they belong to its value, and so
 // does a comment. A token of blanks and line breaks alone keeps its text.
 func trimInputEnd(f *ast.File, input []byte) {
 	var last *token.Token
@@ -5608,7 +5610,7 @@ func trimInputEnd(f *ast.File, input []byte) {
 	}
 }
 
-// lastToken returns a token of doc, or nil when doc holds none.
+// lastToken returns a token of doc, or nil when doc does not hold one.
 func lastToken(doc *ast.DocumentNode) *token.Token {
 	if doc == nil {
 		return nil

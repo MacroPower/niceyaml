@@ -8,9 +8,9 @@ import (
 	"github.com/goccy/go-yaml"
 )
 
-// The types and values below are go-yaml's own. A type that implements an
-// unmarshaler interface of go-yaml thus decodes itself through the copy,
-// and code that names a type of go-yaml keeps working with the copy.
+// The types and values below are go-yaml's own. So a type that implements
+// an unmarshaler interface of go-yaml decodes itself through the copy, and
+// a type name of go-yaml names the same type in the copy.
 type (
 	CommentMap      = yaml.CommentMap
 	Comment         = yaml.Comment

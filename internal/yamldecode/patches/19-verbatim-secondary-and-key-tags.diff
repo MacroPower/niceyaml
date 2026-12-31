@@ -1,8 +1,8 @@
 --- a/decode.go
 +++ b/decode.go
-@@ -146,6 +146,9 @@
- 	// no %TAG directive of its document declares, as in the text that
- 	// the decoder writes from a node for an unmarshaler.
+@@ -147,6 +147,9 @@
+ 	// directive of its document declares. The text that the decoder writes
+ 	// from a node for an unmarshaler can hold such a tag.
  	anyTagHandle bool
 +	// tagText, from TagText, returns the text that the decoder writes in
 +	// place of the text of a tag token in the text of an unmarshaler.

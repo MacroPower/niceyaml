@@ -91,7 +91,7 @@ var parsedInputs = map[string]parsedInput{
 		patch:   "04-key-properties-and-duplicates",
 		decodes: true,
 	},
-	// The same key as in the other input.
+	// The same key as in various-trailing-comments.
 	"various-trailing-comments-1-3": {
 		patch:   "04-key-properties-and-duplicates",
 		decodes: true,
@@ -415,10 +415,11 @@ var parsedInputs = map[string]parsedInput{
 // any, with plain maps and with ordered maps. On the inputs of
 // parsedInputs, the test checks that go-yaml's decoder refuses the input.
 // It checks that the copy decodes the input, or that the copy refuses it
-// with another error, so each entry stays needed. On an entry with
-// upstreamDecodes, it checks that go-yaml's decoder decodes the input. It
-// then checks that the copy refuses the input, or, when the entry also
-// sets decodes, that the copy decodes the input to another value.
+// with another error. So an entry that parsedInputs does not need fails the
+// test. On an entry with upstreamDecodes, it checks that go-yaml's decoder
+// decodes the input. It then checks that the copy refuses the input, or,
+// when the entry also sets decodes, that the copy decodes the input to
+// another value.
 func TestDecoderDecodeSuite(t *testing.T) {
 	t.Parallel()
 

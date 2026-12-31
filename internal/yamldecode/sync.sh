@@ -4,18 +4,21 @@
 # Usage: sync.sh /path/to/go-yaml
 #
 # The checkout must sit at the commit that go.mod requires, because the copy
-# builds on that module for the ast and token packages. The script rewrites
-# the package clause and the import paths of go-yaml's internal packages. It
-# points the import of go-yaml's parser at the copy in internal/yamlparse,
-# so the decoder parses its input with that copy. It also ports go-yaml's
-# decoder and fuzz tests. The ported decoder tests use go-yaml's own Marshal
-# and FormatError, and not the encoder copy in internal/yamlencode. Two
-# failure messages of the port print an int with %v in place of %q, because
-# the printf check of go vet refuses %q for an int, and go test runs that
-# check. It then applies each diff under patches, in the order of their
-# numbers, and it changes nothing else. A diff can change the ported tests
-# too, so the script ports them before it applies the diffs. A diff that
-# does not apply stops the script.
+# builds on that module for the ast and token packages. The script rewrites the
+# package clause and the import paths of go-yaml's internal packages. It points
+# the import of go-yaml's parser at the copy in internal/yamlparse, so the
+# decoder parses its input with that copy. The script also copies the license
+# of go-yaml, and it writes the commit of the checkout to UPSTREAM_COMMIT.
+#
+# The script ports go-yaml's decoder and fuzz tests too. The ported decoder
+# tests use go-yaml's own Marshal and FormatError, and not the encoder copy in
+# internal/yamlencode. The printf check of go vet refuses %q for an int, and go
+# test runs that check. So two failure messages of the port print an int with
+# %v in place of %q.
+#
+# The script then applies each diff under patches, in the order of their
+# numbers. A diff can change the ported tests too, so the script ports them
+# before it applies the diffs. A diff that does not apply stops the script.
 set -euo pipefail
 
 up=${1:?usage: sync.sh /path/to/go-yaml}
