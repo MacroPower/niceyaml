@@ -496,10 +496,16 @@ func TestValueComment(t *testing.T) {
 			want:  []string{" c", " d"},
 			held:  []string{" c"},
 		},
-		// The anchor holds the comment lines above the ":", so the parse
-		// does not move them.
+		// An anchor, a tag, or an alias holds the comment lines above the
+		// ":", so the parse does not move them.
 		"comment lines above the colon of an explicit key with an anchor": {
 			input: "? b\n# c\n# d\n: &x 1\n",
+		},
+		"comment lines above the colon of an explicit key with a tag": {
+			input: "? b\n# c\n# d\n: !!str 1\n",
+		},
+		"comment lines above the colon of an explicit key with an alias": {
+			input: "? b\n# c\n# d\n: *x\n",
 		},
 	}
 

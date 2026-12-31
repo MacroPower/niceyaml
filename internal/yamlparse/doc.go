@@ -43,17 +43,6 @@
 //  3. Run sync.sh with the path of the clone, and fix each diff that does
 //     not apply. The script copies the files and ports the tests before it
 //     applies the diffs.
-//  4. Run the tests of this package. The corpus test parses each input of
-//     the corpus of internal/yamlscan with the copy and with go-yaml's
-//     parser. It finds the same tree and the same error on each input,
-//     from the tokens of internal/yamlscan. The inputs of patchedInputs in
-//     the test are the exception. For each of them, the map names the
-//     patch that changes its reading and the readings that differ. By
-//     default, every reading differs. An entry can limit the difference to
-//     the readings that keep comments or to those that drop comments. It
-//     can also limit it to the readings of the tokens of the scanner as it
-//     returns them. Both parsers then read the input alike from the tokens
-//     that tokens.ForParser returns. The test expects the two parses to
-//     differ in the readings that the map names, so an entry that a sync
-//     makes stale fails the test.
+//  4. Run the tests of this package, and correct each entry of
+//     patchedInputs that TestParse_Corpus reports as stale.
 package yamlparse
