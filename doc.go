@@ -2500,10 +2500,9 @@
 //
 // The go-yaml decoder writes the node of each value that reads text out as
 // text, with each alias in full. It then reads the value from that text.
-// The text reads as the document reads the value. A few tagged aliases do
-// not have such a text, and a method that decodes the text of one gets an
-// error. One such alias is an implicit key after "!!map" whose anchor holds
-// a tag, as in "!!map *x : 1" when x anchors "!!str k".
+// The text reads as the document reads the value, with rare exceptions,
+// such as some aliases with a tag. A method that decodes the text of such
+// a value gets an error or another value.
 //
 // The text does not hold a %TAG directive. It writes each tag whose handle
 // a %TAG directive of the document declares in its verbatim form, so "!e!x"
