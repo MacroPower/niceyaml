@@ -6551,6 +6551,23 @@ func TestEncoder_Encode_errors(t *testing.T) {
 	rawLabelMarshaler := encoder.CustomMarshaler(func(_ context.Context, l label) (any, error) {
 		return rawYAML(string(l)), nil
 	})
+	invalidNodeMarshaler := encoder.CustomMarshaler(func(_ context.Context, _ label) (any, error) {
+		return stringNode(token.DoubleQuoteType, "\xff"), nil
+	})
+
+	// InvalidStrings returns the node of in with the byte 0xff in place of
+	// each string or name "X".
+	invalidStrings := func(in string) ast.Node {
+		node := goYAMLBody(t, in)
+
+		for _, n := range ast.Filter(ast.StringType, node) {
+			if s, ok := n.(*ast.StringNode); ok && s.Value == "X" {
+				s.Value = "\xff"
+			}
+		}
+
+		return node
+	}
 
 	tcs := map[string]struct {
 		input    any
@@ -7393,6 +7410,90 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
 		},
+		// The printer writes the byte of an AST node as it writes that of a
+		// Go string, and the encoder parses the printed text. So every
+		// string of the parsed tree is UTF-8.
+		"AST string that is not UTF-8 in double quotes": {
+			input: map[string]any{"k": stringNode(token.DoubleQuoteType, "\xff")},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
+		},
+		"AST string that is not UTF-8": {
+			input: map[string]any{"k": stringNode(token.StringType, "\xff")},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
+		},
+		"AST string that is not UTF-8 in single quotes": {
+			input: map[string]any{"k": stringNode(token.SingleQuoteType, "\xff")},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
+		},
+		"AST string that is not UTF-8 with a line break": {
+			input: map[string]any{"k": stringNode(token.StringType, " x\n\xff")},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
+		},
+		"AST string that is not UTF-8 at the root": {
+			input: stringNode(token.DoubleQuoteType, "\xff"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
+		},
+		"AST string that is not UTF-8 as a map key": {
+			input: map[ast.Node]int{stringNode(token.DoubleQuoteType, "\xff"): 1},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
+		},
+		"AST string that is not UTF-8 from a function": {
+			input: label("x"),
+			opts:  []encoder.Option{encoder.WithMarshalers(invalidNodeMarshaler)},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
+		},
+		"AST literal block that is not UTF-8": {
+			input: map[string]any{"k": blockNode("x\xff", "  x\xff")},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
+		},
+		"AST literal block with a value that is not UTF-8": {
+			input: map[string]any{"k": blockNode("x\xff", "  x")},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
+		},
+		"AST literal block with an origin that is not UTF-8": {
+			input: map[string]any{"k": blockNode("x", "  x\xff")},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
+		},
+		"AST mapping with a value that is not UTF-8": {
+			input: invalidStrings("{a: X}"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
+		},
+		"AST mapping with a key that is not UTF-8": {
+			input: invalidStrings("X: 1"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
+		},
+		"AST explicit key that is not UTF-8": {
+			input: invalidStrings("? X\n: 1"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
+		},
+		"AST sequence with an entry that is not UTF-8": {
+			input: invalidStrings("- a\n- !!str X"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
+		},
+		"AST anchor name that is not UTF-8": {
+			input: invalidStrings("&X a"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
+		},
+		"AST alias name that is not UTF-8": {
+			input: invalidStrings("- &a 1\n- *X"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: string holds the byte 0xff, which is not UTF-8",
+		},
 		// Go-yaml writes a comment text byte for byte, and YAML cannot
 		// hold a byte that is not UTF-8. The comment map alone decides the
 		// error, so it does not match ErrEncode.
@@ -8213,6 +8314,24 @@ func selfDirective() *ast.DirectiveNode {
 	n := ast.Directive(token.New("%", "%", &token.Position{Line: 1, Column: 1}))
 	n.Name = ast.String(token.New("YAML", "YAML", &token.Position{Line: 1, Column: 2}))
 	n.Values = []ast.Node{n}
+
+	return n
+}
+
+// stringNode returns a string node with the value s and a token of type
+// typ, as a program builds one.
+func stringNode(typ token.Type, s string) *ast.StringNode {
+	tk := token.New(s, s, &token.Position{Line: 1, Column: 1})
+	tk.Type = typ
+
+	return ast.String(tk)
+}
+
+// blockNode returns a literal block without a final line break, as a
+// program builds one. Its value is value, and its lines are origin.
+func blockNode(value, origin string) *ast.LiteralNode {
+	n := ast.Literal(token.New("|-", "|-", &token.Position{Line: 1, Column: 1}))
+	n.Value = ast.String(token.New(value, origin, &token.Position{Line: 2, Column: 3}))
 
 	return n
 }

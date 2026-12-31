@@ -17,6 +17,7 @@ import (
 	"time"
 	"weak"
 
+	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/token"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -4661,6 +4662,14 @@ func TestDoc_Apply(t *testing.T) {
 			before: "a: 1\n",
 			path:   paths.Doc().Child("a"),
 			fn:     set("x\xffy"),
+			err: "1:4: $.a: the edit cannot write the value of $.a: value does not encode: " +
+				"string holds the byte 0xff, which is not UTF-8",
+			errIs: encoder.ErrEncode,
+		},
+		"set of an AST string with a byte that is not UTF-8": {
+			before: "a: 1\n",
+			path:   paths.Doc().Child("a"),
+			fn:     set(ast.String(token.New("x\xffy", "x\xffy", &token.Position{Line: 1, Column: 1}))),
 			err: "1:4: $.a: the edit cannot write the value of $.a: value does not encode: " +
 				"string holds the byte 0xff, which is not UTF-8",
 			errIs: encoder.ErrEncode,

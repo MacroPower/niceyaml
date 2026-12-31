@@ -40,7 +40,8 @@ var (
 	//     That error stays in the chain.
 	//   - A value that encodes to no YAML node, which [ErrNoNode] labels.
 	//   - A value that contains itself, as [Encoder.Encode] describes.
-	//   - A string that is not UTF-8, as a value or as a key.
+	//   - A string that is not UTF-8, as a value or as a key. An AST node
+	//     that holds such a string matches too.
 	//   - A marshaler's YAML of more than one document that holds a node,
 	//     or with a directive.
 	//   - The JSON of a MarshalJSON method under [JSONMarshalers] that the
@@ -874,12 +875,13 @@ func newDocEncoder(c config) *docEncoder {
 // returns an error are such values, also as a map key. So is a string that
 // is not UTF-8, as a value or as a key, because YAML cannot hold such a
 // string. A marshaler that returns such a string as its value, such as a
-// function of [CustomMarshaler], fails the encode too. A marshaler's YAML
-// is text, and Encode reads each byte of that text that is not UTF-8 as
-// U+FFFD. A value is one node, so a marshaler's YAML of more than one
-// document with a node fails. Go-yaml's parser reads a directive as a
-// document of its own, so a marshaler's YAML with a directive fails too,
-// as in `%YAML 1.2\n---\na: 1`.
+// function of [CustomMarshaler], fails the encode too. So does an AST node
+// that holds such a string, also as the name of an anchor or an alias. A
+// marshaler's YAML is text, and Encode reads each byte of that text that
+// is not UTF-8 as U+FFFD. A value is one node, so a marshaler's YAML of
+// more than one document with a node fails. Go-yaml's parser reads a
+// directive as a document of its own, so a marshaler's YAML with a
+// directive fails too, as in `%YAML 1.2\n---\na: 1`.
 //
 // Encode decodes the text of each document before it writes the text, and
 // it fails on a document that a decode of niceyaml refuses, as [ErrEncode]
@@ -1586,7 +1588,7 @@ func (d *docEncoder) node(ctx context.Context, v any, refs []*niceyaml.Source) (
 	ast.Walk(&invalid, node)
 
 	if invalid.found {
-		return nil, nil, fmt.Errorf("%w: string holds the byte %#x, which is not UTF-8", ErrEncode, invalid.b)
+		return nil, nil, notUTF8(invalid.b)
 	}
 
 	return node, blocks, nil
@@ -2978,6 +2980,12 @@ func (f *utf8Finder) Visit(node ast.Node) ast.Visitor {
 	}
 
 	return f
+}
+
+// notUTF8 returns an error that matches [ErrEncode] for a string that holds
+// b, a byte that is not UTF-8.
+func notUTF8(b byte) error {
+	return fmt.Errorf("%w: string holds the byte %#x, which is not UTF-8", ErrEncode, b)
 }
 
 // invalidUTF8 returns the first byte of s that is not UTF-8 and reports

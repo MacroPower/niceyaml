@@ -1185,11 +1185,11 @@ func (d *Doc) ownProblem(err error) bool {
 // text of the encode, then the reach of the Set. The finder on the YAML of
 // the value runs last.
 //
-// The encode refuses a Go string that is not UTF-8, as a value or as a
-// key, before go-yaml's encoder writes any text, as [encoder.Marshal]
-// refuses it. Such a string fails the Set in the encode, with a problem
-// that matches [ErrValue] and [encoder.ErrEncode] and binds as
-// [Doc.valueProblem] binds it. When the YAML of a marshaler of the value
+// The encode refuses a string that is not UTF-8, as a value, as a key, or
+// in an AST node, before go-yaml's encoder writes any text, as
+// [encoder.Marshal] refuses it. Such a string fails the Set in the encode,
+// with a problem that matches [ErrValue] and [encoder.ErrEncode] and binds
+// as [Doc.valueProblem] binds it. When the YAML of a marshaler of the value
 // holds a construct that the finder refuses, the Set fails with that
 // construct after the reach instead.
 //

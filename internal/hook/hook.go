@@ -204,7 +204,8 @@ var (
 	//
 	// For a node that contains itself, the function returns an error that
 	// matches yamlencode.ErrSelfReference. The method overflows the stack
-	// for such a node.
+	// for such a node. For a node that holds a string that is not UTF-8,
+	// the function returns an error that matches encoder.ErrEncode.
 	NodeMarshaler func(t reflect.Type) (func(node ast.Node) ([]byte, error), bool)
 
 	// OwnDecode decodes the first document of text into an any with

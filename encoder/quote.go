@@ -627,8 +627,8 @@ func spaceAlias(key ast.MapKeyNode) {
 // describes. The options name each type of node in [astNodeTypes]. The
 // encoder calls their functions for a node in a slot of the type of the
 // node and for a node inside an interface, such as an entry of a
-// map[string]any. The functions refuse a node that contains itself, as
-// [printedYAML] describes.
+// map[string]any. The functions refuse a node that contains itself and a
+// node with a string that is not UTF-8, as [printedYAML] describes.
 func astMarshalers() []yamlencode.EncodeOption {
 	opts := make([]yamlencode.EncodeOption, 0, len(astNodeTypes))
 	for _, n := range astNodeTypes {
@@ -675,13 +675,52 @@ func astMarshaler(t reflect.Type) (func(node ast.Node) ([]byte, error), bool) {
 // end. A block at the end of the text ends with that line break, as
 // [blockLines] describes. For a node that contains itself, printedYAML
 // returns an error that matches [yamlencode.ErrSelfReference], because
-// [printable] and the go-yaml printer never return for it.
+// [printable] and the go-yaml printer never return for it. For a node with
+// a string that is not UTF-8, it returns the error that [notUTF8] returns.
+// The encoder parses the text of the node, and every string of that parse
+// is UTF-8. So [utf8Finder] does not find the byte in the parsed tree.
 func printedYAML(node ast.Node) ([]byte, error) {
 	if n := astnode.SelfContaining(node); n != nil {
 		return nil, fmt.Errorf("%w through a %T", yamlencode.ErrSelfReference, n)
 	}
 
+	if b, found := invalidString(node); found {
+		return nil, notUTF8(b)
+	}
+
 	return []byte(printable(uncommented(node, false)).String() + "\n"), nil
+}
+
+// invalidString returns the first byte that is not UTF-8 in the strings of
+// node, and reports whether it found one. It reads the name of each anchor
+// and each alias as a string. For a literal or folded block, it reads the
+// origin of the text too, because a [blockLines] prints the origin. It does
+// not read comments, because [uncommented] drops most of them and the parse
+// of the printed text drops the rest. Node must not contain itself.
+func invalidString(node ast.Node) (byte, bool) {
+	var (
+		b     byte
+		found bool
+	)
+
+	astnode.Inspect(node, func(n ast.Node) bool {
+		if found {
+			return false
+		}
+
+		switch n := n.(type) {
+		case *ast.StringNode:
+			b, found = invalidUTF8(n.Value)
+		case *ast.LiteralNode:
+			if tk := astnode.Token(n.Value); tk != nil {
+				b, found = invalidUTF8(tk.Origin)
+			}
+		}
+
+		return !found
+	})
+
+	return b, found
 }
 
 // uncommented returns a copy of node that holds only the comments that
@@ -2099,8 +2138,9 @@ func unprintable(s string) bool {
 // allow in a text, such as U+0001, and reports whether s holds one. The
 // printable characters of YAML 1.2 include the tab, the line breaks, and
 // U+0085. A string that is not UTF-8 does not count. The encoder refuses a
-// string value that is not UTF-8 through [utf8Finder], and a comment text
-// that is not UTF-8 through [parseComments].
+// string value that is not UTF-8 through [utf8Finder], one in an AST node
+// through [printedYAML], and a comment text that is not UTF-8 through
+// [parseComments].
 func firstUnprintable(s string) (rune, bool) {
 	if !utf8.ValidString(s) {
 		return 0, false
