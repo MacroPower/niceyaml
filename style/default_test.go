@@ -85,9 +85,9 @@ func TestDefault_Readable(t *testing.T) {
 
 	// The default styles draw on the terminal's own background. The test
 	// takes that background to be white for a light terminal and black for
-	// a dark one. The light palette keeps the WCAG AA 4.5:1 for every
-	// token. The dark palette dims its comments on purpose, so its floor
-	// is the 3:1 that WCAG asks of large text.
+	// a dark one. The light palette keeps the 4.5:1 that WCAG AA asks of
+	// body text for every token. The dark palette dims its comments on
+	// purpose, so its floor is the 3:1 that WCAG AA asks of large text.
 	tcs := map[string]struct {
 		background color.Color
 		isDark     bool

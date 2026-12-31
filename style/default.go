@@ -23,22 +23,22 @@ var (
 // CharmTone palette for a dark or a light terminal. It does not set a
 // surface, so the text shows the terminal's own background.
 //
-// The isDark argument names that background. Default(true) returns pale
-// text for a dark terminal, and Default(false) returns dark text for a
-// light one. Every color that Default(false) gives a YAML token keeps a
-// contrast of at least 4.5:1 against white, in true color and on a
+// The isDark argument tells whether that background is dark. Default(true)
+// returns pale text for a dark terminal, and Default(false) returns dark
+// text for a light one. Every color that Default(false) gives a YAML token
+// keeps a contrast of at least 4.5:1 against white, in true color and on a
 // terminal with 256 colors. This package does not read the terminal, so
-// the caller detects the background and passes it in:
+// the caller detects the background and passes the result:
 //
 //	isDark := lipgloss.HasDarkBackground(os.Stdin, os.Stdout)
 //	p := printer.New(printer.WithStyles(style.Default(isDark)))
 //
-// A Bubble Tea program reads the background from the IsDark method of a
+// A Bubble Tea program passes the result of the IsDark method of a
 // [charm.land/bubbletea/v2.BackgroundColorMsg]. That method measures
-// lightness in HSL and lipgloss measures it in CIELAB, so the two can
+// lightness in HSL, but lipgloss measures it in CIELAB. The two can
 // disagree on a background of medium lightness or of a saturated color. A
-// program that does not detect the background passes true. A printer
-// without styles renders with that same dark palette.
+// program that does not detect the background should pass true. A printer
+// without styles also renders with the dark palette.
 //
 // The theme from [go.jacobcolvin.com/niceyaml/style/theme.Charm] paints
 // the dark palette on a Pepper surface, and the theme from
@@ -64,8 +64,8 @@ func buildDefaultDark() Styles {
 		base,
 		Set(kind.Comment, base.Foreground(tone.Oyster)),
 		Set(kind.CommentPreproc, base.Foreground(tone.Smoke)),
-		// The chrome takes the comment color alone, so a later Comment
-		// override leaves the gutter as it was.
+		// The chrome, such as the gutter, has the comment color as a style
+		// of its own. A later override of Comment thus does not change it.
 		Set(kind.UI, base.Foreground(tone.Oyster)),
 		Set(kind.GenericDeleted, base.Foreground(tone.Cherry).Background(tone.Toast)),
 		Set(kind.GenericInserted, base.Foreground(tone.Julep).Background(tone.Spinach)),
@@ -109,33 +109,36 @@ func buildDefaultDark() Styles {
 }
 
 // buildDefaultLight builds the [Styles] that [Default] returns for a light
-// background. Each YAML token takes the hue that [buildDefaultDark] gives
-// it. Where CharmTone does not hold that hue dark enough to read on white,
-// the token takes a shade of a CharmTone color of that hue.
+// background. Each YAML token takes a hue close to the one that
+// [buildDefaultDark] gives it. Where the CharmTone color of a token is too
+// pale to read on white, in true color or on a terminal with 256 colors,
+// the token takes a darker shade of that color.
 //
-// The highlights take other hues. The dark palette fills the selected
-// match with indigo, which hides the dark text of this palette. The
-// selected match takes a yellow fill here.
+// The highlight of the selected match takes another hue. The dark palette
+// fills that match with indigo, which hides the dark text of this palette.
+// The fill here is yellow.
 func buildDefaultLight() Styles {
 	base := lipgloss.NewStyle().Foreground(tone.Char)
 
 	// A terminal with 256 colors draws each color as the nearest entry of
-	// its table. A muted shade lands on a gray entry beside the comments
-	// or on the entry of another hue. Each shade here lands on an entry of
-	// its own hue that reads on white.
+	// its table. A muted shade can land on a gray entry beside the
+	// comments or on the entry of another hue. Each shade here lands on an
+	// entry of its own hue that reads on white.
 	//
 	// The shades of Zest with a contrast between 4.5:1 and 8:1 on white
 	// land on a green entry or on gray. The darker shades that reach the
 	// olive entry are dull in true color and about as dark as the body
-	// text. The olive is thus a shade of Citron, which has the hue of Zest
-	// at full strength. Every shade of Cumin that reads on white lands on
-	// gray, on a red beside the brick, or on the entry of the olive. The
-	// brown is thus a shade of Tang. Prince lands on an entry too pale for
-	// white, so the purple is a darker shade of Prince.
+	// text. The olive is thus a shade of Citron, which has a hue close to
+	// that of Zest and is more saturated.
 	//
-	// The dimmed accent moves away from the background, as the dark
-	// palette's does. It is thus a darker shade of the purple, and it
-	// lands on an entry apart from the purple's.
+	// Every shade of Cumin that reads on white lands on gray or on a red
+	// beside the brick, so the brown is a shade of Tang. Prince itself
+	// lands on an entry too pale for white, so the purple is a darker
+	// shade of Prince.
+	//
+	// The dimmed accent has more contrast with the background than the
+	// accent has, as in the dark palette. It is thus a darker shade of
+	// purple, and it lands on an entry of its own.
 	var (
 		green     = lipgloss.Darken(tone.Guac, 0.4)
 		brown     = lipgloss.Darken(tone.Tang, 0.5)
@@ -149,11 +152,11 @@ func buildDefaultLight() Styles {
 		base,
 		Set(kind.Comment, base.Foreground(tone.Oyster)),
 		Set(kind.CommentPreproc, base.Foreground(tone.Char)),
-		// The chrome takes the comment color alone, so a later Comment
-		// override leaves the gutter as it was.
+		// The chrome, such as the gutter, has the comment color as a style
+		// of its own. A later override of Comment thus does not change it.
 		Set(kind.UI, base.Foreground(tone.Oyster)),
-		// A diff line fills its whole row, so each fill is a pale tint
-		// that stays close to a light background.
+		// A diff line fills its whole row, so each fill is a pale tint,
+		// close to a light background.
 		Set(kind.GenericDeleted, base.Foreground(tone.Pom).Background(tint(tone.Cherry, 0.2))),
 		Set(kind.GenericInserted, base.Foreground(tone.Gator).Background(tint(tone.Guac, 0.3))),
 		Set(kind.GenericError, base.Foreground(tone.Butter).Background(tone.Pom)),

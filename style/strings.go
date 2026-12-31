@@ -61,9 +61,12 @@ func MustParse(s string) lipgloss.Style {
 // it. An empty s gives a [lipgloss.NoColor], which [WithSurface] and the
 // colors of a theme read as unset. For any other text, ParseColor returns
 // a nil color and an error that wraps [ErrInvalidColor]. The error quotes
-// the text, so a space or a newline in it shows. For most such text, such
-// as #2b1d1, lipgloss.Color returns a NoColor without an error. It reads
-// some numbers, such as 4, as ANSI colors.
+// the text, so a space or a newline in it is visible.
+//
+// ParseColor is stricter than lipgloss.Color, which does not return an
+// error. For most text that ParseColor rejects, such as #2b1d1,
+// lipgloss.Color returns a NoColor, and it reads some numbers, such as 4,
+// as ANSI colors.
 func ParseColor(s string) (color.Color, error) {
 	if s == "" {
 		return lipgloss.NoColor{}, nil
@@ -78,8 +81,11 @@ func ParseColor(s string) (color.Color, error) {
 
 // Encode encodes a [lipgloss.Style] to a Pygments-style string.
 //
-// The output contains space-separated tokens that represent the style's
-// properties. Encode writes colors as lowercase hex values.
+// The output contains space-separated tokens for the bold, italic, and
+// underline attributes, the foreground color, and the background color.
+// Encode leaves out every other property of the style. It writes colors as
+// lowercase hex values without their alpha, and it leaves out a fully
+// transparent color.
 //
 //nolint:gocritic // Value semantics preferred for API ergonomics.
 func Encode(style lipgloss.Style) string {
@@ -218,8 +224,9 @@ func colorToHex(c color.Color) string {
 		return ""
 	}
 
-	// RGBA premultiplies the channels by alpha, so a translucent color
-	// encodes darker than it is. NRGBA holds the channels as given.
+	// The RGBA method returns the channels multiplied by alpha, which
+	// darkens a translucent color. NRGBA holds the channels without that
+	// factor.
 	nrgba, ok := color.NRGBAModel.Convert(c).(color.NRGBA)
 	if !ok || nrgba.A == 0 {
 		return ""

@@ -13,8 +13,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/style/theme"
 )
 
-// The styles the tests build [style.Styles] from. Each sets only a
-// foreground color.
+// The styles from which the tests build [style.Styles] values. Each sets
+// only a foreground color.
 var (
 	baseStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("#ffffff"))
 	redStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("#ff0000"))
@@ -39,8 +39,8 @@ func bold(s lipgloss.Style) lipgloss.Style {
 	return s.Bold(true)
 }
 
-// assertStyles asserts that styles holds the style want names for each of
-// its kinds.
+// assertStyles asserts that styles resolves each kind in want to the style
+// that want maps it to.
 func assertStyles(t *testing.T, want map[kind.Kind]lipgloss.Style, styles style.Styles) {
 	t.Helper()
 
@@ -177,7 +177,7 @@ func TestStyles_With(t *testing.T) {
 
 	original := style.New(baseStyle, style.Set(kind.Comment, greenStyle))
 
-	// Custom style key for testing.
+	// A custom kind that the original does not set.
 	const customKey kind.Kind = "customKey"
 
 	tcs := map[string]struct {
@@ -227,8 +227,8 @@ func TestStyles_With(t *testing.T) {
 			result := original.With(tc.opts...)
 			assertStyles(t, tc.want, result)
 
-			// With leaves the original unchanged. The original does not
-			// set the custom key, so the key inherits the base style.
+			// With does not change the original. The original does not set
+			// the custom kind, so that kind inherits the base style.
 			assert.Equal(t, baseStyle, original.Style(customKey))
 			assert.Equal(t, greenStyle, original.Style(kind.Comment))
 			assert.Equal(t, baseStyle, original.Style(kind.LiteralNumberFloat))

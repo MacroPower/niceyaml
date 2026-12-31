@@ -29,20 +29,20 @@ type Styler interface {
 // with.
 //
 // A Styles value holds a base style plus explicit overrides. [New] and
-// [Styles.With] resolve every predefined kind through the inheritance
-// hierarchy when they build the value, so [Styles.Style] is a map lookup.
+// [Styles.With] resolve every predefined kind and every kind that an
+// option sets through the inheritance hierarchy when they build the value.
+//
 // [Styles.Style] resolves any other kind, such as a custom one for an
 // overlay, to the style of its closest resolved ancestor through
 // [kind.Parent]. A custom kind below a predefined one, such as
 // kind.GenericHighlight.Child("match"), thus takes the style of that
 // predefined kind under any theme. A custom kind without a '.' in its name
-// resolves to the base style, because [kind.Parent] places it under
-// [kind.Text].
+// takes the style of [kind.Text], which is its parent.
 //
 // A Styles value can also hold a surface, the background color that
 // [WithSurface] sets. Every kind whose own style does not set a background
-// resolves with the surface behind it. A theme thus paints one surface
-// behind all of its text, and kinds with a fill of their own, such as
+// resolves with the surface as its background. A theme thus paints one
+// surface behind all of its text. Kinds with a fill of their own, such as
 // [kind.GenericHighlight], keep that fill.
 //
 // The zero value resolves every kind to an empty style. Create instances
@@ -61,9 +61,10 @@ type Styles struct {
 //   - [WithSurface]
 type Option func(*config)
 
-// config holds the settings an [Option] configures. An option takes it in
-// place of the [Styles] that embeds it, so only [New] and [Styles.With]
-// can apply one. Each runs it on new maps of its own.
+// config holds the settings that an [Option] configures. An option takes a
+// config in place of the [Styles] that embeds it, so only [New] and
+// [Styles.With] can apply an option. Each of them gives its options a new
+// overrides map, so an option never changes an existing Styles value.
 type config struct {
 	overrides map[kind.Kind]*lipgloss.Style
 	// The background behind every kind that does not set one. Nil leaves
@@ -83,14 +84,9 @@ func Set(s kind.Kind, ls lipgloss.Style) Option {
 	}
 }
 
-// Update returns an [Option] that adjusts the style of a [kind.Kind]
-// relative to the style the kind already has, where [Set] replaces the
-// whole style. The option calls fn with the style that k resolves to from
-// the options before it. That style is the one a [Set] or an Update gave
-// k, or otherwise the style of the closest set ancestor of k through
-// [kind.Parent]. The option then sets the style that fn returns for k, as
-// [Set] does. With Update, a program changes one property of a kind under
-// any theme and keeps the rest:
+// Update returns an [Option] that adjusts the style that a [kind.Kind]
+// already has. [Set] replaces that style instead. With Update, a program
+// changes one property of a kind under any theme and keeps the rest:
 //
 //	italic := style.Update(kind.Comment, func(s lipgloss.Style) lipgloss.Style {
 //		return s.Italic(true)
@@ -98,16 +94,23 @@ func Set(s kind.Kind, ls lipgloss.Style) Option {
 //
 //	styles := theme.Charm().Styles().With(italic)
 //
-// The style that fn takes does not carry the surface of [WithSurface],
-// which [Styles.Style] adds to the styles it returns. The kind therefore
-// stays on the surface, and a later [WithSurface] replaces or removes the
-// surface behind it as it does for every other kind.
+// The option calls fn with the style that k resolves to from the options
+// before it. That style is the one that a [Set] or an Update gave k, or
+// otherwise the style of the closest set ancestor of k through
+// [kind.Parent]. The option then sets the style that fn returns for k, as
+// [Set] does.
 //
-// Update depends on the options before it. [New] and [Styles.With] call fn
-// one time for each Update they apply, in the order of their options. A
-// later [Set] on k replaces the style that fn returned. A later [Set] on
-// an ancestor of k does not reach k, because k holds a style of its own
-// after the Update. A nil fn leaves k as it was.
+// The style that fn takes does not have the surface of [WithSurface] as
+// its background, but the style that [Styles.Style] returns does. An
+// Update therefore does not fix the surface in the style of k. A later
+// [WithSurface] replaces or removes the surface behind k as it does for
+// every other kind.
+//
+// [New] and [Styles.With] call fn one time for each Update that they
+// apply, in the order of their options. A later [Set] on k replaces the
+// style that fn returned. A later [Set] on an ancestor of k does not reach
+// k, because k has a style of its own after the Update. With a nil fn, the
+// option does not change k.
 func Update(k kind.Kind, fn func(lipgloss.Style) lipgloss.Style) Option {
 	return func(c *config) {
 		if fn == nil {
@@ -121,19 +124,21 @@ func Update(k kind.Kind, fn func(lipgloss.Style) lipgloss.Style) Option {
 
 // WithSurface returns an [Option] that sets the surface of a [Styles]
 // value, the background behind every kind whose own style does not set
-// one. [Styles.Style] returns such a kind with bg as its background. Kinds
-// with a background of their own, such as highlights and headings, keep
-// it. A nil bg, or a [lipgloss.NoColor], removes the surface, so every
-// kind without a background of its own shows the terminal's own
-// background. A later WithSurface replaces the surface.
+// one. For such a kind, [Styles.Style] returns a style with bg as its
+// background. Kinds with a background of their own, such as highlights and
+// headings, keep it.
+//
+// A nil bg, or a [lipgloss.NoColor], removes the surface, so every kind
+// without a background of its own shows the terminal's own background. A
+// later WithSurface replaces the surface.
 //
 // To remove the surface of a theme, pass nil:
 //
 //	plain := theme.Charm().Styles().With(style.WithSurface(nil))
 //
-// The colors of a built-in theme keep their contrast on the surface the
-// theme sets. A theme without its surface draws them on the terminal's own
-// background instead, where some text might be hard to read.
+// The colors of a built-in theme keep their contrast on the surface that
+// the theme sets. Without its surface, the theme draws them on the
+// terminal's own background, where some text might be hard to read.
 func WithSurface(bg color.Color) Option {
 	if !isColorSet(bg) {
 		bg = nil
@@ -146,11 +151,10 @@ func WithSurface(bg color.Color) Option {
 
 // New creates a new [Styles] value with inheritance resolved.
 //
-// [kind.Text] uses the base style, and every other kind inherits it. Use
-// [Set] options to override specific kinds. Child kinds inherit from their
-// closest set ancestor. Use [Update] to adjust the style a kind already
-// has. Use [WithSurface] to paint one background behind every kind that
-// does not set one.
+// [kind.Text] takes the base style, and every other kind inherits from its
+// closest set ancestor. Use [Set] to replace the style of a kind and
+// [Update] to adjust the style that a kind already has. Use [WithSurface]
+// to paint one background behind every kind that does not set one.
 //
 //nolint:gocritic // Value semantics preferred for API ergonomics.
 func New(base lipgloss.Style, opts ...Option) Styles {
@@ -167,14 +171,14 @@ func New(base lipgloss.Style, opts ...Option) Styles {
 	return st
 }
 
-// resolve walks the hierarchy for every predefined kind and every kind an
-// option names and returns the map of kind to the style of its closest set
-// ancestor.
+// resolve returns a map from each kind to the style of its closest set
+// ancestor. The map holds every predefined kind and every kind that an
+// option sets.
 //
-// A style that does not set a background resolves with the surface behind
-// it when the value holds a surface. The overrides keep the styles as the
-// options set them, so a later [WithSurface] replaces the surface of every
-// kind.
+// When the value holds a surface, a style that does not set a background
+// resolves with the surface as its background. The overrides keep the
+// styles as the options set them, so a later [WithSurface] replaces the
+// surface of every kind.
 func (s Styles) resolve() map[kind.Kind]*lipgloss.Style {
 	// Kinds that inherit one style share one copy of it with the surface.
 	surfaced := map[*lipgloss.Style]*lipgloss.Style{}
@@ -230,24 +234,26 @@ func (c config) closest(st kind.Kind) *lipgloss.Style {
 // a predefined kind does. Style walks up through [kind.Parent] to the
 // closest kind that is predefined or set and returns its style. A custom
 // kind below a predefined one, such as one that [kind.Kind.Child] names,
-// thus takes the style of that predefined kind. A custom kind without a
-// '.' in its name has [kind.Text] as its parent, so Style returns the base
-// style for it. An overlay of such a kind layers the base style over the
-// text it covers. An overlay that replaces the style underneath gives that
-// text the colors the base style sets. An overlay that blends tints the
-// text toward those colors. Where the base style leaves a color unset, as
-// the pygments theme does, the text keeps its own. The text also keeps
-// attributes such as bold, because an overlay cannot turn one off. Name
-// such a kind below a predefined kind to give it that kind's style, or use
-// [Set] to give it a style of its own. The zero Styles value returns an
-// empty style for every kind.
+// thus takes the style of that predefined kind. The zero Styles value
+// returns an empty style for every kind.
+//
+// A custom kind without a '.' in its name has [kind.Text] as its parent,
+// so Style returns the style of the body text for it. An overlay of such a
+// kind layers that style over the text it covers. An overlay that replaces
+// the style underneath gives the text the colors of the body text. An
+// overlay that blends tints the text toward those colors.
+//
+// Where the body text leaves a color unset, as in the pygments theme, the
+// covered text keeps its own color. It also keeps attributes such as bold,
+// because an overlay cannot turn one off. To give such a kind another
+// style, name it below a predefined kind, or use [Set].
 //
 // For a kind whose style does not set a background, Style returns that
 // style with the surface of [WithSurface] as its background. A [Set] that
 // takes its style from Style gives the kind that surface as a background
-// of its own. A later [WithSurface] then leaves that background in place.
-// To adjust the style of a kind and keep the kind on the surface, use
-// [Update]. Its function takes the style without the surface.
+// of its own, and a later [WithSurface] does not replace it. To adjust the
+// style of a kind without that effect, use [Update]. Its function takes
+// the style without the surface.
 func (s Styles) Style(st kind.Kind) lipgloss.Style {
 	for current := st; ; current = kind.Parent(current) {
 		if ls, ok := s.resolved[current]; ok && ls != nil {
@@ -270,8 +276,8 @@ func (s Styles) Surface() color.Color {
 // With returns a copy of the [Styles] with the given options applied and
 // inheritance resolved again. An option that overrides a parent kind thus
 // also changes the children that inherit from it. The copy keeps the
-// surface of the receiver unless an option sets another. With leaves the
-// receiver unchanged.
+// surface of the receiver unless an option replaces or removes it. With
+// does not change the receiver.
 func (s Styles) With(opts ...Option) Styles {
 	c := Styles{
 		overrides: make(map[kind.Kind]*lipgloss.Style, len(s.overrides)+len(opts)),

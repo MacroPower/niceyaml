@@ -13,8 +13,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/style"
 )
 
-// styleAttrs holds the attributes of a [lipgloss.Style] that [style.Parse]
-// reads from its input. A color is a hex string, or empty when unset.
+// styleAttrs holds the attributes of a [lipgloss.Style] that a style
+// string can name. A color is a hex string, or empty when unset.
 type styleAttrs struct {
 	Fg, Bg, Border          string
 	Bold, Italic, Underline bool
