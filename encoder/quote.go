@@ -948,13 +948,29 @@ func blockIndent(origin, value string) (int, bool) {
 // some blocks. It drops the spaces at the end of a block with the "-"
 // indicator, such as "|-\n  x ". It keeps the line break of a folded block
 // before a last line without a line break, as in ">-\n  x\n  y". It drops
-// a space from the lines below a first line that starts with a tab. The
-// origin of the token still holds the source of such a block. When the
+// a space from the lines below a first line that starts with a tab. It
+// reads one space of the indentation as text in a root block whose header
+// holds a digit and does not start its line. An example is "|2-\n  x" on
+// the line of a document marker.
+//
+// The origin of the token still holds the source of such a block. When the
 // value of lit is the one that go-yaml reads from the origin, blockValue
-// returns the text that niceyaml reads from the origin. The origin of a
-// block without a line, or of one that holds only spaces and line breaks,
-// does not show its indentation. So blockValue takes the value of such a
-// block from [blankBlockValue].
+// returns the text that niceyaml reads from the origin.
+//
+// The origin of a block without a line, or of one that holds only spaces
+// and line breaks, does not show its indentation. So blockValue takes the
+// value of such a block from [blankBlockValue]. It compares the value with
+// the origin only when go-yaml read a space of the indentation as text and
+// kept the spaces of the last line. An example is "|2\n    " on the line of
+// a document marker.
+//
+// In a root block whose header does not start its line, the go-yaml parser
+// also reads a line as text when it has one space less than the digit. An
+// example is "|2\n  x\n y" on the line of a document marker. The line " y"
+// ends the block for niceyaml, which refuses the document. So blockValue
+// returns the value as it is, with its extra space, when niceyaml ends the
+// block before the end of the origin. A comment at the end of the origin,
+// as in "|2\n  x\n # c", is not text for niceyaml, and blockValue drops it.
 //
 // BlockValue returns every other value of lit, such as one that a program
 // gave the block. A program that sets the Value of the string node does not
@@ -968,26 +984,38 @@ func blockValue(lit *ast.LiteralNode) string {
 		return value
 	}
 
+	// The digit of an indentation indicator counts from the column of the
+	// parent of the block, so the block needs a key at that column.
+	digit, header := 1, lit.Start.Value
+
+	i := strings.IndexAny(header, "123456789")
+	if i >= 0 {
+		digit = int(header[i] - '0')
+	}
+
+	spaced := readsIndentation(lit.Start)
+
 	indent, ok := blockIndent(tk.Origin, value)
-	if !ok {
+	if !ok && (!spaced || i < 0 || tk.Origin == "" || strings.Contains(header, "-")) {
 		return blankBlockValue(lit)
 	}
 
-	// The digit of an indentation indicator counts from the column of the
-	// parent of the block, so the block needs a key at that column.
-	column := max(indent-1, 0)
-	if i := strings.IndexAny(lit.Start.Value, "123456789"); i >= 0 {
-		column = max(indent-int(lit.Start.Value[i]-'0'), 0)
-	}
-
-	key := strings.Repeat(" ", column) + "k: "
-	if indent == 0 {
+	key := strings.Repeat(" ", max(indent-digit, 0)) + "k: "
+	if indent == 0 || spaced && indent < digit {
 		// Only a block at the root of a document can have lines without
-		// indentation, and a key cannot hold such a block.
+		// indentation, and a key cannot hold such a block. When go-yaml
+		// reads a space of the indentation as text, the indent is one less
+		// than the digit. It does not read that space below a key.
 		key = "--- "
 	}
 
-	src := key + lit.Start.Value + "\n" + tk.Origin
+	src := key + header + "\n" + tk.Origin
+
+	// The text that niceyaml reads up to the end of the block lacks the
+	// lines below it.
+	if endsEarly(yamlscan.Tokenize(src)) {
+		return value
+	}
 
 	// The parsers read some blocks at the end of a text differently from
 	// the same blocks above another node. The origin of a block above
@@ -1145,12 +1173,7 @@ func readsBlank(lines []string, value string) bool {
 // false. The null token of an entry on a line above the parent, such as "x:"
 // above "b: |2-", hides nothing.
 func parentIndent(header *token.Token) (int, bool) {
-	holder := header.Prev
-	for holder != nil && (holder.Type == token.TagType || holder.Type == token.AnchorType ||
-		holder.Type == token.CommentType || holder.Prev != nil && holder.Prev.Type == token.AnchorType) {
-		holder = holder.Prev
-	}
-
+	holder := blockHolder(header)
 	if holder == nil {
 		return 0, true
 	}
@@ -1191,6 +1214,41 @@ func parentIndent(header *token.Token) (int, bool) {
 	return first.Position.IndentNum + parent.Position.Offset - first.Position.Offset, true
 }
 
+// blockHolder returns the last token before the block with the given
+// header that is not a tag, an anchor, or a comment. It returns nil when no
+// such token stands before the block.
+func blockHolder(header *token.Token) *token.Token {
+	holder := header.Prev
+	for holder != nil && (holder.Type == token.TagType || holder.Type == token.AnchorType ||
+		holder.Type == token.CommentType || holder.Prev != nil && holder.Prev.Type == token.AnchorType) {
+		holder = holder.Prev
+	}
+
+	return holder
+}
+
+// readsIndentation reports whether the go-yaml parser reads one space of the
+// indentation as text in the block with the given header, when the header
+// holds a digit. The parser does so for a block at the root of a document
+// whose header does not start its line.
+func readsIndentation(header *token.Token) bool {
+	if header.Position == nil || header.Position.Column == 1 {
+		return false
+	}
+
+	holder := blockHolder(header)
+	if holder == nil {
+		return true
+	}
+
+	switch holder.Type {
+	case token.MappingValueType, token.SequenceEntryType, token.MappingKeyType, token.ImplicitNullType:
+		return false
+	default:
+		return true
+	}
+}
+
 // blockContent returns the text of the first literal or folded block in
 // tks, and reports whether tks holds one with a text.
 func blockContent(tks token.Tokens) (string, bool) {
@@ -1202,6 +1260,21 @@ func blockContent(tks token.Tokens) (string, bool) {
 	}
 
 	return tks[header+1].Value, true
+}
+
+// endsEarly reports whether tks holds a token other than a comment below its
+// first literal or folded block.
+func endsEarly(tks token.Tokens) bool {
+	header := slices.IndexFunc(tks, func(tk *token.Token) bool {
+		return tk.Type == token.LiteralType || tk.Type == token.FoldedType
+	})
+	if header < 0 || header+2 >= len(tks) {
+		return false
+	}
+
+	return slices.ContainsFunc(tks[header+2:], func(tk *token.Token) bool {
+		return tk.Type != token.CommentType
+	})
 }
 
 // flowBelowProperties sets flow style on node, the node of an explicit key

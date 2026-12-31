@@ -5208,6 +5208,22 @@ func TestMarshal_blockSpaceLineAST(t *testing.T) {
 			input: "--- !!str |2-\n   \n    \n",
 			want:  "!!str \" \\n  \"\n",
 		},
+		"only spaces at the root without a chomping indicator": {
+			input: "--- |2\n   \n    \n",
+			want:  "\" \\n  \\n\"\n",
+		},
+		"only spaces at the root with every final line break": {
+			input: "--- !!str >2+\n\n   \n  \n",
+			want:  "!!str \"\\n \\n\\n\"\n",
+		},
+		"only spaces at the root without a document marker": {
+			input: "|2\n    \n",
+			want:  "\"  \\n\"\n",
+		},
+		"only spaces in a nested mapping without a chomping indicator": {
+			input: "a:\n  b: |2\n      \n",
+			want:  "a:\n  b: \"  \\n\"\n",
+		},
 		"only spaces in a sequence entry": {
 			input: "- - |2-\n      \n",
 			want:  "- - \"  \"\n",
@@ -5388,6 +5404,30 @@ func TestMarshal_blockReplacedValueAST(t *testing.T) {
 			origin: "",
 			want:   "a: \"\"\nb: 1\n",
 		},
+		"another leading space below a key": {
+			input:  "a: |2-\n  x\n",
+			value:  " x",
+			origin: "  x\n",
+			want:   "a: \" x\"\n",
+		},
+		"another leading space below a sequence entry": {
+			input:  "- |2\n  x\n",
+			value:  " x\n",
+			origin: "  x\n",
+			want:   "- \" x\\n\"\n",
+		},
+		"another leading space at the root": {
+			input:  "|2-\n  x\n",
+			value:  " x",
+			origin: "  x\n",
+			want:   "\" x\"\n",
+		},
+		"another space on a line of spaces": {
+			input:  "a: |2\n    \n",
+			value:  "   \n",
+			origin: "    \n",
+			want:   "a: \"   \\n\"\n",
+		},
 		"line break in place of spaces below an empty line": {
 			input:  "a: |2-\n\n    \n",
 			value:  "\n",
@@ -5430,10 +5470,10 @@ func TestMarshal_blockReplacedValueAST(t *testing.T) {
 
 			body := goYAMLBody(t, tc.input)
 
-			m, ok := body.(*ast.MappingNode)
-			require.True(t, ok)
+			blocks := ast.Filter(ast.LiteralType, body)
+			require.Len(t, blocks, 1)
 
-			lit, ok := m.Values[0].Value.(*ast.LiteralNode)
+			lit, ok := blocks[0].(*ast.LiteralNode)
 			require.True(t, ok)
 
 			tk := token.New(tc.value, tc.origin, lit.Value.Token.Position)
@@ -5637,6 +5677,58 @@ func TestMarshal_blockMisreadAST(t *testing.T) {
 			input: "--- |-\nx\n \n...\n",
 			want:  "\"x\\n \"\n",
 		},
+		"indentation indicator below a document marker": {
+			input: "--- |2-\n  x\n",
+			want:  "x\n",
+		},
+		"indentation indicator of one space": {
+			input: "--- |1-\n x\n",
+			want:  "x\n",
+		},
+		"indentation indicator with CRLF line breaks": {
+			input: "--- |2\r\n  x\r\n  y\r\n",
+			want:  "|\n  x\n  y\n",
+		},
+		"indentation indicator of a folded block": {
+			input: "--- >3-\n   x\n   y\n",
+			want:  "x y\n",
+		},
+		"indentation indicator with a leading space": {
+			input: "--- |2-\n   x\n",
+			want:  "\" x\"\n",
+		},
+		"indentation indicator above a line of spaces": {
+			input: "--- |2-\n  x\n   \n",
+			want:  "\"x\\n \"\n",
+		},
+		"indentation indicator below a tag and an anchor": {
+			input: "--- !!str &a |2-\n  x\n",
+			want:  "!!str &a x\n",
+		},
+		"indentation indicator below a tag without a document marker": {
+			input: "!!str |2-\n  x\n",
+			want:  "!!str x\n",
+		},
+		"indentation indicator of a header behind a space": {
+			input: " |2-\n  x\n",
+			want:  "x\n",
+		},
+		"indentation indicator above another document": {
+			input: "--- |2-\n  x\n---\nb: 1\n",
+			want:  "x\n",
+		},
+		"indentation indicator above a comment": {
+			input: "--- |2\n  x\n # e\n",
+			want:  "|\n  x\n",
+		},
+		"indentation indicator above a line with less indentation": {
+			input: "--- |2\n  x\n y\n",
+			want:  "\" x\\ny\\n\"\n",
+		},
+		"indentation indicator of a folded block above a line with less indentation": {
+			input: "--- >2-\n  first\n second\n",
+			want:  "\" first\\nsecond\"\n",
+		},
 		"empty with the keep indicator": {
 			input: "a: |+\n",
 			want:  "a: \"\"\n",
@@ -5656,6 +5748,10 @@ func TestMarshal_blockMisreadAST(t *testing.T) {
 		"empty with the keep indicator with a comment on the header": {
 			input: "a: |+ # c\n",
 			want:  "a: \"\"\n",
+		},
+		"empty with the keep and indentation indicators below a document marker": {
+			input: "--- |2+\n",
+			want:  "\"\"\n",
 		},
 		"empty with the keep and indentation indicators": {
 			input: "k:\n  a: |2+\n",
