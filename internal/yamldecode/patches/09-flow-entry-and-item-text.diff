@@ -34,7 +34,7 @@
 +	// comment line.
 +	leads map[*token.Token]commentLead
 +	// written holds each comment that the formatter has written from the
-+	// node that holds it.
++	// node that holds it, except those that unwriteLead took out again.
 +	written map[*token.Token]bool
 +	// spent counts, for each token, the line breaks at the start of its
 +	// text in the map that belong to the comments before it that the

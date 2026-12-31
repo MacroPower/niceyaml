@@ -780,7 +780,7 @@
 -	// comment line.
 -	leads map[*token.Token]commentLead
  	// written holds each comment that the formatter has written from the
- 	// node that holds it.
+ 	// node that holds it, except those that unwriteLead took out again.
  	written map[*token.Token]bool
  	// spent counts, for each token, the line breaks at the start of its
 -	// text in the map that belong to the comments before it that the
@@ -1171,7 +1171,7 @@
 +// The text of tk from textOf starts with a line break for each line
  // break of the comments right before tk. A comment that the formatter
  // leaves out before a written one takes no line, so its line breaks count
- // too. The parser can put the null of an empty key before a colon outside
+ // too.
 @@ -1250,24 +1508,6 @@
  	return text[:open] + scalar + strings.ReplaceAll(rest[:blanks], "\t", " ") + rest[blanks:]
  }

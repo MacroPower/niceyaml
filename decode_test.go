@@ -47132,6 +47132,34 @@ func TestDocument_Decode_TextOfEmptyKeyInBlockMapping(t *testing.T) {
 			input: "x: &k # c\n  # d\n  : a\nv:\n  z: *k\n  y: 1\n",
 			want:  "z: # d\n  null: a\ny: 1\n",
 		},
+		"first in an alias below its anchor with a line comment": {
+			input: "v:\n  k: &a # q\n    : 1\n  m: *a\n",
+			want:  "k: &a # q\n  null: 1\nm:\n    null: 1\n",
+		},
+		"first of two pairs in an alias below its anchor with a line comment": {
+			input: "v:\n  k: &a # q\n    : 1\n    b: 2\n  m: *a\n",
+			want:  "k: &a # q\n  null: 1\n  b: 2\nm:\n    null: 1\n    b: 2\n",
+		},
+		"first in two aliases below their anchor with a line comment": {
+			input: "v:\n  k: &a # q\n    : 1\n  m: *a\n  n: *a\n",
+			want:  "k: &a # q\n  null: 1\nm:\n    null: 1\nn:\n    null: 1\n",
+		},
+		"first in an alias in a sequence below its anchor with a line comment": {
+			input: "v:\n  k: &a # q\n    : 1\n    b: 2\n  m:\n    - *a\n    - 3\n",
+			want:  "k: &a # q\n  null: 1\n  b: 2\nm:\n  -\n      null: 1\n      b: 2\n  - 3\n",
+		},
+		"first in an alias below its anchor with a line comment and a comment line": {
+			input: "v:\n  k: &a # q\n    # d\n    : 1\n  m: *a\n",
+			want:  "k: &a # q\n  # d\n  null: 1\nm: # d\n    null: 1\n",
+		},
+		"first in an alias with a line comment below its anchor with a line comment": {
+			input: "v:\n  k: &a # q\n    : 1\n  m: *a # s\n  n: 1\n",
+			want:  "k: &a # q\n  null: 1\nm: # s\n    null: 1\nn: 1\n",
+		},
+		"first in an alias in another anchor with a line comment": {
+			input: "v:\n  k: &a # q\n    : 1\n  m: &b # w\n    : *a\n  n: *b\n",
+			want:  "k: &a # q\n  null: 1\nm: &b # w\n  null:\n      null: 1\nn:\n    null:\n        null: 1\n",
+		},
 	}
 
 	type wrapper struct {

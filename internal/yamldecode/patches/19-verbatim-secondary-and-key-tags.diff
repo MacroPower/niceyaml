@@ -334,7 +334,7 @@
  	f.commentIndent = -1
  	if cm := f.dropped[tk]; cm != nil && f.existsComment {
  		text += cm.Origin
-@@ -874,6 +1090,145 @@
+@@ -874,6 +1090,167 @@
  	f.spent[next] += lineBreaks(cm.Origin)
  }
  
@@ -343,26 +343,48 @@
 +// The text of tk in the map starts with a line break for each line
 +// break of the comments right before tk. A comment that the formatter
 +// leaves out before a written one takes no line, so its line breaks count
-+// too. The parser can put the null of an empty key before a colon outside
-+// the tokens of the parse, so writtenBreaks finds the comments through the
-+// tokens after them, as spend does.
++// too.
 +func (f *Formatter) writtenBreaks(tk *token.Token) int {
++	breaks := 0
++	for cm := f.lastWritten(tk); cm != nil && cm.Type == token.CommentType; cm = cm.Prev {
++		breaks += lineBreaks(cm.Origin)
++	}
++	return breaks
++}
++
++// lastWritten returns the last comment right before tk that the formatter
++// has written, or nil when it has not written any of them. The parser can
++// put the null of an empty key before a colon outside the tokens of the
++// parse, so lastWritten finds the comments through the tokens after them,
++// as spend does.
++func (f *Formatter) lastWritten(tk *token.Token) *token.Token {
 +	for cm := range f.written {
 +		next := cm.Next
 +		for next != nil && next.Type == token.CommentType && !f.written[next] {
 +			next = next.Next
 +		}
-+		if next != tk {
-+			continue
++		if next == tk {
++			return cm
 +		}
-+		// The comment cm is the last written one before tk.
-+		breaks := 0
-+		for ; cm != nil && cm.Type == token.CommentType; cm = cm.Prev {
-+			breaks += lineBreaks(cm.Origin)
-+		}
-+		return breaks
 +	}
-+	return 0
++	return nil
++}
++
++// unwriteLead makes the comments right before n, the node of an anchor,
++// count as not written when n starts at an empty key. The formatter can
++// have written them with the anchor, as in "k: &a # c\n  : 1\nm: *a". An
++// alias writes the comments that the nodes of n hold again, but it leaves
++// out the comment after the name of the anchor. AnchorLead does not find
++// that comment, because the null of an empty key does not link to it. The
++// text of the colon then keeps the line break of that comment.
++func (f *Formatter) unwriteLead(n ast.Node) {
++	null := getFirstToken(n)
++	if null == nil || null.Type != token.ImplicitNullType || null.Next == nil {
++		return
++	}
++	for cm := f.lastWritten(null.Next); cm != nil && cm.Type == token.CommentType; cm = cm.Prev {
++		delete(f.written, cm)
++	}
 +}
 +
 +// quoteTabs returns text, the origin of tk, a quoted scalar, with a
@@ -3075,7 +3097,7 @@
  				// niceyaml: the decoder reads a null under a tag that
  				// customStringTag reports as an empty string. So the
  				// alias writes `""` after the tag, as the key of the anchor
-@@ -4286,14 +6304,28 @@
+@@ -4286,17 +6304,32 @@
  			} else if f.flow > 0 {
  				// The layout of the anchor can be one that a flow
  				// collection does not allow, such as a block mapping, so
@@ -3108,6 +3130,10 @@
  				// string.
  				formatted = f.formatFlow(node)
  			} else {
++				f.unwriteLead(node)
+ 				// The anchor can hold a comment when the node that the
+ 				// formatter formats does not hold one. The anchor then
+ 				// writes its comments from its nodes, in the way that the
 @@ -4310,7 +6342,24 @@
  				for _, cm := range lead {
  					formatted += f.formatComment(cm)
