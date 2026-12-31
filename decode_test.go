@@ -46942,6 +46942,100 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutColon(t *testing.T) {
 	})
 }
 
+func TestDocument_Decode_TextOfExplicitKeyWithoutColonWithCRLF(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets a line break after each explicit key of a
+	// block mapping without a colon, and after the ": null" below it. The
+	// break is a CRLF when the document ends the line of the key with a
+	// CRLF. At the end of a document without a last line break, it is a CRLF
+	// when the document holds one. The text reads as the document reads.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"plain keys": {
+			input: "? a\r\n? b\r\n",
+			want:  "? a\r\n: null\r\n? b\r\n: null\r\n",
+		},
+		"anchor before an explicit key": {
+			input: "? &x\r\n? b\r\n",
+			want:  "? &x null\r\n: null\r\n? b\r\n: null\r\n",
+		},
+		"no node before an explicit key": {
+			input: "?\r\n? b\r\n",
+			want:  "? null\r\n: null\r\n? b\r\n: null\r\n",
+		},
+		"quoted key before a key": {
+			input: "? 'a'\r\nb: 1\r\n",
+			want:  "? 'a'\r\n: null\r\nb: 1\r\n",
+		},
+		"block scalar": {
+			input: "? |\r\n  a\r\n? b\r\n",
+			want:  "? \"a\\n\"\r\n: null\r\n? b\r\n: null\r\n",
+		},
+		"block sequence that ends with an anchor": {
+			input: "? - a\r\n  - &x\r\n? b\r\n",
+			want:  "? - a\r\n  - &x null\r\n: null\r\n? b\r\n: null\r\n",
+		},
+		"alias with blanks before an explicit key": {
+			input: "z: &q y\r\n? *q  \r\n? b\r\n",
+			want:  "z: &q y\r\n? y\r\n: null\r\n? b\r\n: null\r\n",
+		},
+		"sequence entry": {
+			input: "- ? a\r\n- 1\r\n",
+			want:  "- ? a\r\n  : null\r\n- 1\r\n",
+		},
+		"line comments": {
+			input: "? a # c\r\n? b # d\r\n",
+			want:  "? a # c\r\n: null\r\n? b # d\r\n: null\r\n",
+		},
+		"line comment of the only key": {
+			input: "? &x # c\r\n",
+			want:  "? &x null # c\r\n: null\r\n",
+		},
+		"last line without a line break": {
+			input: "a: 1\r\n? b",
+			want:  "a: 1\r\n? b\r\n: null",
+		},
+		"last line with a comment and without a line break": {
+			input: "a: 1\r\n? b # c",
+			want:  "a: 1\r\n? b # c\r\n: null",
+		},
+		"alias of a mapping": {
+			input: "s: &q\r\n  ? a\r\n  ? b\r\nt: *q\r\n",
+			want:  "s: &q\r\n  ? a\r\n  : null\r\n  ? b\r\n  : null\r\nt:\r\n  ? a\r\n  : null\r\n  ? b\r\n  : null\r\n",
+		},
+		"line comment of the last key before a LF": {
+			input: "z: 1\r\n? a # c\n",
+			want:  "z: 1\r\n? a # c\n: null\n",
+		},
+		"keys with both line breaks": {
+			input: "? a\r\n? b\n? c\r\n",
+			want:  "? a\r\n: null\r\n? b\n: null\n? c\r\n: null\r\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, reread)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfExplicitKeyWithoutNode(t *testing.T) {
 	t.Parallel()
 
@@ -48364,7 +48458,7 @@ func TestDocument_Decode_TextOfCommentsOfExplicitKeyIndicatorAndColon(t *testing
 		},
 		"crlf line breaks and a key without a colon": {
 			input: "? # c\r\n  a\r\n",
-			want:  "? # c\r\n  a\r\n: null\n",
+			want:  "? # c\r\n  a\r\n: null\r\n",
 		},
 		"line comment of an aliased key without a colon": {
 			input: "s: &q\n  ?\n    a # c\nt: *q\n",

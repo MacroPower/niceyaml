@@ -1,6 +1,6 @@
 --- a/format/format.go
 +++ b/format/format.go
-@@ -469,42 +469,361 @@
+@@ -469,42 +469,364 @@
  }
  
  func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
@@ -142,6 +142,8 @@
 +// can become content of a block scalar. Without a comment, the formatter
 +// writes a line break before the colon. The line break after the colon
 +// line then comes from the value or from the text of the next entry.
++// Each line break that the formatter adds is the one that lineBreakAfter
++// returns.
 +//
 +// The text of a value on the colon line can end with its line break and
 +// the indent of the next entry. The formatter does not add a line break
@@ -156,6 +158,7 @@
 +		text = f.formatKeyText(n.Key)
 +		comment = f.formatCommentGroup(n.Key.GetComment())
 +	}
++	lineBreak := f.lineBreakAfter(cmp.Or(keyEnd(explicit), explicit.Start), text+comment)
 +	line := strings.Repeat(" ", explicit.Start.Position.Column-1) + ":"
 +	var below string
 +	switch {
@@ -177,7 +180,7 @@
 +		text = strings.TrimRight(text, " \t") + " " + strings.TrimLeft(comment, " \t")
 +		comment = ""
 +		if !endsLine(text) {
-+			text += "\n"
++			text += lineBreak
 +		}
 +		end = len(text) - len(trimmed) - 1
 +	}
@@ -185,14 +188,14 @@
 +		line = strings.TrimRight(line, " \t\r\n") + " " + strings.TrimLeft(comment, " \t")
 +	}
 +	if below != "" && !endsLine(strings.TrimRight(line, " \t")) {
-+		line += "\n"
++		line += lineBreak
 +	}
 +	if end < 0 {
-+		return text + "\n" + line + below
++		return text + lineBreak + line + below
 +	}
 +	end += len(trimmed) + 1
 +	if !endsLine(strings.TrimRight(line, " \t")) {
-+		line += "\n"
++		line += lineBreak
 +	}
 +	return text[:end] + line + text[end:] + below
 +}

@@ -788,7 +788,7 @@
  	// formatter wrote although no node holds them, as spend records them.
  	spent map[*token.Token]int
  	// unread holds the tokens of the flow collections that the formatter
-@@ -529,58 +614,47 @@
+@@ -529,58 +614,52 @@
  	prev *token.Token
  }
  
@@ -804,6 +804,10 @@
  	leads map[*token.Token]commentLead
 +	// flowEnds holds the token that flowEnd returns for each token.
 +	flowEnds map[*token.Token]*token.Token
++	// lineBreaks holds the line break that ends the line of each token of
++	// a parse that holds a CRLF, or "" when the parse ends without a line
++	// break after the token. It does not hold the tokens of other parses.
++	lineBreaks map[*token.Token]string
  }
  
 -// formatter returns a Formatter for the parse that holds tk. It reads the
@@ -874,12 +878,13 @@
 -	tokenToOriginMap[tk] = lineBlanks(tk)
 +	o.readFlowEnds(tk)
 +	o.texts[tk] = lineBlanks(tk)
++	o.readLineBreaks(tk)
  
 -	leads := make(map[*token.Token]commentLead)
  	var last *token.Token
  	if tk.Type != token.CommentType {
  		last = tk
-@@ -604,19 +678,146 @@
+@@ -604,19 +678,176 @@
  			continue
  		}
  		origin += lineBlanks(tk)
@@ -899,12 +904,42 @@
 -		commentIndent:    -1,
 +}
 +
++// readLineBreaks adds to o the line break that ends the line of first and of
++// each token after it, when one of them holds a CRLF. It reads the tokens
++// from the last to the first, so its cost does not depend on the length of
++// a line.
++func (o *Origins) readLineBreaks(first *token.Token) {
++	var (
++		tks  []*token.Token
++		crlf bool
++	)
++	for tk := first; tk != nil; tk = tk.Next {
++		tks = append(tks, tk)
++		crlf = crlf || strings.Contains(tk.Origin, "\r\n")
++	}
++	if !crlf {
++		return
++	}
++	var next string
++	for _, tk := range slices.Backward(tks) {
++		o.lineBreaks[tk] = next
++		if !strings.ContainsAny(tk.Origin, "\r\n") {
++			continue
++		}
++		if end := tk.Origin[len(strings.TrimRight(tk.Origin, " \t\r\n")):]; strings.ContainsAny(end, "\r\n") {
++			o.lineBreaks[tk] = lineBreakIn(end)
++		}
++		next = lineBreakIn(tk.Origin)
++	}
++}
++
 +// makeMaps creates the maps of o when o does not have them.
 +func (o *Origins) makeMaps() {
 +	if o.texts == nil {
 +		o.texts = make(map[*token.Token]string)
 +		o.leads = make(map[*token.Token]commentLead)
 +		o.flowEnds = make(map[*token.Token]*token.Token)
++		o.lineBreaks = make(map[*token.Token]string)
 +	}
 +}
 +
@@ -1383,10 +1418,12 @@
  		case token.SequenceStartType, token.MappingStartType:
  			depth++
  		case token.SequenceEndType, token.MappingEndType:
-@@ -4069,9 +4336,9 @@
+@@ -4069,11 +4336,11 @@
  // can become content of a block scalar. Without a comment, the formatter
  // writes a line break before the colon. The line break after the colon
  // line then comes from the value or from the text of the next entry.
+ // Each line break that the formatter adds is the one that lineBreakAfter
+ // returns.
 -// Go-yaml's lexer leaves the line break and the indent out of the text of
 -// a `?` after some keys, such as an anchor, a quoted scalar, or a flow
 -// collection, as in "? &x\n? b". After an implicit null, the formatter
@@ -1404,7 +1441,7 @@
 +		if isImplicitNull(n.Value) && !endsLine(strings.TrimRight(after, " \t")) && !f.inFlowCollection(explicit.Start) {
  			after += f.lineAfter(keyEnd(explicit))
  		}
- 		return text + "\n" + line[:colon], after
+ 		return text + lineBreak + line[:colon], after
 @@ -4197,9 +4464,9 @@
  // token after tk lacks to start its own line. It returns "" when that text
  // starts with a line break before any other text but blanks, when the

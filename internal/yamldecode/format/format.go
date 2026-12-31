@@ -626,6 +626,10 @@ type Origins struct {
 	leads map[*token.Token]commentLead
 	// flowEnds holds the token that flowEnd returns for each token.
 	flowEnds map[*token.Token]*token.Token
+	// lineBreaks holds the line break that ends the line of each token of
+	// a parse that holds a CRLF, or "" when the parse ends without a line
+	// break after the token. It does not hold the tokens of other parses.
+	lineBreaks map[*token.Token]string
 }
 
 // ReadOrigins returns the [Origins] of the parse that holds tk. The parser
@@ -656,6 +660,7 @@ func (o *Origins) read(tk *token.Token) {
 	}
 	o.readFlowEnds(tk)
 	o.texts[tk] = lineBlanks(tk)
+	o.readLineBreaks(tk)
 
 	var last *token.Token
 	if tk.Type != token.CommentType {
@@ -690,12 +695,42 @@ func (o *Origins) read(tk *token.Token) {
 	}
 }
 
+// readLineBreaks adds to o the line break that ends the line of first and of
+// each token after it, when one of them holds a CRLF. It reads the tokens
+// from the last to the first, so its cost does not depend on the length of
+// a line.
+func (o *Origins) readLineBreaks(first *token.Token) {
+	var (
+		tks  []*token.Token
+		crlf bool
+	)
+	for tk := first; tk != nil; tk = tk.Next {
+		tks = append(tks, tk)
+		crlf = crlf || strings.Contains(tk.Origin, "\r\n")
+	}
+	if !crlf {
+		return
+	}
+	var next string
+	for _, tk := range slices.Backward(tks) {
+		o.lineBreaks[tk] = next
+		if !strings.ContainsAny(tk.Origin, "\r\n") {
+			continue
+		}
+		if end := tk.Origin[len(strings.TrimRight(tk.Origin, " \t\r\n")):]; strings.ContainsAny(end, "\r\n") {
+			o.lineBreaks[tk] = lineBreakIn(end)
+		}
+		next = lineBreakIn(tk.Origin)
+	}
+}
+
 // makeMaps creates the maps of o when o does not have them.
 func (o *Origins) makeMaps() {
 	if o.texts == nil {
 		o.texts = make(map[*token.Token]string)
 		o.leads = make(map[*token.Token]commentLead)
 		o.flowEnds = make(map[*token.Token]*token.Token)
+		o.lineBreaks = make(map[*token.Token]string)
 	}
 }
 
@@ -4501,6 +4536,8 @@ func hasColon(n *ast.MappingValueNode) bool {
 // can become content of a block scalar. Without a comment, the formatter
 // writes a line break before the colon. The line break after the colon
 // line then comes from the value or from the text of the next entry.
+// Each line break that the formatter adds is the one that lineBreakAfter
+// returns.
 // The scanner of internal/yamlscan gives the line break and the indent
 // before a `?` to the text of the `?`, as in "\n?" for "? &x\n? b".
 // After an implicit null, the formatter
@@ -4534,6 +4571,7 @@ func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast
 			comment = ""
 		}
 	}
+	lineBreak := f.lineBreakAfter(cmp.Or(keyEnd(explicit), explicit.Start), text+comment)
 	colon := explicit.Start.Position.Column
 	line := strings.Repeat(" ", colon-1) + ":"
 	var below string
@@ -4556,7 +4594,7 @@ func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast
 		text = strings.TrimRight(text, " \t") + " " + strings.TrimLeft(comment, " \t")
 		comment = ""
 		if !endsLine(text) {
-			text += "\n"
+			text += lineBreak
 		}
 		end = len(text) - len(trimmed) - 1
 	}
@@ -4564,18 +4602,18 @@ func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast
 		line = strings.TrimRight(line, " \t\r\n") + " " + strings.TrimLeft(comment, " \t")
 	}
 	if below != "" && !endsLine(strings.TrimRight(line, " \t")) {
-		line += "\n"
+		line += lineBreak
 	}
 	if end < 0 {
 		after := line[colon:] + below
 		if isImplicitNull(n.Value) && !endsLine(strings.TrimRight(after, " \t")) && !f.inFlowCollection(explicit.Start) {
 			after += f.lineAfter(keyEnd(explicit))
 		}
-		return text + "\n" + line[:colon], after
+		return text + lineBreak + line[:colon], after
 	}
 	end += len(trimmed) + 1
 	if !endsLine(strings.TrimRight(line, " \t")) {
-		line += "\n"
+		line += lineBreak
 	}
 	return text[:end] + line[:colon], line[colon:] + text[end:] + below
 }
@@ -4645,7 +4683,27 @@ func (f *Formatter) lineAfter(tk *token.Token) string {
 	if strings.ContainsAny(lead, "\r\n") {
 		return ""
 	}
-	return "\n" + strings.Repeat(" ", max(next.Position.Column-1-len(lead), 0))
+	return f.lineBreakAfter(tk, "") + strings.Repeat(" ", max(next.Position.Column-1-len(lead), 0))
+}
+
+// lineBreakAfter returns the line break that the formatter adds after tk. It
+// returns a CRLF when a CRLF ends the line of tk in the document, and "\n"
+// when another line break does. The parser takes the line comment of the last
+// key out of the tokens, as in "? a # c\r\n", so the tokens can lack the line
+// break after tk. The line break at the end of text, the text that the
+// formatter writes for the key that tk ends, then decides. When text does not
+// end with a line break either, a CRLF in any token of the parse gives a
+// CRLF.
+func (f *Formatter) lineBreakAfter(tk *token.Token, text string) string {
+	if o := f.holder(tk); o != nil {
+		if lineBreak, ok := o.lineBreaks[tk]; ok {
+			if end := text[len(strings.TrimRight(text, " \t\r\n")):]; lineBreak == "" && strings.ContainsAny(end, "\r\n") {
+				return lineBreakIn(end)
+			}
+			return cmp.Or(lineBreak, "\r\n")
+		}
+	}
+	return lineBreakIn(text)
 }
 
 // blockCollection reports whether n is a block mapping or a block

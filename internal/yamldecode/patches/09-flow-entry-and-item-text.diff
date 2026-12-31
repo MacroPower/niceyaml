@@ -561,7 +561,7 @@
  // hasColon reports whether the document writes the colon of n. The parser
  // sets the last token of the key as the start of a pair without a colon.
  func hasColon(n *ast.MappingValueNode) bool {
-@@ -953,15 +1298,26 @@
+@@ -953,16 +1298,27 @@
  // after that indent. A second line break moves the next entry to column
  // 0, out of its mapping, and adds a line to a block scalar with keep
  // chomping.
@@ -584,6 +584,7 @@
  		text = f.formatKeyText(n.Key)
  		comment = f.formatCommentGroup(n.Key.GetComment())
  	}
+ 	lineBreak := f.lineBreakAfter(cmp.Or(keyEnd(explicit), explicit.Start), text+comment)
 -	line := strings.Repeat(" ", explicit.Start.Position.Column-1) + ":"
 +	colon := explicit.Start.Position.Column
 +	line := strings.Repeat(" ", colon-1) + ":"
@@ -591,15 +592,15 @@
  	switch {
  	case isImplicitNull(n.Value):
 @@ -999,13 +1355,13 @@
- 		line += "\n"
+ 		line += lineBreak
  	}
  	if end < 0 {
--		return text + "\n" + line + below
-+		return text + "\n" + line[:colon], line[colon:] + below
+-		return text + lineBreak + line + below
++		return text + lineBreak + line[:colon], line[colon:] + below
  	}
  	end += len(trimmed) + 1
  	if !endsLine(strings.TrimRight(line, " \t")) {
- 		line += "\n"
+ 		line += lineBreak
  	}
 -	return text[:end] + line + text[end:] + below
 +	return text[:end] + line[:colon], line[colon:] + text[end:] + below

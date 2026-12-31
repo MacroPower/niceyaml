@@ -71,10 +71,12 @@
  // endsWithProp reports whether the text of key, an explicit key, ends
  // with a tag, an anchor, or an alias. A colon right after one of them
  // reads as part of its name.
-@@ -1386,6 +1452,12 @@
+@@ -1386,8 +1452,14 @@
  // can become content of a block scalar. Without a comment, the formatter
  // writes a line break before the colon. The line break after the colon
  // line then comes from the value or from the text of the next entry.
+ // Each line break that the formatter adds is the one that lineBreakAfter
+ // returns.
 +// Go-yaml's lexer leaves the line break and the indent out of the text of
 +// a `?` after some keys, such as an anchor, a quoted scalar, or a flow
 +// collection, as in "? &x\n? b". After an implicit null, the formatter
@@ -95,19 +97,19 @@
 -			text = trimmed + " null" + text[len(trimmed):]
 -		}
 @@ -1448,7 +1521,11 @@
- 		line += "\n"
+ 		line += lineBreak
  	}
  	if end < 0 {
--		return text + "\n" + line[:colon], line[colon:] + below
+-		return text + lineBreak + line[:colon], line[colon:] + below
 +		after := line[colon:] + below
 +		if isImplicitNull(n.Value) && !endsLine(strings.TrimRight(after, " \t")) && !inFlowCollection(explicit.Start) {
 +			after += f.lineAfter(keyEnd(explicit))
 +		}
-+		return text + "\n" + line[:colon], after
++		return text + lineBreak + line[:colon], after
  	}
  	end += len(trimmed) + 1
  	if !endsLine(strings.TrimRight(line, " \t")) {
-@@ -1457,6 +1534,73 @@
+@@ -1457,6 +1534,93 @@
  	return text[:end] + line[:colon], line[colon:] + text[end:] + below
  }
  
@@ -175,7 +177,27 @@
 +	if strings.ContainsAny(lead, "\r\n") {
 +		return ""
 +	}
-+	return "\n" + strings.Repeat(" ", max(next.Position.Column-1-len(lead), 0))
++	return f.lineBreakAfter(tk, "") + strings.Repeat(" ", max(next.Position.Column-1-len(lead), 0))
++}
++
++// lineBreakAfter returns the line break that the formatter adds after tk. It
++// returns a CRLF when a CRLF ends the line of tk in the document, and "\n"
++// when another line break does. The parser takes the line comment of the last
++// key out of the tokens, as in "? a # c\r\n", so the tokens can lack the line
++// break after tk. The line break at the end of text, the text that the
++// formatter writes for the key that tk ends, then decides. When text does not
++// end with a line break either, a CRLF in any token of the parse gives a
++// CRLF.
++func (f *Formatter) lineBreakAfter(tk *token.Token, text string) string {
++	if o := f.holder(tk); o != nil {
++		if lineBreak, ok := o.lineBreaks[tk]; ok {
++			if end := text[len(strings.TrimRight(text, " \t\r\n")):]; lineBreak == "" && strings.ContainsAny(end, "\r\n") {
++				return lineBreakIn(end)
++			}
++			return cmp.Or(lineBreak, "\r\n")
++		}
++	}
++	return lineBreakIn(text)
 +}
 +
  // blockCollection reports whether n is a block mapping or a block
