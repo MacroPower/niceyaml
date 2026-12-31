@@ -7783,7 +7783,9 @@ func blockScalarAfter(colon *token.Token) bool {
 // of the key, as in "? !t\n: 1\nc: 3". The lines of the value keep their
 // columns, because the parser reads them against the column of the key
 // and not of the colon. The key starts its line or follows the "-" of a
-// sequence entry, as in "- ? !t\n  : 1".
+// sequence entry, as in "- ? !t\n  : 1". It can also follow the "[" or a ","
+// of a flow sequence, when the formatter writes the single pair of an item as
+// the root of its text. So the item of "[!t : 1]" gives "? !t\n: 1".
 //
 // Go-yaml refuses an anchor before a bare tag under a `?`, as in
 // "? &x !t\n: 1", so formatAnchorBody leaves out the anchor of such a key.
@@ -7805,7 +7807,8 @@ func (f *Formatter) bareTagKeyBeforeColon(n *ast.TagNode) bool {
 		return false
 	}
 	prev := start.Prev
-	if prev == nil || prev.Position.Line < start.Position.Line || prev.Type == token.SequenceEntryType {
+	if prev == nil || prev.Position.Line < start.Position.Line || prev.Type == token.SequenceEntryType ||
+		prev.Type == token.SequenceStartType || prev.Type == token.CollectEntryType {
 		return true
 	}
 	// The scanner puts the content of a block scalar without text on the

@@ -23832,6 +23832,64 @@ func TestUnmarshalerBytesBareTagKeyWithoutContent(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesBareTagKeyOfFlowSequenceItem(t *testing.T) {
+	t.Parallel()
+
+	// The text of one item of a flow sequence can be a pair whose key holds
+	// only a tag. The text writes a "?" before that tag, as it does in a
+	// block mapping, because go-yaml refuses "!t : 1".
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"first item": {
+			src:  "[!t : 1]\n",
+			want: "? !t\n: 1",
+		},
+		"item after a comma": {
+			src:  "[b, !t : 1]\n",
+			want: "? !t\n: 1",
+		},
+		"anchor before the tag": {
+			src:  "[&x !t : 1]\n",
+			want: "? !t\n: 1",
+		},
+		"mapping tag": {
+			src:  "[!!map : 1]\n",
+			want: "? !!map\n: 1",
+		},
+		"value over two lines": {
+			src:  "[!t : [1,\n  2]]\n",
+			want: "? !t\n: [1,\n 2]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want []any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got []bytesValue
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			require.Len(t, got, len(want))
+
+			text := got[len(got)-1].s
+			assert.Equal(t, tc.want, text)
+
+			var reread, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(text), &reread))
+			assert.Equal(t, want[len(want)-1], reread)
+			require.NoError(t, up.Unmarshal([]byte(text), &stock))
+			assert.Equal(t, want[len(want)-1], stock)
+		})
+	}
+}
+
 func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 	t.Parallel()
 

@@ -70465,6 +70465,126 @@ func TestDocument_Decode_TextOfBareTagKeyBeforeColon(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_ItemTextOfBareTagPairKey(t *testing.T) {
+	t.Parallel()
+
+	// The text of one item of a flow sequence holds the single pair of the
+	// item without braces. A key that holds only a tag gets a `?` there, as
+	// it does in a block mapping, because go-yaml refuses "!t : 1". The
+	// colon starts the next line, and the later lines of the value stand
+	// right of it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"first item": {
+			input: "v: [!t : 1]\n",
+			want:  "? !t\n: 1",
+		},
+		"item after a comma": {
+			input: "v: [b, !t : 1]\n",
+			want:  "? !t\n: 1",
+		},
+		"item on a later line": {
+			input: "v: [b,\n  !t : 1]\n",
+			want:  "? !t\n: 1",
+		},
+		"blanks before the colon": {
+			input: "v: [ !t \t : 1]\n",
+			want:  "? !t\n: 1",
+		},
+		"non-specific tag": {
+			input: "v: [! : 1]\n",
+			want:  "? !\n: 1",
+		},
+		"mapping tag": {
+			input: "v: [!!map : 1]\n",
+			want:  "? !!map\n: 1",
+		},
+		"tag of a %TAG handle": {
+			input: "%TAG !e! tag:example.com,2000:\n---\nv: [!e!t : 1]\n",
+			want:  "? !<tag:example.com,2000:t>\n: 1",
+		},
+		"anchor before the tag": {
+			input: "v: [&x !t : 1]\n",
+			want:  "? !t\n: 1",
+		},
+		"anchor after the tag": {
+			input: "v: [!t &x : 1]\n",
+			want:  "&x null : 1",
+		},
+		"string tag": {
+			input: "v: [!!str : 1]\n",
+			want:  "!!str \"\" : 1",
+		},
+		"implicit null value": {
+			input: "v: [!t : ]\n",
+			want:  "? !t\n: null",
+		},
+		"line comment after the colon": {
+			input: "v: [!t : # c\n  1]\n",
+			want:  "? !t\n: # c\n 1",
+		},
+		"value on a later line": {
+			input: "v: [!t :\n  1]\n",
+			want:  "? !t\n:\n 1",
+		},
+		"flow sequence value over two lines": {
+			input: "v: [!t : [1,\n  2]]\n",
+			want:  "? !t\n: [1,\n 2]",
+		},
+		"alias of a block mapping": {
+			input: "x: &x\n  a: 1\nv: [!t : *x]\n",
+			want:  "? !t\n:\n a: 1\n",
+		},
+		"alias of a block scalar": {
+			input: "x: &x |\n  a\nv: [!t : *x]\n",
+			want:  "? !t\n: |\n a\n",
+		},
+		"alias of the sequence": {
+			input: "x: &x [!t : 1]\nv: *x\n",
+			want:  "? !t\n: 1",
+		},
+	}
+
+	type wrapper struct {
+		V []rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			require.NotEmpty(t, got.V)
+
+			text := got.V[len(got.V)-1].text
+			assert.Equal(t, tc.want, text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			items, ok := all["v"].([]any)
+			require.True(t, ok)
+			require.Len(t, items, len(got.V))
+
+			want := items[len(items)-1]
+
+			again, err := yamltest.FirstDocument(t, text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, fmt.Sprintf("%#v", want), fmt.Sprintf("%#v", again))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(text), &reread))
+			assert.Equal(t, fmt.Sprintf("%#v", want), fmt.Sprintf("%#v", reread))
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 	t.Parallel()
 
