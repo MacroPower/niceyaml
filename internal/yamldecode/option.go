@@ -259,19 +259,9 @@ func AliasBudget(nodes, textBytes, depth int) DecodeOption {
 // anchor of its name. The decoder also reads an anchor outside the node
 // that it decodes without an earlier pass over that anchor.
 //
-// The decoder keeps the value of an anchor that an alias reads into an any
-// value, as it keeps the value of an anchor that it reads. Each later alias
-// of the anchor takes that value, but an any value takes only a value that
-// another any value read. A place of another type, such as map[string]any,
-// does not take a value that an any value read, because an any value names
-// some map keys differently. An alias in a place whose type decodes itself
-// takes only a value that the unmarshaler of that type gave. A place that
-// does not take a value reads the anchor again.
-//
-// The decoder does not keep the value of a read in which an alias inside
-// its open anchor read as null, because that null depends on where the read
-// starts. An inline field with the alias option reads the anchor of its
-// merge key in the same way.
+// An any value at an alias of a mapping gets a map, also when another place
+// read the anchor into a struct. Without the option, the any value gets that
+// struct, as in go-yaml.
 func ResolveAlias(resolve func(alias *ast.AliasNode) (ast.Node, bool)) DecodeOption {
 	return func(d *Decoder) error {
 		d.resolveAlias = resolve
@@ -283,9 +273,7 @@ func ResolveAlias(resolve func(alias *ast.AliasNode) (ast.Node, bool)) DecodeOpt
 // that it enters under a `<<` merge key. Such an alias is the value of the
 // key, an element of a sequence under the key, or an alias that the anchor
 // of such an alias holds. The function returns the node that the alias
-// reads, as one from [ResolveAlias] does. Where a tag comes before the
-// anchor, as in "!!str &k 5", that node is the tag right above the anchor.
-// Otherwise it is the value of the anchor. For an alias that resolve does
+// reads, as one from [ResolveAlias] does. For an alias that resolve does
 // not bind, the decoder asks the resolver from ResolveAlias. The option
 // takes effect only beside ResolveAlias.
 //
@@ -329,13 +317,11 @@ func CollectErrors() DecodeOption {
 // [PathError] with the path on which the decoder read the key.
 //
 // The decode hands fn the same fields that [DisallowUnknownField] fails
-// for. An alias can take the value that the decoder read for its anchor.
-// The decode then hands fn the fields of that read again, at the path of
-// the alias. When a call of the callback of an unmarshaler fails, the
+// for. It hands fn the fields below an anchor again for each alias that
+// reads them. When a call of the callback of an unmarshaler fails, the
 // decode holds the fields of that call. It hands them to fn only when the
-// unmarshaler returns the error of that call unchanged, or the error inside
-// its [PathError]. An unmarshaler that drops the error can read the value
-// another way.
+// unmarshaler returns the error of the call unchanged, or the error inside
+// the [PathError] of the call.
 func ReportUnknownField(fn func(err error)) DecodeOption {
 	return func(d *Decoder) error {
 		d.disallowUnknownField = true
@@ -351,44 +337,20 @@ func ReportUnknownField(fn func(err error)) DecodeOption {
 // a nil pointer. The decoder passes start the node that it reads into the
 // value. For an inline field, that node is the mapping of the struct that
 // holds the field. A value that decodes itself sees that start. An invalid
-// value from start, or one of another type, means the zero value. A struct
-// field still starts from the value that the field holds, and a pointer
-// that holds a value decodes from that value. A null sets a pointer to nil
-// and leaves any other value at its start. A field of an inline struct
-// that the struct that holds it names too keeps the value that it started
-// from, where go-yaml sets it to zero. An inline struct that decodes itself
-// keeps what its unmarshaler stores in such a field instead. A field that
-// is itself inline does not read a key of its own name, so it takes its
-// value from the mapping. An inline struct with the alias option reads
-// the anchor that a merge key names, so the anchor can set such a field.
+// value from start, or one of another type, means the zero value.
 //
-// The decoder gives an alias the value that it decoded for the anchor when
-// the place of the alias starts from the value that the place of the
-// anchor started from. A place that starts from another value decodes the
-// anchor again from its own start. Two places of one type that do not hold
-// a value of their own, such as two elements, count as places with one
-// start. The decoder does not call start to compare them. Places of two
-// types start from one value only when both start from zero.
+// A struct field still starts from the value that the field holds, and a
+// pointer that holds a value decodes from that value. A null sets a pointer
+// to nil and leaves any other value at its start. When a struct and its
+// inline struct name one key, the field of the inline struct keeps its
+// start, where go-yaml sets it to zero. An inline struct that decodes
+// itself, or that has the alias option, can still change such a field.
 //
-// Without [ResolveAlias], an interface value takes the value of the anchor
-// as go-yaml gives it, and an anchor that the decoder read into an any
-// value started from nil. With it, an any value takes only the value that
-// another any value read from the anchor, and a place of another type does
-// not take that value.
-//
-// Equal starts are not enough when a type decodes itself. A place of such
-// a type takes only a value that the unmarshaler of that type gave. A
-// place of another type, other than an interface type, does not take a
-// value that an unmarshaler gave. A place that does not take the value
-// decodes the anchor again.
-//
-// The decoder compares the start of the place of the alias with a copy of
-// the start of the place of the anchor, made before it decodes the anchor.
-// The copy shares funcs, channels, map keys, and the unexported fields of
-// structs with the start. An unmarshaler that writes into an unexported map
-// or pointer target of its start thus can make an alias after it decode the
-// anchor again. Two funcs count as equal when they have one code pointer,
-// and two NaN floats count as equal.
+// An alias can share the value that the decoder decoded for its anchor,
+// with its maps, slices, and pointer targets. A place that is not an
+// interface value shares it only when it starts from a value equal to the
+// start of the place of the anchor. Otherwise it decodes the anchor again
+// from its own start.
 func StartValue(start func(reflect.Type, ast.Node) reflect.Value) DecodeOption {
 	return func(d *Decoder) error {
 		d.startValue = start

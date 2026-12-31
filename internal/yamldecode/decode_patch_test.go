@@ -11165,6 +11165,114 @@ func TestStartValueAliasStarts(t *testing.T) {
 	}
 }
 
+// startMap is a map type of the start tests that differs from the type of
+// the anchor.
+type startMap map[string]int
+
+func TestStartValueAliasOfOtherType(t *testing.T) {
+	t.Parallel()
+
+	type places struct {
+		A map[string]int `yaml:"a"`
+		B startMap       `yaml:"b"`
+	}
+
+	// A map[string]int can hold a startMap, so the alias can take the map of
+	// the anchor. Places of two types share a value only when both start
+	// from zero.
+	tcs := map[string]struct {
+		got    places
+		want   places
+		shared bool
+	}{
+		"both start from zero": {
+			want:   places{A: map[string]int{"k": 1}, B: startMap{"k": 1}},
+			shared: true,
+		},
+		"both start from equal entries": {
+			got:  places{A: map[string]int{"d": 2}, B: startMap{"d": 2}},
+			want: places{A: map[string]int{"k": 1}, B: startMap{"k": 1}},
+		},
+		"anchor starts from an entry": {
+			got:  places{A: map[string]int{"d": 2}},
+			want: places{A: map[string]int{"k": 1}, B: startMap{"k": 1}},
+		},
+	}
+
+	none := func(reflect.Type, ast.Node) reflect.Value { return reflect.Value{} }
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := tc.got
+
+			require.NoError(t, yaml.UnmarshalWithOptions(
+				[]byte("a: &a {k: 1}\nb: *a\n"), &got, yaml.StartValue(none),
+			))
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, tc.shared, reflect.ValueOf(got.A).Pointer() == reflect.ValueOf(got.B).Pointer())
+		})
+	}
+}
+
+// startNotes decodes itself. It counts its calls in an unexported map of its
+// start when writes is set.
+type startNotes struct {
+	calls  map[string]int
+	P      *int
+	writes bool
+}
+
+func (n *startNotes) UnmarshalYAML(unmarshal func(any) error) error {
+	if n.writes {
+		n.calls["n"]++
+	}
+
+	return unmarshal(&n.P)
+}
+
+func TestStartValueUnmarshalerWritesUnexportedMap(t *testing.T) {
+	t.Parallel()
+
+	// The decoder compares the start of an alias with a copy of the start of
+	// the anchor. The copy shares the unexported map, so it holds what the
+	// unmarshaler wrote at the anchor, and the two starts then differ.
+	tcs := map[string]struct {
+		writes bool
+		shared bool
+	}{
+		"unmarshaler that writes into the map":  {writes: true},
+		"unmarshaler that does not write to it": {shared: true},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Each place holds a start of its own, so the decoder compares
+			// the two.
+			got := struct {
+				A startNotes `yaml:"a"`
+				B startNotes `yaml:"b"`
+			}{
+				A: startNotes{calls: map[string]int{}, writes: tc.writes},
+				B: startNotes{calls: map[string]int{}, writes: tc.writes},
+			}
+
+			none := func(reflect.Type, ast.Node) reflect.Value { return reflect.Value{} }
+
+			require.NoError(t, yaml.UnmarshalWithOptions(
+				[]byte("a: &a 1\nb: *a\n"), &got, yaml.StartValue(none),
+			))
+			require.NotNil(t, got.A.P)
+			require.NotNil(t, got.B.P)
+			assert.Equal(t, 1, *got.B.P)
+			assert.Equal(t, tc.shared, got.A.P == got.B.P)
+		})
+	}
+}
+
 // startRing is a ring of the start tests. Its start points to itself.
 type startRing struct {
 	Next *startRing `yaml:"-"`

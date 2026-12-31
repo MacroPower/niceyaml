@@ -429,6 +429,9 @@ type Formatter struct {
 	outer   *ast.AliasNode
 	// tagText returns the text that the formatter writes in place of the
 	// text of a tag token, as FormatNodeWithResolvedAlias takes it, or nil.
+	// The formatted text does not hold a %TAG directive, because go-yaml
+	// refuses a text with two of them. Under a "%TAG !!" directive, go-yaml
+	// also reads the scalar after a tag as a string.
 	tagText func(*token.Token) (string, bool)
 	// aliases counts the aliases that the formatter is writing out.
 	aliases int

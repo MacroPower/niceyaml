@@ -771,7 +771,7 @@
 +	outer   *ast.AliasNode
  	// tagText returns the text that the formatter writes in place of the
  	// text of a tag token, as FormatNodeWithResolvedAlias takes it, or nil.
- 	tagText func(*token.Token) (string, bool)
+ 	// The formatted text does not hold a %TAG directive, because go-yaml
 @@ -391,7 +476,10 @@
  	// commentIndent is the indent of the alias whose text ends its line,
  	// when the formatter has written only comments after that text. It is

@@ -3968,24 +3968,19 @@ func (d *Decoder) decodesItself(typ reflect.Type) bool {
 
 // ReadsNull reports whether a decode reads node, a value or a key below
 // the document, as a null in a value of type typ. Such a read sets a
-// pointer to nil, and it leaves any other value at its start. A value that
-// takes a copy of the node, as [CopiesNode] reports it, does not read a
-// null, unless its type decodes itself. Nor does an [ast.Node], which
-// holds the node. A pointer does not read a null when pointedNode finds a
-// node for it. A pointer to an [ast.Node] reads only a null without a tag
-// as a null, because it points to an interface that holds any tag. The node
-// can be a null, or a node that leads to one through the "?" of an
-// explicit key and through its anchors, tags, and aliases. A scalar with
-// text under a "!!null" tag is a null too, unless typ is a go-yaml node
-// type or a pointer to one, which gets the node of the scalar. A pointer
-// also reads an alias inside the anchor that it names as null, unless it
-// points to a type that decodes itself or to the [ast.Node] interface. A
-// value that is not a pointer reads such an alias as null too, unless it is
-// an [ast.Node] or a type that decodes itself. So node can also be the root
-// of a decode. A decoder that has not decoded yet first reads its options
-// and its references with ctx, so an alias can lead to an anchor that the
-// document sets before node. The decode of a map hands a key of a type
-// that decodes itself to its unmarshaler instead, a null included.
+// pointer to nil, and it leaves any other value at its start. The node can
+// be a null, or a node that leads to one through the "?" of an explicit key
+// and through its anchors, tags, and aliases. It can also be the root of a
+// decode.
+//
+// A value that takes the node itself, such as an [ast.NullNode] at a plain
+// null, does not read a null. A type that decodes itself reads a null
+// under an anchor or a tag through its unmarshaler, so ReadsNull reports
+// false for that null. The decode of a map hands a key of such a type to
+// its unmarshaler too, but ReadsNull can report true for that key.
+//
+// A decoder that has not decoded yet first reads its options and its
+// references with ctx.
 func (d *Decoder) ReadsNull(ctx context.Context, typ reflect.Type, node ast.Node) bool {
 	if !d.isInitialized() {
 		if err := d.decodeInit(ctx); err != nil {
