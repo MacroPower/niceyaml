@@ -54053,6 +54053,201 @@ func TestDocument_Decode_TextOfTabInQuotes(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfTabBeforeFlowKey(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets a space for each tab before a key of a
+	// flow mapping. Go-yaml refuses a tab before a plain key there. It reads
+	// a tab before a key of a block mapping and before a value.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"implicit key": {
+			input: "v: {\ta: 1}\n",
+			want:  "{ a: 1}\n",
+		},
+		"space before the tab": {
+			input: "v: { \ta: 1}\n",
+			want:  "{  a: 1}\n",
+		},
+		"key after a comma": {
+			input: "v: {a: 1,\tb: 2}\n",
+			want:  "{a: 1, b: 2}\n",
+		},
+		"key that is not a string": {
+			input: "v: {\t1: a}\n",
+			want:  "{ 1: a}\n",
+		},
+		"key without a colon": {
+			input: "v: {\ta}\n",
+			want:  "{ a: null}\n",
+		},
+		"key below a comment": {
+			input: "v: { # c\td\n  \ta: 1}\n",
+			want:  "{ # c\td\n   a: 1}\n",
+		},
+		"tag above the key with a line comment": {
+			input: "v: {!t # c\n  \ta: 1}\n",
+			want:  "{!t    a: # c\n     1}\n",
+		},
+		"anchor below a tag with a line comment": {
+			input: "v: {!t # c\n \t&x a: 1}\n",
+			want:  "{&x   !t a: # c\n       1}\n",
+		},
+		"alias key": {
+			input: "x: &x a\nv: {\t*x : 1}\n",
+			want:  "{ a: 1}\n",
+		},
+		"empty key": {
+			input: "v: {\t\n  : 1}\n",
+			want:  "{ null: 1}\n",
+		},
+		"empty key after a comma": {
+			input: "v: {a: 1,\t\n  : 2}\n",
+			want:  "{a: 1, null: 2}\n",
+		},
+		"explicit key": {
+			input: "v: {? \ta : 1}\n",
+			want:  "{?  a : 1}\n",
+		},
+		"tab right after the indicator": {
+			input: "v: {?\ta : 1}\n",
+			want:  "{? a : 1}\n",
+		},
+		"tab before the indicator": {
+			input: "v: {\t? \ta : 1}\n",
+			want:  "{ ?  a : 1}\n",
+		},
+		"explicit key below a comment": {
+			input: "v: {? # c\td\n  \ta : 1}\n",
+			want:  "{? # c\td\n   a : 1}\n",
+		},
+		"comment line below the indicator": {
+			input: "v: {?\n  # c\td\n  \ta : 1}\n",
+			want:  "{? \n  # c\td\n   a : 1}\n",
+		},
+		"explicit key without a colon": {
+			input: "v: {? \ta}\n",
+			want:  "{?  a: null}\n",
+		},
+		"explicit key in a flow sequence": {
+			input: "v: [? \ta]\n",
+			want:  "[{?  a: null}]\n",
+		},
+		"pair in a flow sequence": {
+			input: "v: [\ta: 1]\n",
+			want:  "[ {a: 1}]\n",
+		},
+		"alias of a flow mapping": {
+			input: "x: &x {\ta: 1}\nv: *x\n",
+			want:  "{ a: 1}",
+		},
+		"explicit key in a block mapping": {
+			input: "v:\n  ? \ta\n  : 1\n",
+			want:  "? \ta\n: 1\n",
+		},
+		"value in a flow mapping": {
+			input: "v: {a:\tb}\n",
+			want:  "{a:\tb}\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, fmt.Sprintf("%#v", want["v"]), fmt.Sprintf("%#v", reread))
+		})
+	}
+}
+
+func TestDocument_Decode_ItemTextOfTabBeforePairKey(t *testing.T) {
+	t.Parallel()
+
+	// The text of one item of a flow sequence holds the single pair of the
+	// item without braces. Go-yaml refuses a tab before a plain key there.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"first item": {
+			input: "v: [\ta: 1]\n",
+			want:  "a: 1",
+		},
+		"item after a comma": {
+			input: "v: [b, \ta: 1]\n",
+			want:  "a: 1",
+		},
+		"empty key": {
+			input: "v: [\t: 1]\n",
+			want:  "null: 1",
+		},
+		"alias key": {
+			input: "x: &x a\nv: [\t*x : 1]\n",
+			want:  "a: 1",
+		},
+		"explicit key": {
+			input: "v: [\t? \ta : 1]\n",
+			want:  "?  a\n: 1",
+		},
+		"tagged key": {
+			input: "v: [\t!t a: 1]\n",
+			want:  "!t a: 1",
+		},
+	}
+
+	type wrapper struct {
+		V []rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			require.NotEmpty(t, got.V)
+
+			text := got.V[len(got.V)-1].text
+			assert.Equal(t, tc.want, text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			want, ok := all["v"].([]any)
+			require.True(t, ok)
+			require.Len(t, want, len(got.V))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(text), &reread))
+			assert.Equal(t,
+				fmt.Sprintf("%#v", want[len(got.V)-1]),
+				fmt.Sprintf("%#v", reread),
+			)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfTabInPlainScalar(t *testing.T) {
 	t.Parallel()
 

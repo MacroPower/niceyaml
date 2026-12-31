@@ -1435,7 +1435,7 @@
  	text := f.keyIndicator(key.Start)
  	var above string
 @@ -4642,6 +4910,29 @@
- 	return f.formatKeyNode(key)
+ 	}
  }
  
 +// aliasKey reports whether key, past the `?` of an explicit key, tags,

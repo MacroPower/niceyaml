@@ -144,6 +144,22 @@
  	text := f.formatNode(n)
  	text = f.trimNewLineCharPrefix(text)
  	if f.startsWithEntries(n) {
+@@ -836,11 +912,15 @@
+ // token of n. A group whose lines start past that column stays. The lines
+ // of a group keep their place relative to each other. So a block
+ // collection that an alias writes out keeps its entries.
++//
++// niceyaml: go-yaml refuses a tab before a plain key of such a pair, as in
++// "\ta: 1" for "[\ta: 1]". So keyLeadTabs puts a space for each such tab.
+ func (f *Formatter) pairText(n *ast.MappingValueNode, before, after string) string {
+ 	if n != f.pair {
+ 		return before + after
+ 	}
+ 	f.pair = nil
++	before = keyLeadTabs(before)
+ 	lines := strings.Split(normalizeNewLineChars(before+after), "\n")
+ 	colon := lineBreaks(before)
+ 	if colon > 0 {
 @@ -1043,14 +1119,14 @@
  	}
  	text := f.tokenToOriginMap[tk]
@@ -214,13 +230,18 @@
  		if f.leadWritten == nil {
  			f.leadWritten = make(map[*token.Token]bool)
  		}
-@@ -1299,8 +1381,7 @@
+@@ -1299,8 +1381,12 @@
  // propOrigin writes the origin of tk, a tag or the name of an anchor,
  // with a space in place of each tab after the value of tk. Go-yaml reads a
  // tab after a tag or an anchor name, and the text after the tab, into the
 -// tag or the name. The blanks before tk, such as the indent of its line,
 -// keep their tabs.
 +// tag or the name. The blanks before tk are the ones that origin returns.
++//
++// niceyaml: propOrigin also writes the "{" and each "," of a flow mapping.
++// In "{\t\n  : 1}", the tab belongs to the "{", and the text writes "null"
++// for the empty key right after it. Go-yaml refuses a tab before that
++// "null".
  func (f *Formatter) propOrigin(tk *token.Token) string {
  	if tk == nil {
  		return ""
@@ -1132,6 +1153,105 @@
  			rest = ""
  		}
  		if !isProperty(n) {
+@@ -3737,6 +4273,11 @@
+ // or without a tag. The scanner reads such a key as a string, but go-yaml
+ // finds a merge key at its end, as in "b<<: x" and "<<:: x". So the text
+ // quotes it, as in "\"b<<\": x" and "\"<<:\": x".
++//
++// niceyaml: go-yaml refuses a tab before a plain key of a flow mapping, as
++// in "{\ta: 1}" and "{? \ta : 1}". So the text of a key in a flow collection
++// holds a space for each such tab, as keyLeadTabs writes it. Go-yaml reads
++// a tab after the `?` of a key in a block mapping.
+ func (f *Formatter) formatKeyText(key ast.Node) string {
+ 	if !isExplicitKey(key) {
+ 		f.implicitKey++
+@@ -3747,16 +4283,48 @@
+ 		f.mergeKey, f.mergePair = s, f.keyPair
+ 		defer func() { f.mergeKey, f.mergePair = prev, prevPair }()
+ 	}
+-	if keyAlias(key) == nil {
+-		return f.formatKeyNode(key)
++	inFlow := f.flow > f.keyFlow
++	if keyAlias(key) != nil {
++		f.flow++
++		f.keyFlow++
++		defer func() {
++			f.flow--
++			f.keyFlow--
++		}()
++	}
++	text := f.formatKeyNode(key)
++	if inFlow {
++		return keyLeadTabs(text)
++	}
++	return text
++}
++
++// keyLeadTabs returns text with a space for each tab of the blanks before
++// the content of its key. The text is the key of a flow mapping, or the
++// single pair of a flow sequence up to and with its colon. Those blanks can
++// stand before and after the `?` of an explicit key, after the tag and the
++// anchor of the key, and around the comments before the content. The
++// comments keep their tabs.
++func keyLeadTabs(text string) string {
++	var b strings.Builder
++	for {
++		rest := strings.TrimLeft(text, " \t\r\n")
++		b.WriteString(strings.ReplaceAll(text[:len(text)-len(rest)], "\t", " "))
++		var end int
++		switch {
++		case strings.HasPrefix(rest, "?"):
++			end = 1
++		case strings.HasPrefix(rest, "#"):
++			end = strings.IndexAny(rest, "\r\n")
++		case strings.HasPrefix(rest, "!"), strings.HasPrefix(rest, "&"):
++			end = strings.IndexAny(rest, " \t\r\n")
++		}
++		if end <= 0 {
++			return b.String() + rest
++		}
++		b.WriteString(rest[:end])
++		text = rest[end:]
+ 	}
+-	f.flow++
+-	f.keyFlow++
+-	defer func() {
+-		f.flow--
+-		f.keyFlow--
+-	}()
+-	return f.formatKeyNode(key)
+ }
+ 
+ // isExplicitKey reports whether key is an explicit key, a key that
+@@ -3857,7 +4428,9 @@
+ 		}
+ 		// niceyaml: the text of an alias right before the empty key, as in
+ 		// "m: *a\n: 1", can end its line already.
+-		return f.afterAlias(text) + "null"
++		// Go-yaml refuses a tab before the "null" in the text "\tnull: 1"
++		// of "[\t: 1]", so keyLeadTabs puts a space for the tab.
++		return keyLeadTabs(f.afterAlias(text)) + "null"
+ 	}
+ 	if f.flow > 0 && isEmptyKey(n) {
+ 		// niceyaml: comment lines can stand before the colon of an empty
+@@ -4222,7 +4758,7 @@
+ 				values = append([]*ast.MappingValueNode{&first}, values[1:]...)
+ 			}
+ 		}
+-		ret += f.origin(n.Start) + f.formatCommentGroup(inside)
++		ret += f.propOrigin(n.Start) + f.formatCommentGroup(inside)
+ 		f.claimFlowMappingLeads(n)
+ 	} else {
+ 		ret += f.formatCommentGroup(n.Comment) + f.keyLineStart(n)
+@@ -4337,7 +4873,7 @@
+ 		f.claimLead(comma)
+ 		defer delete(f.unread, comma)
+ 	}
+-	return f.unreadLead(before, comma) + f.origin(comma)
++	return f.unreadLead(before, comma) + f.propOrigin(comma)
+ }
+ 
+ // closingBrace writes the end of n, a flow mapping, after inner, the part
 @@ -4413,7 +4949,7 @@
  	if start != nil && !f.unread[start] {
  		f.claimLead(start)

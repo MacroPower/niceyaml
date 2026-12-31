@@ -18011,6 +18011,55 @@ func TestUnmarshalerBytesAnchorNameTab(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesFlowKeyTab(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes a space in place of each
+	// tab before a key of a flow mapping. Go-yaml refuses a tab before a
+	// plain key there.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"implicit key": {
+			src:  "v: {\ta: 1}\n",
+			want: "{ a: 1}",
+		},
+		"empty key": {
+			src:  "v: {\t\n  : 1}\n",
+			want: "{ null: 1}",
+		},
+		"explicit key": {
+			src:  "v: {? \ta : 1}\n",
+			want: "{?  a : 1}",
+		},
+		"explicit key without a colon in a flow sequence": {
+			src:  "v: [? \ta]\n",
+			want: "[{?  a: null}]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
 func TestUnmarshal_AliasNameTab(t *testing.T) {
 	t.Parallel()
 
