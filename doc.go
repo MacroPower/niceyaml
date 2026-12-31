@@ -2415,14 +2415,18 @@
 //
 // The count reads through each alias that a reference document of
 // [WithReferences] resolves. Such an alias counts what the anchor of its
-// name holds there, through the aliases inside that anchor. A decode also
-// reads each reference anchor that its aliases reach once. That read
-// counts as the definition of an anchor counts in its own document, and it
-// holds each anchor inside that anchor. A document thus gets the verdict
-// that it gets with those anchors defined inside it. Defaults that a few
-// aliases or `<<` merge keys share pass as they do in one file. An upload
-// that repeats a large reference anchor many times fails, and the error
-// binds at an alias of the upload:
+// name holds there, through the aliases inside that anchor. The decoder
+// reads a reference anchor only at an alias, and it can read the anchor
+// again at every alias.
+//
+// The definition of an anchor counts once in its own document. So the
+// count also adds one read of each reference anchor that the aliases of a
+// document reach. That read holds each anchor inside that anchor. A decode
+// does not run it. A document thus gets the verdict that it gets with
+// those anchors defined inside it. Defaults that a few aliases or `<<`
+// merge keys share pass as they do in one file. An upload that repeats a
+// large reference anchor many times fails, and the error binds at an alias
+// of the upload:
 //
 //	upload.yaml:1:5: aliases expand the document past the alias limit
 //
