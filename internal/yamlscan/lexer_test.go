@@ -7090,9 +7090,10 @@ func TestTokenize_Patches(t *testing.T) {
 // from column 0 after "---" or a tag, so it reads "  x\n" for those
 // inputs. The ":" of an alias key, of an empty key with properties, or of
 // a flow collection key sets the delimiter column at the column of the
-// key. The ":" of an empty key right after a "-" or a "?" sets it at the
-// column of the ":". Go-yaml keeps the column of the last key or indicator
-// before the key there, or column 0 when none stands before it.
+// key. The ":" of an empty key right after a "-" or a "?", and the ":"
+// below an explicit key, set it at the column of the ":". Go-yaml keeps
+// the column of the last key or indicator before the ":" there, or column
+// 0 when none stands before it.
 func TestTokenize_IndentationIndicator(t *testing.T) {
 	t.Parallel()
 
@@ -7210,6 +7211,15 @@ func TestTokenize_IndentationIndicator(t *testing.T) {
 		"literal scalar under an empty key in an explicit key in a sequence entry": {
 			input: "- ? : |2\n      x\n",
 			want:  "x\n",
+		},
+		"literal scalar as the value of an explicit key that ends in an empty block": {
+			// Go-yaml counts from the column of the "-" and reads "x\n".
+			input: "? - |-\n: |1\n   x\n",
+			want:  "  x\n",
+		},
+		"folded scalar as the value of an explicit key that ends in an empty block with a comment": {
+			input: "? a: >- # c\n: >1\n   x\n",
+			want:  "  x\n",
 		},
 	}
 

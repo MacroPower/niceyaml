@@ -1814,8 +1814,12 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 		// below the ":" then loses its content, and a plain value folds the
 		// next key of the mapping, as in ": b\nc: d" and
 		// "? a\n: : b\n  c: d".
+		//
+		// The text of a block scalar ends on an earlier line too. The token
+		// of an empty text has the position of the ":", as in
+		// "? - |-\n: |1\n   x\n", so tokenEndLine does not show that.
 		if !s.isFlowMode() && (tk.Type == token.MappingValueType && tk.Position.Line == s.line ||
-			tokenEndLine(tk) < s.line) {
+			tokenEndLine(tk) < s.line || endsBlockScalar(ctx.tokens)) {
 			s.lastDelimColumn = s.column
 		}
 	} else if !s.isFlowMode() {
@@ -2729,6 +2733,22 @@ func keyColumn(tks token.Tokens, pos *token.Position) int {
 func tokenEndLine(tk *token.Token) int {
 	origin := strings.TrimSpace(tk.Origin)
 	return tk.Position.Line + strings.Count(origin, "\n") + strings.Count(origin, "\r") - strings.Count(origin, "\r\n")
+}
+
+// endsBlockScalar reports whether tks end with the text of a literal or
+// folded block. The text follows the header of the block, or the comment
+// on the line of the header.
+// niceyaml: upstream does not have this function.
+func endsBlockScalar(tks token.Tokens) bool {
+	i := len(tks) - 1
+	if i < 1 || tks[i].Type != token.StringType {
+		return false
+	}
+	i--
+	if i > 0 && tks[i].Type == token.CommentType {
+		i--
+	}
+	return tks[i].Type == token.LiteralType || tks[i].Type == token.FoldedType
 }
 
 // propertiesColumn returns the column where the node of a key at pos

@@ -19518,6 +19518,49 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "complex3:\n  ? - a\n  : >\n    b\n",
 			want:  map[string]any{"complex3": map[string]any{"[a]": "b\n"}},
 		},
+		"literal value with an indentation indicator below an empty block in a sequence explicit key": {
+			// The scanner gives the text of the empty block the position
+			// of the ":". The indicator counts from the column of the "?".
+			input: "? - |-\n: |1\n   a\n",
+			want:  map[string]any{"[]": "  a\n"},
+		},
+		"literal value with an indentation indicator below an empty block in a mapping explicit key": {
+			input: "? a: |-\n: |1\n   a\n",
+			want:  map[string]any{"map[a:]": "  a\n"},
+		},
+		"literal value of only spaces below an empty block in a sequence explicit key": {
+			input: "? - |-\n: |1\n    \n",
+			want:  map[string]any{"[]": "   \n"},
+		},
+		"literal value left of the dash below an empty block in a sequence explicit key": {
+			input: "?   - |-\n: |1\n   a\n",
+			want:  map[string]any{"[]": "  a\n"},
+		},
+		"literal value below an empty block with a comment in a sequence explicit key": {
+			input: "? - |- # c\n: |1\n   a\n",
+			want:  map[string]any{"[]": "  a\n"},
+		},
+		"literal value below an empty block and a blank line in a sequence explicit key": {
+			input: "? - |-\n\n: |1\n   a\n",
+			want:  map[string]any{"[]": "  a\n"},
+		},
+		"folded value below an empty folded block in a nested sequence explicit key": {
+			input: "- ? - >-\n  : >1\n     a\n",
+			want:  []any{map[string]any{"[]": "  a\n"}},
+		},
+		"literal value on the line below the colon after an empty block in a sequence explicit key": {
+			input: "? - |-\n:\n |1\n   a\n",
+			want:  map[string]any{"[]": "  a\n"},
+		},
+		"plain value on two lines below an empty block in a sequence explicit key": {
+			input: "?   - |-\n: b\n  c\n",
+			want:  map[string]any{"[]": "b c"},
+		},
+		"literal value with an indentation indicator below a block with text in a sequence explicit key": {
+			// Control: the text of the block ends above the ":".
+			input: "? - |-\n    x\n: |1\n   a\n",
+			want:  map[string]any{"[x]": "  a\n"},
+		},
 		"literal value below the colon of a double-quoted explicit key": {
 			// Go-yaml takes the indent of the value from the quote of the
 			// key. So it refuses the second line of the value here and in
