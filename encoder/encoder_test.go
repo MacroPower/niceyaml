@@ -5774,7 +5774,8 @@ func TestMarshal_blockSpaceLineTaggedKeyAST(t *testing.T) {
 // source, when it holds a block below a key that is a flow collection. The
 // header of the block holds a digit, which counts from the start of the key
 // and not from a "?" or a ":" in the collection. The niceyaml parser reads
-// the block right, so the output holds every leading space of the text.
+// the block right, also when the collection holds an empty node with a tag.
+// So the output holds every leading space of the text and does not add any.
 func TestMarshal_blockFlowKeyAST(t *testing.T) {
 	t.Parallel()
 
@@ -5829,6 +5830,38 @@ func TestMarshal_blockFlowKeyAST(t *testing.T) {
 		"only spaces": {
 			input: "{? a}: |1+\n  \n---\nb\n",
 			want:  "? {? a: null}\n: \" \\n\"\n",
+		},
+		"empty tagged node in a sequence entry": {
+			input: "- [!!str ]: |1\n    x\n",
+			want:  "- ? [!!str \"\"]\n  : \" x\\n\"\n",
+		},
+		"empty tagged node before another node": {
+			input: "- [!!str , a]: |1\n    x\n",
+			want:  "- ? [!!str \"\", a]\n  : \" x\\n\"\n",
+		},
+		"empty node with a tag and an anchor": {
+			input: "- [!!str &x ]: |1\n    x\n",
+			want:  "- ? [!!str &x \"\"]\n  : \" x\\n\"\n",
+		},
+		"empty tagged value": {
+			input: "- {a: !!str }: >1\n    x\n",
+			want:  "- ? {a: !!str \"\"}\n  : \" x\\n\"\n",
+		},
+		"empty tagged node in the value of an explicit key": {
+			input: "? b\n: [!!str ]: |1\n    x\n",
+			want:  "b:\n  ? [!!str \"\"]\n  : \" x\\n\"\n",
+		},
+		"empty tagged key and only spaces": {
+			input: "- [!!str : 1]: |1\n    \n",
+			want:  "- ? [{!!str \"\": 1}]\n  : \" \\n\"\n",
+		},
+		"empty tagged key and only spaces of the indentation": {
+			input: "- [!!str : 1]: |3-\n    \n",
+			want:  "- ? [{!!str \"\": 1}]\n  : \"\"\n",
+		},
+		"only spaces of the indentation": {
+			input: "- [a]: |3-\n    \n",
+			want:  "- ? [a]\n  : \"\"\n",
 		},
 	}
 

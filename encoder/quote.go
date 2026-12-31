@@ -1240,11 +1240,14 @@ func blockIndent(origin, value string) (int, bool) {
 // does not correct a miscounted digit for it. At the root of a document, the
 // origin shows the one space that go-yaml misreads, so blockValue does not
 // need parentIndent there.
+//
+// Below a key that is a flow collection, blockValue returns the value as it
+// is, because only niceyaml reads such a block, as [belowFlowKey] describes.
 func blockValue(lit *ast.LiteralNode) string {
 	value := lit.Value.Value
 
 	tk := lit.Value.GetToken()
-	if value != tk.Value {
+	if value != tk.Value || belowFlowKey(lit.Start) {
 		return value
 	}
 
@@ -1512,6 +1515,19 @@ func miscounts(header *token.Token) bool {
 	}
 }
 
+// belowFlowKey reports whether the block with the given header is the value of
+// a key that is a flow collection, as in "[a]: |1" and "? [a]\n: |1". The
+// go-yaml parser refuses the ":" after the "]" or the "}" of such a key. So
+// niceyaml read the block, and its value is right.
+func belowFlowKey(header *token.Token) bool {
+	holder := blockHolder(header)
+	if holder == nil || holder.Type != token.MappingValueType || holder.Prev == nil {
+		return false
+	}
+
+	return holder.Prev.Type == token.MappingEndType || holder.Prev.Type == token.SequenceEndType
+}
+
 // atRoot reports whether a block is at the root of a document. Holder is the
 // token that [blockHolder] returns for the block.
 func atRoot(holder *token.Token) bool {
@@ -1608,7 +1624,9 @@ func hidesLine(first *token.Token) bool {
 // "?", or a ":", or does not have a position.
 //
 // BlockParent follows the links between the tokens, because a program can
-// put the block below another parent.
+// put the block below another parent. It does not look for the start of a key
+// that is a flow collection, because [blockValue] does not need the parent of
+// a block below such a key.
 func blockParent(holder *token.Token) (*token.Token, *token.Token) {
 	inKey := holder.Type == token.MappingValueType
 	if holder.Position == nil ||
@@ -1622,24 +1640,12 @@ func blockParent(holder *token.Token) (*token.Token, *token.Token) {
 	}
 
 	// An indicator before the key on its line, such as the "-" of "- a:",
-	// does not belong to the key. Indicators inside a flow collection of the
-	// key belong to it, such as the "?" and the first ":" of "{? 1: 2}:".
+	// does not belong to the key.
 	parent, first := holder, holder
-	flows := 0
-
 	for tk := holder.Prev; onLine(tk); tk = tk.Prev {
 		first = tk
-
-		switch tk.Type {
-		case token.MappingEndType, token.SequenceEndType:
-			flows++
-		case token.MappingStartType, token.SequenceStartType:
-			flows--
-		case token.SequenceEntryType, token.MappingKeyType, token.MappingValueType:
-			inKey = inKey && flows > 0
-		default:
-			// Every other token before the key on its line belongs to the key.
-		}
+		inKey = inKey && tk.Type != token.SequenceEntryType && tk.Type != token.MappingKeyType &&
+			tk.Type != token.MappingValueType
 
 		if inKey {
 			parent = tk
