@@ -547,6 +547,14 @@ func TestGlob(t *testing.T) {
 			pattern: "[",
 			err:     doublestar.ErrBadPattern,
 		},
+		"invalid pattern with a trailing separator": {
+			pattern: "[/",
+			err:     doublestar.ErrBadPattern,
+		},
+		"invalid pattern with a trailing dot": {
+			pattern: "[/.",
+			err:     doublestar.ErrBadPattern,
+		},
 	}
 
 	for name, tc := range tcs {
@@ -621,6 +629,10 @@ func TestGlobEscapes(t *testing.T) {
 		},
 		"escaped metacharacter names no file": {
 			pattern:   tmpDir + `/\*.yaml`,
+			wantFiles: []string{},
+		},
+		"escaped trailing separator after a wildcard": {
+			pattern:   tmpDir + `/*\/`,
 			wantFiles: []string{},
 		},
 	}

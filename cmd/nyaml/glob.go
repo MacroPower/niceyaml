@@ -174,8 +174,15 @@ func globAlternative(pattern string) ([]string, error) {
 	}
 
 	// An empty or "." last element, as in "dir/*/", limits the pattern to
-	// directories, so the pattern does not match any file.
+	// directories, so the pattern does not match any file. Doublestar does
+	// not see such a pattern, so the function checks the syntax here. It
+	// checks the rest as typed, because without its last "/" an escaped
+	// separator, as in "dir/*\/", reads as a stray backslash.
 	if last == "" || last == "." {
+		if !doublestar.ValidatePattern(rest) {
+			return nil, doublestar.ErrBadPattern
+		}
+
 		return nil, nil
 	}
 
