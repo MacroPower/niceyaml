@@ -983,15 +983,6 @@ func (n keyLine) String() string {
 // below then hold only the value of that entry. So an indentedEntry of such
 // a node also counts the column of the key. Without that column, the
 // printer moves the value to the column of its key.
-//
-// The value of such an entry can also hold a line at or left of the column
-// of the key, as when a program takes the value from another document. The
-// indentedEntry then prints one space fewer than that line has. The line
-// lands one column right of the mapping, so it does not become a sibling of
-// the key. A line at the first column does not have a space to spare, so
-// the printer writes it at the column of the key. A sequence there still
-// reads back as the value of the key, but a mapping becomes a sibling of
-// the key.
 type indentedEntry struct {
 	ast.Node
 
@@ -1012,21 +1003,7 @@ func (n indentedEntry) String() string {
 		indent = n.column
 	}
 
-	for line := range strings.SplitSeq(lines, "\n") {
-		content := strings.TrimLeft(line, " ")
-		if strings.Trim(content, "\r") == "" {
-			continue
-		}
-
-		spaces := len(line) - len(content)
-		if n.bare {
-			spaces--
-		}
-
-		indent = min(indent, spaces)
-	}
-
-	return strings.Repeat(" ", max(indent, 0)) + text
+	return strings.Repeat(" ", leftmost(text, indent)) + text
 }
 
 // Type implements [ast.Node]. For an entry of type [ast.LiteralType], the
@@ -1052,6 +1029,93 @@ func indentEntry(value ast.Node) (ast.Node, bool) {
 	}
 
 	return entry, true
+}
+
+// movedValue is the value of a block mapping entry that prints with more
+// spaces before each line below the first. A block collection prints with a
+// line break before it, so its first entry moves too. A movedValue is a
+// scalar node, because the go-yaml printer writes the text of a scalar
+// right after the ":" of the key. It keeps the token of the value.
+type movedValue struct {
+	*ast.StringNode
+
+	value ast.Node
+	// Holds the number of spaces to add.
+	spaces int
+}
+
+// String implements [ast.Node].
+func (n movedValue) String() string {
+	text := n.value.String()
+	if blockCollection(n.value) {
+		text = "\n" + text
+	}
+
+	return strings.ReplaceAll(text, "\n", "\n"+strings.Repeat(" ", n.spaces))
+}
+
+// rightOfKey returns value in a [movedValue] and true when value sits too
+// far left to read back as the value of key. Value must then hold a block
+// collection, a flow collection, or a block scalar. A flow collection or a
+// block scalar starts on the line of the key, and a block collection starts
+// on the line below. The leftmost line below that of the key sits two
+// columns right of the key. RightOfKey returns value and false for every
+// other value.
+//
+// The go-yaml printer writes a value at the columns of its own tokens and
+// does not compare them with the column of the key. In a parsed document,
+// the value already sits where the key can hold it. A program can assign a
+// value from any column, and its lines can then read back as siblings of
+// the key.
+func rightOfKey(key, value ast.Node) (ast.Node, bool) {
+	column := key.GetToken().Position.Column - 1
+	inner := propsValue(value)
+	least := column + 1
+
+	var indent int
+
+	switch {
+	case blockCollection(inner):
+		indent = blockColumn(inner)
+
+		// A sequence can start at the column of its key.
+		if _, ok := inner.(*ast.SequenceNode); ok {
+			least--
+		}
+
+	default:
+		// A block scalar has lines below its first, and so does a flow
+		// collection with a comment before an entry. The printer also writes
+		// an empty block collection on the line below its tag or anchor.
+		indent = leftmost(value.String(), least)
+
+		// The printer starts a flow collection without a tag or an anchor
+		// on the line below its key when its indent level is deeper.
+		if inner == value && collection(value) &&
+			key.GetToken().Position.IndentLevel < value.GetToken().Position.IndentLevel {
+			indent = min(indent, value.GetToken().Position.Column-1)
+		}
+	}
+
+	if indent >= least {
+		return value, false
+	}
+
+	return movedValue{StringNode: ast.String(value.GetToken()), value: value, spaces: column + 2 - indent}, true
+}
+
+// leftmost returns the smallest count of spaces before a line with content
+// of text below the first, or limit when no such line has fewer spaces.
+func leftmost(text string, limit int) int {
+	_, lines, _ := strings.Cut(text, "\n")
+	for line := range strings.SplitSeq(lines, "\n") {
+		content := strings.TrimLeft(line, " ")
+		if strings.Trim(content, "\r") != "" {
+			limit = min(limit, len(line)-len(content))
+		}
+	}
+
+	return limit
 }
 
 // unlinkedKey is a mapping key whose token does not link to the token
@@ -1129,17 +1193,27 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // key, as in "? A: |". Each literal or folded block prints in a
 // [blockLines], so it reads back with the line breaks at the end of its
 // value. Each single-quoted string whose value holds a line break prints
-// in double quotes, as [foldsBreaks] describes. In a flow collection, each
-// plain string whose value holds a line break prints in double quotes too.
-// The printer writes such a string as a literal block, which a flow
-// collection cannot hold. Each written null under a "!!str" or "!!binary"
-// tag prints as the string of its text, as [astnode.WrittenNullValue]
-// returns it. A decode reads "!!str ~" as "~", and the printer writes the
-// null as "null". Each entry of a block sequence that holds a literal or
-// folded block, a tag, or an anchor prints as an [indentedEntry]. The
-// leftmost line with content below the first line of the entry then sits
-// two columns right of the "-", except below a mapping entry without a
-// mapping, as [indentedEntry] describes.
+// in double quotes, as [foldsBreaks] describes. The printer writes a plain
+// string whose value holds a line break as a literal block, which a flow
+// collection cannot hold. So each such string in a flow collection prints
+// in double quotes too, and so does each one outside a flow collection that
+// is a key or that [literalSafe] refuses. Each written null under a "!!str"
+// or "!!binary" tag prints as the string of its text, as
+// [astnode.WrittenNullValue] returns it. A decode reads "!!str ~" as "~",
+// and the printer writes the null as "null". Each entry of a block sequence
+// that holds a literal or folded block, a tag, or an anchor prints as an
+// [indentedEntry]. The leftmost line with content below the first line of
+// the entry then sits two columns right of the "-", except below a mapping
+// entry without a mapping, as [indentedEntry] describes.
+//
+// A program can give a key of a block mapping a value whose lines do not
+// sit right of the key, such as a node of another document. When such a
+// value holds a block collection, a flow collection, or a block scalar, it
+// prints as a [movedValue]. A block collection or a block scalar then sits
+// two columns right of the key. A flow collection starts on the line of the
+// key, and only its later lines move right. Every other value keeps its
+// columns. A document as the value of a key prints as its body, without
+// the "---" and "..." markers.
 //
 // Outside a flow collection, a key above a block collection can hold a
 // comment from [WithYAMLComments]. The printer writes that comment after
@@ -1166,8 +1240,8 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 //
 // The copy holds a copy of each node that leads to such an alias, such a
 // key, such a comment, a block, such a string, such a null, or such an
-// entry. It shares every other node with node. The printable function does
-// not change node.
+// entry. It does so for each entry above a [movedValue] too. It shares
+// every other node with node. The printable function does not change node.
 func printable(node ast.Node) ast.Node {
 	keep := false
 	p, _ := printableNode(node, &keep, false, false)
@@ -1201,8 +1275,11 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 
 	case *ast.StringNode:
 		// The printer writes a plain string with a line break as a literal
-		// block, which a flow collection cannot hold.
-		if !foldsBreaks(n) && (!flow || !strings.ContainsAny(n.Value, "\n\r")) {
+		// block. A flow collection cannot hold such a block, and not every
+		// string reads back from one. A key without a "?" cannot be a block
+		// either, because the block then holds the ":" and the value too.
+		if !foldsBreaks(n) && (!strings.ContainsAny(n.Value, "\n\r") ||
+			!flow && (n.Token.Type == token.DoubleQuoteType || !key && literalSafe(n.Value))) {
 			*keep = n.Token.Type != token.SingleQuoteType && n.Token.Type != token.DoubleQuoteType &&
 				token.LiteralBlockHeader(n.Value) == "|+"
 
@@ -1257,7 +1334,7 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 		return &c, true
 
 	case *ast.AnchorNode:
-		value, ok := printableNode(n.Value, keep, false, flow)
+		value, ok := printableNode(n.Value, keep, key, flow)
 		if !ok {
 			return node, false
 		}
@@ -1471,6 +1548,9 @@ func printableEntry(mv *ast.MappingValueNode, keep *bool, flow bool) (*ast.Mappi
 	*keep = false
 
 	value, valueCopied := printableNode(mv.Value, keep, false, flow)
+	if doc, ok := value.(*ast.DocumentNode); ok && !astnode.IsNil(doc.Body) {
+		value, valueCopied = doc.Body, true
+	}
 
 	k, ok := key.(ast.MapKeyNode)
 	if !ok {
@@ -1501,6 +1581,8 @@ func printableEntry(mv *ast.MappingValueNode, keep *bool, flow bool) (*ast.Mappi
 		k, keyCopied = &c, true
 	}
 
+	commented := false
+
 	// The printer writes each text of a comment after the first on a line
 	// of its own. It writes the text at the first column, or at the column
 	// that a block sequence around the entry gives that line. The copies
@@ -1526,7 +1608,16 @@ func printableEntry(mv *ast.MappingValueNode, keep *bool, flow bool) (*ast.Mappi
 
 	default:
 		if c, ok := lineCommented(value, k.GetToken().Position.Column-1); ok {
-			value, valueCopied = c, true
+			value, valueCopied, commented = c, true, true
+		}
+	}
+
+	// The later texts of a line comment already sit at the column of the
+	// key. Only a parsed text holds such a comment here, because
+	// [uncommented] drops it from the node of a program.
+	if !flow && !commented {
+		if moved, ok := rightOfKey(k, value); ok {
+			value, valueCopied = moved, true
 		}
 	}
 

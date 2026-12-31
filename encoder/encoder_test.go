@@ -93,11 +93,19 @@ type flowField struct {
 func goYAMLBody(t *testing.T, in string) ast.Node {
 	t.Helper()
 
+	return goYAMLDocument(t, in).Body
+}
+
+// goYAMLDocument returns the first document that go-yaml's parser reads
+// from in.
+func goYAMLDocument(t *testing.T, in string) *ast.DocumentNode {
+	t.Helper()
+
 	f, err := parser.ParseBytes([]byte(in), parser.ParseComments)
 	require.NoError(t, err)
 	require.NotEmpty(t, f.Docs)
 
-	return f.Docs[0].Body
+	return f.Docs[0]
 }
 
 // literal returns s as a literal block that strips the final line break.
@@ -5292,22 +5300,22 @@ func TestMarshal_propertiesInSequenceBareEntry(t *testing.T) {
 		"mapping at the column of the key": {
 			input: "- !t\n  a: 1\n",
 			value: "z:\n  b: 1\n",
-			want:  "- !t a:\n   b: 1\n",
+			want:  "- !t a:\n    b: 1\n",
 		},
 		"mapping left of the key": {
 			input: "- !t\n      a: 1\n",
 			value: "z:\n    b: 1\n    c: 2\n",
-			want:  "- !t a:\n   b: 1\n   c: 2\n",
+			want:  "- !t a:\n    b: 1\n    c: 2\n",
 		},
 		"mapping left of the key under an anchor": {
 			input: "- &x\n    a: 1\n",
 			value: "z:\n b: 1\n",
-			want:  "- &x a:\n   b: 1\n",
+			want:  "- &x a:\n    b: 1\n",
 		},
 		"sequence at the first column": {
 			input: "- !t\n  a: 1\n",
 			value: "z:\n- 1\n- 2\n",
-			want:  "- !t a:\n  - 1\n  - 2\n",
+			want:  "- !t a:\n    - 1\n    - 2\n",
 		},
 		"block scalar at the column of the key": {
 			input: "- !t\n  a: 1\n",
@@ -5377,6 +5385,214 @@ func bareEntry(t *testing.T, node ast.Node) ast.Node {
 	}
 
 	return node
+}
+
+// TestMarshal_valueLeftOfKeyAST checks an encode of a value that a program
+// gave a key at a column too far left for the key. The encode writes the
+// value right of the key and does not change the node.
+func TestMarshal_valueLeftOfKeyAST(t *testing.T) {
+	t.Parallel()
+
+	text, err := yaml.ValueToNode("x\ny")
+	require.NoError(t, err)
+
+	carriageReturn, err := yaml.ValueToNode("x\ry")
+	require.NoError(t, err)
+
+	breakInKey, err := yaml.ValueToNode(map[string]int{"x\ny": 1})
+	require.NoError(t, err)
+
+	// The key of anchoredKey is the key of breakInKey under an anchor.
+	anchoredKey := goYAMLBody(t, "&x b: 1\n")
+	keyed, ok := bareEntry(t, anchoredKey).(*ast.MappingValueNode)
+	require.True(t, ok)
+
+	anchor, ok := keyed.Key.(*ast.AnchorNode)
+	require.True(t, ok)
+
+	anchor.Value = ast.String(token.New("x\ny", "x\ny", anchor.Value.GetToken().Position))
+
+	tcs := map[string]struct {
+		input string
+		// Replaces the value of the key a in input.
+		value ast.Node
+		want  string
+	}{
+		"mapping": {
+			input: "a: 1\n",
+			value: goYAMLBody(t, "b: 1\n"),
+			want:  "a:\n  b: 1\n",
+		},
+		"mapping at the column of a nested key": {
+			input: "k:\n  a: 1\n  c: 2\n",
+			value: firstValue(t, "z:\n  b: 1\n"),
+			want:  "k:\n  a:\n    b: 1\n  c: 2\n",
+		},
+		"mapping right of the key": {
+			input: "a: 1\n",
+			value: firstValue(t, "z:\n b: 1\n"),
+			want:  "a:\n b: 1\n",
+		},
+		"nested mapping": {
+			input: "k:\n  a: 1\n",
+			value: goYAMLBody(t, "b:\n  c: |\n    x\n    y\n"),
+			want:  "k:\n  a:\n    b:\n      c: |\n        x\n        y\n",
+		},
+		"sequence": {
+			input: "k:\n  a: 1\n",
+			value: goYAMLBody(t, "- 1\n- 2\n"),
+			want:  "k:\n  a:\n    - 1\n    - 2\n",
+		},
+		"sequence at the column of the key": {
+			input: "a: 1\n",
+			value: goYAMLBody(t, "- 1\n- 2\n"),
+			want:  "a:\n- 1\n- 2\n",
+		},
+		"tagged mapping": {
+			input: "a: 1\nz: 2\n",
+			value: goYAMLBody(t, "!t\nb: 1\n"),
+			want:  "a: !t\n  b: 1\nz: 2\n",
+		},
+		"block scalar": {
+			input: "k:\n  a: 1\n",
+			value: firstValue(t, "z: |\n  b: 1\n"),
+			want:  "k:\n  a: |\n    b: 1\n",
+		},
+		"string with a line break": {
+			input: "k:\n  a: 1\n",
+			value: text,
+			want:  "k:\n  a: |-\n    x\n    y\n",
+		},
+		"mapping in a sequence": {
+			input: "- a: 1\n",
+			value: goYAMLBody(t, "b: 1\n"),
+			want:  "- a:\n    b: 1\n",
+		},
+		"mapping entry without a mapping": {
+			input: "a: 1\n",
+			value: bareEntry(t, goYAMLBody(t, "b: 1\n")),
+			want:  "a:\n  b: 1\n",
+		},
+		"flow mapping from the line below its key": {
+			input: "- - a: 1\n",
+			value: firstValue(t, "z:\n  {x: 1}\n"),
+			want:  "- - a: {x: 1}\n",
+		},
+		"flow mapping with a comment": {
+			input: "- a: 1\n",
+			value: yamltest.FirstDocument(t, "{x: 1, # h\ny: 2}\n").AST(),
+			want:  "- a: {x: 1, y: 2}\n",
+		},
+		"tagged flow mapping without a start token": {
+			input: "a: 1\n",
+			value: &ast.TagNode{
+				BaseNode: &ast.BaseNode{},
+				Start:    token.New("!t", "!t", &token.Position{Line: 1, Column: 1}),
+				Value:    &ast.MappingNode{BaseNode: &ast.BaseNode{}, IsFlowStyle: true},
+			},
+			want: "a: !t {}\n",
+		},
+		"tagged empty block mapping in a sequence": {
+			input: "- a: 1\n  c: 2\n",
+			value: &ast.TagNode{
+				BaseNode: &ast.BaseNode{},
+				Start:    token.New("!t", "!t", &token.Position{Line: 1, Column: 1}),
+				Value:    &ast.MappingNode{BaseNode: &ast.BaseNode{}},
+			},
+			want: "- a: !t {}\n  c: 2\n",
+		},
+		"anchored empty block sequence": {
+			input: "a: 1\nc: 2\n",
+			value: &ast.AnchorNode{
+				BaseNode: &ast.BaseNode{},
+				Start:    token.New("&", "&", &token.Position{Line: 1, Column: 1}),
+				Name:     ast.String(token.New("x", "x", &token.Position{Line: 1, Column: 2})),
+				Value:    &ast.SequenceNode{BaseNode: &ast.BaseNode{}},
+			},
+			want: "a: &x []\nc: 2\n",
+		},
+		"mapping with a line break in its key": {
+			input: "a: 1\n",
+			value: breakInKey,
+			want:  "a:\n  \"x\\ny\": 1\n",
+		},
+		"mapping with a line break in its key under a nested key": {
+			input: "k:\n  a: 1\n  c: 2\n",
+			value: breakInKey,
+			want:  "k:\n  a:\n    \"x\\ny\": 1\n  c: 2\n",
+		},
+		"mapping with a line break in its anchored key": {
+			input: "a: 1\n",
+			value: anchoredKey,
+			want:  "a:\n  &x \"x\\ny\": 1\n",
+		},
+		"string with a space before its first line": {
+			input: "k:\n  a: 1\n",
+			value: ast.String(token.New(" x\n y", " x\n y", &token.Position{Line: 1, Column: 1, IndentNum: 2})),
+			want:  "k:\n  a: \" x\\n y\"\n",
+		},
+		"string with a carriage return": {
+			input: "k:\n  a: 1\n",
+			value: carriageReturn,
+			want:  "k:\n  a: \"x\\ry\"\n",
+		},
+		"document of a sequence": {
+			input: "a: 1\n",
+			value: goYAMLDocument(t, "- 1\n- 2\n"),
+			want:  "a:\n- 1\n- 2\n",
+		},
+		"document of a mapping": {
+			input: "a: 1\n",
+			value: goYAMLDocument(t, "---\nb: 1\n"),
+			want:  "a:\n  b: 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root := goYAMLBody(t, tc.input)
+
+			entry := root
+			for {
+				if seq, ok := entry.(*ast.SequenceNode); ok {
+					entry = seq.Values[0]
+
+					continue
+				}
+
+				mapping, ok := entry.(*ast.MappingNode)
+				require.True(t, ok)
+
+				first := mapping.Values[0]
+				if first.Key.String() == "a" {
+					first.Value = tc.value
+
+					break
+				}
+
+				entry = first.Value
+			}
+
+			before := root.String()
+
+			assert.Equal(t, tc.want, mustEncode(t, root))
+			assert.Equal(t, before, root.String())
+		})
+	}
+}
+
+// firstValue returns the value of the first entry of the mapping that
+// [goYAMLBody] reads from in.
+func firstValue(t *testing.T, in string) ast.Node {
+	t.Helper()
+
+	mapping, ok := goYAMLBody(t, in).(*ast.MappingNode)
+	require.True(t, ok)
+	require.NotEmpty(t, mapping.Values)
+
+	return mapping.Values[0].Value
 }
 
 // TestMarshal_propertiesInSequenceLeftEntry checks that an encode does not
@@ -9174,6 +9390,19 @@ func TestWithYAMLComments(t *testing.T) {
 			input:    []any{[]any{}, 1},
 			comments: yaml.CommentMap{"$[0]": {yaml.LineComment(" l")}},
 			want:     "- [] # l\n- 1\n",
+		},
+		// The encoder gives the "[" of a flow sequence the column of its key,
+		// but the printer writes the "[" on the line of the key. So the entry
+		// below the comment keeps its column.
+		"head comment in a nested mapping of a flow sequence": {
+			input:    flowField{K: []map[string]any{{"x": map[string]int{"g": 1, "h": 2}}}},
+			comments: yaml.CommentMap{"$.k[0].x.h": {yaml.HeadComment(" c")}},
+			want:     "k: [{x: {g: 1, # c\n  h: 2}}]\n",
+		},
+		"head comment in a mapping of a flow sequence": {
+			input:    flowField{K: []map[string]int{{"g": 1, "h": 2}}},
+			comments: yaml.CommentMap{"$.k[0].h": {yaml.HeadComment(" c")}},
+			want:     "k: [{g: 1, # c\n  h: 2}]\n",
 		},
 		"line comment on a root flow sequence": {
 			input:    []int{1, 2},

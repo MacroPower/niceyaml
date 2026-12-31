@@ -921,6 +921,12 @@ func newDocEncoder(c config) *docEncoder {
 // build such a node, as when it puts the plain string "b: c" under the key
 // k. Go-yaml's printer writes that string without quotes, as in "k: b: c".
 //
+// A program can also give a key of a block mapping a collection or a block
+// scalar at a column too far left for the key, such as a node of another
+// document. Encode writes a block collection or a block scalar there two
+// columns right of the key, and a flow collection on the line of the key.
+// So the root of "b: 1" as the value of a writes as "a:\n  b: 1".
+//
 // The decode applies the alias limit of a decode of niceyaml. The Alias
 // Limit section of the [go.jacobcolvin.com/niceyaml] package documentation
 // describes that limit. A chain of eight anchors fails when each anchor
