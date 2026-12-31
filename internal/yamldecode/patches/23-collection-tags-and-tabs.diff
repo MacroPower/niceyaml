@@ -1407,7 +1407,7 @@
 -		f.formatCommentsFirst(n.Value, startToken(n.Value))
 +		f.formatCommentsFirst(n.Value, getFirstToken(n.Value))
  	end := entryValueToken(n.Value)
- 	if cm := f.unheldLineComment(end); cm != nil && !startsBelow(cm, end) &&
+ 	if cm := f.unheldLineComment(end); cm != nil &&
  		(endsFlowSequenceEntry(end) || !f.written[cm]) {
 @@ -6989,7 +7623,7 @@
  		if strings.HasPrefix(cm.Origin, "#") && ret != "" && !strings.ContainsAny(ret[len(ret)-1:], " \t\r\n") {

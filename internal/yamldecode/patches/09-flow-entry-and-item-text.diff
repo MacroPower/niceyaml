@@ -479,7 +479,7 @@
  }
  
  // colonTail returns the text after the ":" of the colon of n when that
-@@ -787,19 +1094,27 @@
+@@ -787,19 +1094,25 @@
  // both otherwise.
  func (f *Formatter) droppedLineComment(n *ast.MappingValueNode) (*token.Token, *token.Token) {
  	end := lastValueToken(n.Value)
@@ -499,14 +499,14 @@
 +		return nil
 +	}
  	cm := end.Next
- 	tail := end.Origin[len(strings.TrimRight(end.Origin, " \t\r\n")):]
- 	lead := cm.Origin[:len(cm.Origin)-len(strings.TrimLeft(cm.Origin, " \t\r\n"))]
+-	tail := end.Origin[len(strings.TrimRight(end.Origin, " \t\r\n")):]
+-	lead := cm.Origin[:len(cm.Origin)-len(strings.TrimLeft(cm.Origin, " \t\r\n"))]
 -	if strings.ContainsAny(tail+lead, "\r\n") {
 -		return nil, nil
 -	}
 -	if f.held[cm] {
 -		return nil, nil
-+	if strings.ContainsAny(tail+lead, "\r\n") || f.held[cm] {
++	if startsBelow(cm, end) || f.held[cm] {
 +		return nil
  	}
 -	return end, cm
@@ -1068,7 +1068,7 @@
 +	ret := head + f.unreadLead(before+head, n.Start) + f.origin(n.Start) + f.formatCommentGroup(n.LineComment) +
 +		f.formatCommentsFirst(n.Value, startToken(n.Value))
 +	end := entryValueToken(n.Value)
-+	if cm := f.unheldLineComment(end); cm != nil && !startsBelow(cm, end) {
++	if cm := f.unheldLineComment(end); cm != nil {
 +		if !f.written[cm] {
 +			f.spend(cm)
 +		}

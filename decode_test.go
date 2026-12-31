@@ -50817,6 +50817,10 @@ func TestDocument_Decode_TextOfBlanksAfterColon(t *testing.T) {
 			input: "v:\n  ? k\n  : \n  j: 2\n",
 			want:  "? k\n: null \nj: 2\n",
 		},
+		"explicit key between a comment line and a comment outside the value": {
+			input: "v:\n  ? a\n  # d\n  : \n# e\n",
+			want:  "? a\n# d\n: null \n",
+		},
 		"explicit key without a node": {
 			input: "v:\n  ?\n  : \n  j: 2\n",
 			want:  "? null\n: null \nj: 2\n",
@@ -53142,11 +53146,11 @@ func TestDocument_Decode_TextOfTabLine(t *testing.T) {
 		},
 		"tab after a colon between two comment lines": {
 			input: "v:\n  ? a\n  # d\n  : \t\n # e\n",
-			want:  "? a\n# d\n: null # e\n\n",
+			want:  "? a\n# d\n: null \t\n",
 		},
 		"tab after the colon of an empty explicit key between two comment lines": {
 			input: "v:\n  ?\n  # d\n  : \t\n # e\n",
-			want:  "? null\n# d\n: null # e\n\n",
+			want:  "? null\n# d\n: null \t\n",
 		},
 		"tab before a plain scalar that starts with a document start marker": {
 			input: "v:\n  \t--- a\n",

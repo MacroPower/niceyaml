@@ -1560,8 +1560,8 @@
  	ret := head + f.unreadLead(before+head, n.Start) + f.origin(n.Start) + f.formatCommentGroup(n.LineComment) +
  		f.formatCommentsFirst(n.Value, startToken(n.Value))
  	end := entryValueToken(n.Value)
--	if cm := f.unheldLineComment(end); cm != nil && !startsBelow(cm, end) {
-+	if cm := f.unheldLineComment(end); cm != nil && !startsBelow(cm, end) &&
+-	if cm := f.unheldLineComment(end); cm != nil {
++	if cm := f.unheldLineComment(end); cm != nil &&
 +		(endsFlowSequenceEntry(end) || !f.written[cm]) {
  		if !f.written[cm] {
  			f.spend(cm)

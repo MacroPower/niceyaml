@@ -3793,9 +3793,7 @@ func (f *Formatter) unheldLineComment(end *token.Token) *token.Token {
 		return nil
 	}
 	cm := end.Next
-	tail := end.Origin[len(strings.TrimRight(end.Origin, " \t\r\n")):]
-	lead := cm.Origin[:len(cm.Origin)-len(strings.TrimLeft(cm.Origin, " \t\r\n"))]
-	if strings.ContainsAny(tail+lead, "\r\n") || f.held[cm] {
+	if startsBelow(cm, end) || f.held[cm] {
 		return nil
 	}
 	return cm
@@ -8311,7 +8309,7 @@ func (f *Formatter) formatFlowSequenceEntry(before string, n *ast.SequenceEntryN
 	ret := head + f.unreadLead(before+head, n.Start) + f.origin(n.Start) + f.formatCommentGroup(n.LineComment) +
 		f.formatCommentsFirst(n.Value, getFirstToken(n.Value))
 	end := entryValueToken(n.Value)
-	if cm := f.unheldLineComment(end); cm != nil && !startsBelow(cm, end) &&
+	if cm := f.unheldLineComment(end); cm != nil &&
 		(f.endsFlowSequenceEntry(end) || !f.written[cm]) {
 		if !f.written[cm] {
 			f.spend(cm)

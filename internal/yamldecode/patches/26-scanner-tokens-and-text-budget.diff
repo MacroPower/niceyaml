@@ -1833,7 +1833,7 @@
 @@ -7972,7 +8312,7 @@
  		f.formatCommentsFirst(n.Value, getFirstToken(n.Value))
  	end := entryValueToken(n.Value)
- 	if cm := f.unheldLineComment(end); cm != nil && !startsBelow(cm, end) &&
+ 	if cm := f.unheldLineComment(end); cm != nil &&
 -		(endsFlowSequenceEntry(end) || !f.written[cm]) {
 +		(f.endsFlowSequenceEntry(end) || !f.written[cm]) {
  		if !f.written[cm] {
