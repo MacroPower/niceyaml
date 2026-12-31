@@ -19,7 +19,8 @@ func TestLen(t *testing.T) {
 		return tkb.Clone().Type(typ).Value(value).PositionLine(line).Build()
 	}
 
-	// TokenBuilder always sets a Position, so unplaced drops it by hand.
+	// TokenBuilder always sets a Position, so unplaced clears it on the
+	// built token.
 	unplaced := func(typ token.Type, value string) *token.Token {
 		tk := tkb.Clone().Type(typ).Value(value).Build()
 		tk.Position = nil
