@@ -70,7 +70,7 @@ func assertPartLines(t *testing.T, lines []segment.Line) {
 }
 
 // assertOffsetsIncrease checks that the offsets grow from part to part
-// through lines.
+// across all lines.
 func assertOffsetsIncrease(t *testing.T, lines []segment.Line) {
 	t.Helper()
 
@@ -86,8 +86,8 @@ func assertOffsetsIncrease(t *testing.T, lines []segment.Line) {
 	}
 }
 
-// assertFirstTextParts checks that the first part of each token that holds
-// text carries the token's own Line, Column, and Offset.
+// assertFirstTextParts checks that the first part of each token with text
+// in it carries the token's own Line, Column, and Offset.
 func assertFirstTextParts(t *testing.T, lines []segment.Line) {
 	t.Helper()
 
@@ -116,11 +116,11 @@ func TestSplit_Lines(t *testing.T) {
 		input string
 		want  []string // The content of each line.
 	}{
-		// The cases down to the next comment cover the line ending after a
-		// tag. Split keeps one line per source line, including real blank
-		// lines that follow the tag. A line that holds a tab alone becomes
-		// a token that shares the position of the text after it. The lone
-		// newline an empty block scalar holds opens a line of its own.
+		// The cases down to the next comment cover the lines after a tag
+		// or a comment, and the lines of block scalars. Split keeps one
+		// line per source line, including each blank line and each line
+		// that holds a tab alone. The newline that the content of an empty
+		// block scalar holds is a line of its own.
 		"tag then indented key": {
 			input: stringtest.LinesLF("a: !t", "  b: 1"),
 			want:  []string{"a: !t", "  b: 1"},
@@ -236,10 +236,10 @@ func TestSplit_Lines(t *testing.T) {
 		},
 		// The cases down to the next comment cover the line endings. The
 		// lexer advances Position.Line on "\n", "\r\n", and a bare "\r".
-		// Split cuts lines at the same three endings. Where the lexer
-		// spreads one CRLF across two tokens, the two halves stay on one
-		// line. The line the lexer skipped there stays out of every later
-		// line number, however many such splits a file holds.
+		// Split cuts lines at the same endings. The go-yaml lexer spreads
+		// the CRLF after a comment across two tokens and counts two lines
+		// for it. Tokenize keeps such a CRLF in one Origin, so it ends one
+		// line.
 		"bare cr between keys": {
 			input: "a: 1\rb: 2\r",
 			want:  []string{"a: 1", "b: 2"},
@@ -298,13 +298,13 @@ func TestSplit_Lines(t *testing.T) {
 			input: stringtest.LinesCRLF("a: !t", "  b: 1", "c: 'x", "  y'"),
 			want:  []string{"a: !t", "  b: 1", "c: 'x", "  y'"},
 		},
-		// The remaining cases cover the blank lines the lexer drops. It
-		// drops the blank lines between a comment, a quoted scalar, or a
-		// flow collection and a "?" or ":" indicator after it. It also
-		// drops a blank line from a run of them after a double-quoted
-		// scalar that holds a tab. Tokenize keeps them with the spaces
-		// they hold, so Split keeps every line, its number, and its
-		// content.
+		// The remaining cases cover the blank lines that the go-yaml lexer
+		// drops. It drops the blank lines between a comment, a quoted
+		// scalar, or a flow collection and a "?" or ":" indicator after
+		// it. It also drops a blank line from a run of them after a
+		// double-quoted scalar that holds a tab. Tokenize keeps them with
+		// the spaces they hold, so Split returns every line with its
+		// number and its content.
 		"key after a comment": {
 			input: stringtest.LinesLF("# c", "", "? b", ": c"),
 			want:  []string{"# c", "", "? b", ": c"},
@@ -384,8 +384,8 @@ func TestSplit_Lines(t *testing.T) {
 
 			assert.Equal(t, tc.want, lineContents(lines))
 
-			// The lines number from 1, and every part on a line reports
-			// that line's number.
+			// The line numbers count from 1, and every part on a line
+			// reports that line's number.
 			for i, l := range lines {
 				assert.Equal(t, i+1, l.Number)
 			}
@@ -507,12 +507,13 @@ func TestSplit_PartPosition(t *testing.T) {
 func TestSplit_BlockScalarOffsets(t *testing.T) {
 	t.Parallel()
 
-	// The first part of a block scalar names the rune where its text
-	// starts, and every later part the rune where the line starts. So the
-	// offsets increase down the scalar whether content follows it or not.
+	// The first part of a multiline scalar names the rune where its text
+	// starts, and every later part names the rune where its line starts.
+	// So the offsets increase from line to line, whether or not content
+	// follows the scalar.
 	tcs := map[string]struct {
 		input string
-		want  []int // Offset of the first part on each block scalar line.
+		want  []int // Offset of the first part on each scalar line after the first source line.
 	}{
 		"blank line inside, content follows": {
 			input: stringtest.LinesLF(
@@ -577,10 +578,10 @@ func TestSplit_Invariants(t *testing.T) {
 	t.Parallel()
 
 	// Every part on a line reports the number of that line. Offsets grow
-	// from part to part through the whole stream, such as across the
-	// tokens after a comment or a tag, and across a CRLF. The first part
-	// of a token that holds text carries the token's own Line, Column, and
-	// Offset, whatever whitespace and line endings the Origin opens with.
+	// from part to part across the whole stream, such as after a comment,
+	// a tag, or a CRLF. The first part of a token with text in it carries
+	// the token's own Line, Column, and Offset, whatever whitespace and
+	// line endings the Origin opens with.
 	tcs := map[string]string{
 		"comments": stringtest.LinesLF(
 			"# head",
@@ -638,8 +639,8 @@ func TestSplit_ResetDocument(t *testing.T) {
 	// [tokens.ResetPositions] numbers its lines from 1. The cut opens with
 	// the invalid token that the lexer makes of a tab that indents a key.
 	// That token holds whitespace alone and shares the position of the
-	// text after it, so the line breaks of both tokens come before that
-	// text.
+	// text after it, so its line breaks come before the rune that its
+	// position names.
 	tcs := map[string]struct {
 		input       string
 		wantContent []string
@@ -682,8 +683,8 @@ func TestSplit_ResetDocumentEndsWithEmptyContent(t *testing.T) {
 
 	// A document marker closes a block scalar without text, so the tokens
 	// of the document before it end with the empty content of the scalar.
-	// [tokens.ResetPositions] places that content past the end of the
-	// document's last line, and the content joins that line.
+	// [tokens.ResetPositions] places that content at the end of the
+	// document's last line, and Split puts it on that line.
 	input := stringtest.LinesLF("x:", "  a: |", "---", "b: 1")
 
 	docs := niceyaml.NewSourceFromString(input).AllDocuments()
@@ -749,9 +750,9 @@ func TestSplit_PartsTakeLineIndent(t *testing.T) {
 	t.Parallel()
 
 	// Every part of a line carries the indentation of that line, whatever
-	// its token carries. The empty content of a block scalar does not hold
-	// a rune, so the part after it sets the indentation of the line it
-	// opens.
+	// its token carries. The empty content of a block scalar can open a
+	// line. It does not hold a rune, so the part after it sets the
+	// indentation of that line.
 	tcs := map[string]struct {
 		input           string
 		line            int
@@ -839,9 +840,9 @@ func TestSplit_BlockScalarTrailingIndent(t *testing.T) {
 	t.Parallel()
 
 	// The lexer bundles the indentation of the line after a block scalar
-	// into the scalar's Origin ("    x\n\n  "). That fragment is not
-	// content, so the Value and the original Position stay on the last
-	// content line.
+	// into the scalar's Origin ("    x\n\n  "). That indentation is not
+	// content, so the part of the content line takes the Value. That part
+	// also holds the first text, so it takes the Column of the token.
 	lines := segment.Split(tokens.Tokenize(stringtest.LinesLF(
 		"a:",
 		"  k: |",
@@ -951,9 +952,10 @@ func TestSplit_HandBuiltStream(t *testing.T) {
 func TestSplit_UnlinkedStream(t *testing.T) {
 	t.Parallel()
 
-	// A stream built by hand might lack the Prev and Next links the lexer
-	// sets. So Split finds block scalar content from the stream order and
-	// gives such a stream the same parts as the linked one.
+	// A stream built by hand might lack the Prev and Next links that the
+	// lexer sets. So Split finds block scalar content from the stream
+	// order and returns the same parts for such a stream as for the linked
+	// one.
 	tcs := map[string]string{
 		"empty literal scalar with indentation indicator": stringtest.LinesLF("a: |2", "", ""),
 		"literal scalar at the end":                       stringtest.LinesLF("a: |", "  x", "  y"),
@@ -982,10 +984,10 @@ func TestSplit_UnlinkedStream(t *testing.T) {
 }
 
 // TestSplit_RetainedSize checks that the lines of a short stream hold
-// memory in proportion to their parts. It cuts a stream one line at a
-// time, and then in one call, and compares the heap that the two results
-// hold. The test reads the heap of the whole process, so it does not run
-// in parallel.
+// memory in proportion to their parts. It splits one stream of many lines
+// and then as many streams of one line, and it compares the heap that the
+// two results hold. The test reads the heap of the whole process, so it
+// does not run in parallel.
 //
 //nolint:paralleltest // See above.
 func TestSplit_RetainedSize(t *testing.T) {
@@ -1029,9 +1031,8 @@ func TestSplit_Allocations(t *testing.T) {
 
 	tcs := map[string]struct {
 		input string
-		// The largest number of parts that join the line finished before
-		// them. Each such part grows the segments of that line, which
-		// takes one allocation.
+		// The number of allocations that the case allows besides one for
+		// every ten parts.
 		joined int
 	}{
 		"LF lines":   {input: strings.Repeat("key: value # c\n", repeats)},
@@ -1067,8 +1068,8 @@ func TestSplit_Allocations(t *testing.T) {
 	}
 }
 
-// retainedBytes returns the number of bytes of heap that the value build
-// returns keeps alive. It reads the heap of the whole process, so a test
+// retainedBytes returns the number of bytes of heap that the result of
+// build keeps alive. It reads the heap of the whole process, so a test
 // that calls it does not run in parallel.
 func retainedBytes(build func() any) float64 {
 	var before, after runtime.MemStats
@@ -1087,8 +1088,8 @@ func retainedBytes(build func() any) float64 {
 	return float64(after.HeapAlloc) - float64(before.HeapAlloc)
 }
 
-// unlinked returns clones of tks with no Prev or Next links, as a
-// [token.Tokens] literal builds them.
+// unlinked returns clones of tks without Prev and Next links, like the
+// tokens of a [token.Tokens] literal.
 func unlinked(tks token.Tokens) token.Tokens {
 	out := make(token.Tokens, 0, len(tks))
 

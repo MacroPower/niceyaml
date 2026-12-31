@@ -71,9 +71,9 @@ func (s Segment) Part() *token.Token {
 }
 
 // Contains reports whether tk is this segment's source or part token, or a
-// copy of either as [token.Token.Clone] makes one. Such a copy has the
-// same type, value, origin, and position. The AST a parser builds holds
-// such copies, so a token taken from a node finds its segment.
+// copy that [token.Token.Clone] makes of either. It compares the tokens as
+// [SameToken] does. The AST that a parser builds holds such copies, so a
+// token taken from a node finds its segment.
 func (s Segment) Contains(tk *token.Token) bool {
 	if tk == nil {
 		return false
@@ -82,17 +82,18 @@ func (s Segment) Contains(tk *token.Token) bool {
 	return SameToken(tk, s.source) || SameToken(tk, s.part)
 }
 
-// SameToken reports whether a and b are one token or copies of one: the
-// same pointer, or the same type, value, origin, and position. The parser
-// builds the AST from clones of the tokens of a document, so a token from
-// a node matches its original by these fields rather than by pointer.
+// SameToken reports whether a and b are one token or copies of one. Copies
+// have the same type, value, and position, and their origins match. The
+// parser builds the AST from clones of the tokens of a document, so a
+// token from a node matches its original by these fields rather than by
+// pointer.
 //
-// The copy of the content of a block scalar with the keep indicator "+"
-// can hold other spaces and line endings on its empty last lines than its
-// original. The parse of internal/docparse writes them so that go-yaml's
-// printer keeps those lines. So two origins match when they hold the same
-// text up to the last character other than a space or a line ending. They
-// must also hold the same number of line breaks.
+// Two origins match when they hold the same number of line breaks and the
+// same text up to the last character other than a space or a line ending.
+// They can differ after that character, because the parse of
+// internal/docparse rewrites the empty last lines of a block scalar with
+// the keep indicator "+". It changes the spaces and line endings of those
+// lines in its copy of the content, so that go-yaml's printer keeps them.
 func SameToken(a, b *token.Token) bool {
 	if a == b {
 		return true
@@ -108,8 +109,8 @@ func SameToken(a, b *token.Token) bool {
 		samePosition(a.Position, b.Position)
 }
 
-// sameOrigin reports whether a and b are the origin of one token, as
-// [SameToken] matches them.
+// sameOrigin reports whether the origins a and b match, as [SameToken]
+// describes.
 func sameOrigin(a, b string) bool {
 	return a == b ||
 		strings.TrimRight(a, " \r\n") == strings.TrimRight(b, " \r\n") &&
@@ -128,8 +129,8 @@ func samePosition(a, b *token.Position) bool {
 
 // ContentSpan returns the columns of the part's content relative to the
 // segment start, excluding leading and trailing spaces and tabs. The span
-// is empty when the part holds only whitespace or the segment lacks a
-// part.
+// is empty when the part holds only spaces and tabs before its line
+// ending, or when the segment lacks a part.
 func (s Segment) ContentSpan() position.Span {
 	if s.part == nil {
 		return position.Span{}
@@ -147,7 +148,7 @@ func (s Segment) ContentSpan() position.Span {
 	return position.NewSpan(leading, end)
 }
 
-// Segments is one line's worth of [Segment] values in column order. Each
+// Segments holds the [Segment] values of one line in column order. Each
 // segment starts at the column where the segment before it ends, so the
 // segments cover the columns of the line without a gap.
 //
@@ -188,7 +189,7 @@ func (s Segments) Width() int {
 }
 
 // PartTokens returns every part token in order. The slice is new, but it
-// holds the same token pointers the segments hold.
+// holds the same token pointers that the segments hold.
 func (s Segments) PartTokens() token.Tokens {
 	if len(s) == 0 {
 		return nil
@@ -202,14 +203,16 @@ func (s Segments) PartTokens() token.Tokens {
 	return result
 }
 
-// SourceTokenAt returns the source token covering the given 0-indexed
-// column. It returns nil for a column outside the line. It searches the
-// columns where the segments start, so it does not walk the line.
+// SourceTokenAt returns the source token that covers the given 0-indexed
+// column. It returns nil for a column outside the line. It finds the
+// segment with a binary search, so it does not walk the line.
 //
-// The lexer bundles a line's indentation into the token that ends on the
-// line before. So a column in that indentation resolves to the token whose
-// text follows it on this line instead. The result is nil when such a
-// token does not follow, as on a line that holds only whitespace before
+// The lexer can bundle a line's indentation into the token that ends on
+// the line before. For example, a plain scalar in a block sequence holds
+// the indentation of the "-" on the next line. So a column in a part that
+// holds only spaces and tabs, without a line ending, resolves to the token
+// whose text follows it on this line instead. The result is nil when such
+// a token does not follow, as on a line that holds only whitespace before
 // the line ending of the next token.
 func (s Segments) SourceTokenAt(col int) *token.Token {
 	// A segment ends where the next one starts, so the ends ascend. The
