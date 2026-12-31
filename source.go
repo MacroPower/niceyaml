@@ -393,9 +393,11 @@ func WithDocumentByteLimit(n int) SourceOption {
 // The depth counts each mapping and each sequence on the way from the root
 // of the document to its deepest value. A flow collection opens a level at
 // its "[" or "{", and a block collection opens one at its first key or
-// "-". An alias does not open a level of the document. The memory that the
-// go-yaml parser keeps grows with the square of the depth. So the check
-// reads the tokens of each document before the parser runs.
+// "-". A collection that is a key opens a level in the mapping that holds
+// it, so "[a]: 1" nests two levels. An alias does not open a level of the
+// document. The memory that the go-yaml parser keeps grows with the square
+// of the depth. So the check reads the tokens of each document before the
+// parser runs.
 //
 // A document past the limit fails as a document that does not parse does.
 // [Node.Err] returns its error, [Node.AST] returns nil, and the other

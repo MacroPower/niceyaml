@@ -16035,6 +16035,69 @@ func TestWithDepthLimit(t *testing.T) {
 			input: stringtest.LinesLF("a: &a [[1]]", "b: [*a, *a]"),
 			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(3)},
 		},
+		"a key after an anchor joins its mapping": {
+			input: stringtest.LinesLF("a: 1", "&x b: 2"),
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(1)},
+		},
+		"a key after an anchor and a tag joins its mapping": {
+			input: stringtest.LinesLF("a: 1", "&x !t b: 2", "!t &y c: 3"),
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(1)},
+		},
+		"an empty key with a tag and an anchor joins its mapping": {
+			input: stringtest.LinesLF("a: 1", "!t &x : 2"),
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(1)},
+		},
+		"a key after an anchor in a sequence entry starts the mapping": {
+			input: stringtest.LinesLF("- &x b: 1", "  c: 2"),
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(1)},
+			want:  "deep.yaml:1:3: document nests more than 1 levels",
+		},
+		"an alias key joins its mapping": {
+			input: stringtest.LinesLF("x: &x k", "*x : 2"),
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(1)},
+		},
+		"a sequence in the column of its flow collection key opens a level": {
+			input: stringtest.LinesLF("a:", "  [b]:", "  - - 1"),
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(3)},
+			want:  "deep.yaml:3:5: document nests more than 3 levels",
+		},
+		"a flow collection key opens a level in its mapping": {
+			input: "[a]: 1\n",
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(1)},
+			want:  "deep.yaml:1:1: document nests more than 1 levels",
+		},
+		"a flow collection inside a key past a limit": {
+			input: "&x {a: {b: 1}}: 1\n",
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(2)},
+			want:  "deep.yaml:1:8: document nests more than 2 levels",
+		},
+		"a flow collection key ends the deeper mapping before it": {
+			input: stringtest.LinesLF("a:", "  b: 1", "&x [c]: 2", "!t {d: 1}: 3"),
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(2)},
+		},
+		"a flow collection key joins its mapping": {
+			input: stringtest.LinesLF("a: 1", "[b, c]: {d: 1}", "&x [e]: {f: 1}"),
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(2)},
+		},
+		"an explicit flow collection key opens one level in its mapping": {
+			input: stringtest.LinesLF("? [a]", ": 1"),
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(2)},
+		},
+		"a key does not start at an anchor on the line before it": {
+			input: stringtest.LinesLF("a: &x", "  b:", "  - 1"),
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(2)},
+			want:  "deep.yaml:3:3: document nests more than 2 levels",
+		},
+		"a key does not start at a tag on the line before it": {
+			input: stringtest.LinesLF("a: !t", "  b:", "  - 1"),
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(2)},
+			want:  "deep.yaml:3:3: document nests more than 2 levels",
+		},
+		"a closing bracket without a partner before a colon": {
+			input: stringtest.LinesLF("]:", "  a: 1"),
+			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(1)},
+			want:  "deep.yaml:2:3: document nests more than 1 levels",
+		},
 		"NoLimit turns the check off": {
 			input: "a: " + strings.Repeat("[", 200) + strings.Repeat("]", 200) + "\n",
 			opts:  []niceyaml.SourceOption{niceyaml.WithDepthLimit(niceyaml.NoLimit)},

@@ -39,8 +39,13 @@ type blockLevel struct {
 // A flow collection opens a level at its "[" or "{". A block collection
 // opens one at its first entry when that entry starts in a column deeper
 // than the block collection that holds it. The entry starts at its "-",
-// its "?", its key, or the ":" of an empty key. A sequence that is the
-// value of a mapping entry also opens one in the column of its key.
+// its "?", its key, or the ":" of an empty key. A key starts at the first
+// anchor or tag in front of it on its line, at the "*" of an alias, or at
+// the "[" or "{" of a flow collection. A sequence that is the value of a
+// mapping entry also opens one in the column of its key.
+//
+// The levels of a flow collection that is a key count from the mapping
+// that holds the key. So "[a]: 1" nests two levels.
 //
 // An alias does not open a level. The aliasing package bounds the levels
 // that aliases add where a reader expands them.
@@ -53,6 +58,9 @@ func TooDeep(run token.Tokens, limit int) (*token.Token, bool) {
 		stack []blockLevel
 		flow  int
 		prev  = -1
+		// The index of the bracket that opened the last flow collection
+		// outside any other, or of a closing bracket without a partner.
+		open = -1
 	)
 
 	for i, tk := range run {
@@ -69,13 +77,23 @@ func TooDeep(run token.Tokens, limit int) (*token.Token, bool) {
 			stack, flow = stack[:0], 0
 
 		case token.SequenceStartType, token.MappingStartType:
-			flow++
+			if flow == 0 {
+				open = i
 
-			if len(stack)+flow > limit {
-				return tk, true
+				// The mapping of the key opens before the key does.
+				if isFlowKey(run, i) {
+					at = keyStart(run, i)
+					entry = &blockLevel{col: at.Position.Column}
+				}
 			}
 
+			flow++
+
 		case token.SequenceEndType, token.MappingEndType:
+			if flow == 0 {
+				open = i
+			}
+
 			flow = max(0, flow-1)
 
 		case token.SequenceEntryType:
@@ -90,7 +108,15 @@ func TooDeep(run token.Tokens, limit int) (*token.Token, bool) {
 
 		case token.MappingValueType:
 			if flow == 0 && tk.Position != nil {
-				at = blockKeyStart(run, prev, tk)
+				if prev >= 0 && sameLine(run[prev], tk) {
+					key := prev
+					if isFlowEnd(run[prev]) && run[open].Position != nil {
+						key = open
+					}
+
+					at = keyStart(run, key)
+				}
+
 				entry = &blockLevel{col: at.Position.Column}
 			}
 
@@ -106,6 +132,10 @@ func TooDeep(run token.Tokens, limit int) (*token.Token, bool) {
 			if deeper && len(stack) > limit {
 				return at, true
 			}
+		}
+
+		if isFlowStart(tk) && len(stack)+flow > limit {
+			return tk, true
 		}
 
 		prev = i
@@ -141,30 +171,86 @@ func enterBlock(stack []blockLevel, level blockLevel) ([]blockLevel, bool) {
 	return append(stack, level), true
 }
 
-// blockKeyStart returns the token that starts the key of colon, a block
-// mapping value indicator. That token is the first anchor or tag in front
-// of the key on its line, or the key itself. For a colon that opens its
-// line, as after an explicit key, blockKeyStart returns colon. The
-// argument prev is the index in run of the token before colon, or -1.
-func blockKeyStart(run token.Tokens, prev int, colon *token.Token) *token.Token {
-	if prev < 0 || run[prev].Position == nil || run[prev].Position.Line != colon.Position.Line {
-		return colon
+// keyStart returns the token that starts a block mapping key. The argument
+// key is the index in run of the opening bracket of a flow collection key,
+// or of the last token of any other key. The start is the first anchor or
+// tag in front of the key on its line, the "*" of an alias, or run[key].
+func keyStart(run token.Tokens, key int) *token.Token {
+	start := key
+
+	// The lexer splits an anchor into its "&" and its name, and an alias
+	// into its "*" and its name.
+	for {
+		switch {
+		case start > 0 && sameLine(run[start-1], run[key]) &&
+			(run[start-1].Type == token.TagType ||
+				run[start-1].Type == token.AnchorType ||
+				run[start-1].Type == token.AliasType):
+			start--
+
+		case start > 1 && sameLine(run[start-2], run[key]) &&
+			run[start-2].Type == token.AnchorType:
+			start -= 2
+
+		default:
+			return run[start]
+		}
+	}
+}
+
+// isFlowKey reports whether the flow collection that opens at run[open] is
+// the key of a block mapping. The ":" of such a key follows the closing
+// bracket on its line.
+func isFlowKey(run token.Tokens, open int) bool {
+	if run[open].Position == nil {
+		return false
 	}
 
-	start := run[prev]
+	var (
+		flow int
+		end  *token.Token
+	)
 
-	for j := prev - 1; j >= 0; j-- {
-		tk := run[j]
-		if tk == nil || tk.Position == nil || tk.Position.Line != start.Position.Line {
-			break
+	for _, tk := range run[open:] {
+		if tk == nil || tk.Type == token.CommentType {
+			continue
 		}
 
-		if tk.Type != token.AnchorType && tk.Type != token.TagType {
-			break
+		if end != nil {
+			return tk.Type == token.MappingValueType && sameLine(end, tk)
 		}
 
-		start = tk
+		switch {
+		case tk.Type == token.DocumentHeaderType || tk.Type == token.DocumentEndType:
+			return false
+
+		case isFlowStart(tk):
+			flow++
+
+		case isFlowEnd(tk):
+			flow--
+			if flow == 0 {
+				end = tk
+			}
+		}
 	}
 
-	return start
+	return false
+}
+
+// isFlowStart reports whether tk is the "[" or "{" of a flow collection.
+func isFlowStart(tk *token.Token) bool {
+	return tk.Type == token.SequenceStartType || tk.Type == token.MappingStartType
+}
+
+// isFlowEnd reports whether tk is the "]" or "}" of a flow collection.
+func isFlowEnd(tk *token.Token) bool {
+	return tk.Type == token.SequenceEndType || tk.Type == token.MappingEndType
+}
+
+// sameLine reports whether a and b start on one line. It returns false
+// when either is nil or has no position.
+func sameLine(a, b *token.Token) bool {
+	return a != nil && b != nil && a.Position != nil && b.Position != nil &&
+		a.Position.Line == b.Position.Line
 }
