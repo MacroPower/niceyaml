@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"go.jacobcolvin.com/niceyaml/internal/edithook"
 	"go.jacobcolvin.com/niceyaml/paths"
@@ -109,7 +110,20 @@ func (c fieldChange) apply() bool {
 		return true
 	}
 
-	return c.at.set(&edge{val: c.value}, c.place)
+	e := &edge{val: c.value}
+
+	// A write in an empty document writes the root, with the collections
+	// above the field, as [Doc.setFirst] writes them.
+	if c.at.bare {
+		sels := slices.Collect(c.at.path.Selectors())
+		root := &value{kind: collectionOf(sels[0])}
+
+		attach(root, sels[0], sels[1:], e, c.at.call())
+
+		e = &edge{val: root}
+	}
+
+	return c.at.set(e, c.place)
 }
 
 // writeTypeField writes the type field at path with text. It returns the
@@ -224,9 +238,10 @@ func (d *Doc) replaceField(ctx context.Context, n *Node, p *place, text string) 
 // the change as [Doc.writeTypeField] describes. Where the document lacks
 // that mapping, the write creates the field as Set creates a value, with
 // the mappings above it that the document lacks. It writes those mappings
-// after the last entry of the mapping that takes them. Where the values
-// above the field do not leave a mapping to hold it, the write fails as
-// such a Set fails.
+// after the last entry of the mapping that takes them. In an empty
+// document, it writes them as the first value, as [Doc.setFirst] does.
+// Where the values above the field do not leave a mapping to hold it, the
+// write fails as such a Set fails.
 func (d *Doc) insertField(ctx context.Context, n *Node, p *place, text string) (fieldChange, error) {
 	at := d.placeCall(d.model, p)
 

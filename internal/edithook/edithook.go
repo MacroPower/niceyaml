@@ -42,6 +42,8 @@ var (
 	// field too, SetField creates the field as edit.Node.Set creates a
 	// value, with the mappings above it that the document lacks. It puts
 	// those mappings after the last entry of the mapping that takes them.
+	// In an empty document, such as one that holds only comments, it puts
+	// them after the comment lines, and before a "..." marker.
 	//
 	// SetField fails with a problem of the document in these cases:
 	//
