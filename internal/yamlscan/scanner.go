@@ -351,8 +351,8 @@ func (s *Scanner) scanSingleQuote(ctx *Context) (*token.Token, error) {
 		}
 		c := src[idx]
 		ctx.addOriginBuf(c)
-		// niceyaml: check each line once, at its first text. A check of each
-		// rune would walk back to the line start for every "''" escape.
+		// niceyaml: check each line one time, at its first text. A check of
+		// each rune walks back to the line start for every "''" escape.
 		if checkLine && c != ' ' && c != '\t' && !s.isNewLineChar(c) {
 			checkLine = false
 			if !misindented && s.leftOfQuoteIndent(src, idx, indent) {
@@ -481,7 +481,7 @@ func (s *Scanner) scanDoubleQuote(ctx *Context) (*token.Token, error) {
 		}
 		c := src[idx]
 		ctx.addOriginBuf(c)
-		// niceyaml: check each line once, at its first text, as the
+		// niceyaml: check each line one time, at its first text, as the
 		// single-quoted scan does.
 		if checkLine && c != ' ' && c != '\t' && !s.isNewLineChar(c) {
 			checkLine = false
@@ -826,9 +826,9 @@ func (s *Scanner) scanQuote(ctx *Context, ch rune) (bool, error) {
 		}
 		ctx.addToken(tk)
 	}
-	// niceyaml: upstream adds the token at the closing quote, so a tab
-	// after the quote opens the origin of the next token, and the scan of
-	// a ":" refuses that tab as indentation.
+	// niceyaml: the token takes the tabs after the quote. Upstream adds the
+	// token at the closing quote, so such a tab opens the origin of the
+	// next token. The scan of a ":" then refuses that tab as indentation.
 	s.takeTabRun(ctx)
 	ctx.clear()
 	return true, nil
@@ -895,7 +895,7 @@ func (s *Scanner) scanTag(ctx *Context) (bool, error) {
 			}
 		}
 		switch c {
-		// niceyaml: a tab closes the tag too, where upstream reads the tab
+		// niceyaml: a tab closes the tag too, but upstream reads the tab
 		// and the text after it into the tag. The tag takes the spaces and
 		// tabs after it through the last tab, unless they run to a line
 		// break. So the origin of the next token does not open with a tab.
@@ -963,7 +963,7 @@ func (s *Scanner) scanTag(ctx *Context) (bool, error) {
 			ctx.addOriginBuf(c)
 		}
 	}
-	// niceyaml: a tag that ends the input is a token too, where upstream
+	// niceyaml: a tag that ends the input is a token too, but upstream
 	// drops it.
 	value := ctx.source(ctx.idx-1, ctx.size)
 	tk, err := tagToken(value, string(ctx.obuf), s.pos())
@@ -978,19 +978,23 @@ func (s *Scanner) scanTag(ctx *Context) (bool, error) {
 // tagToken returns the token of the tag value with the origin org at pos.
 // A verbatim tag must match the production "!<" ns-uri-char+ ">" of YAML,
 // so the tag ends at its first ">". YAML also requires the text between
-// the "!<" and the ">" to be a local tag, which starts with "!", or a
-// URI, which starts with a scheme and a ":". The "!" alone is not a local
-// tag, because a verbatim tag is not resolved. For a value that starts
+// the "!<" and the ">" to be a local tag, which starts with "!", or a URI,
+// which starts with a scheme and a ":". The "!" alone is not a local tag,
+// because YAML does not resolve a verbatim tag. For a value that starts
 // with "!<" and breaks either rule, such as "!<a", "!<>", "!<a>x", "!<!>",
 // or "!<$:?>", tagToken returns an invalid token and the error of that
-// token. A value that does not start with "!<" must be the non-specific
-// tag "!" or match the production c-ns-shorthand-tag of YAML, as
-// [isShorthandTag] checks it. For a value that breaks it, such as
-// "!café", "!e!a!b", "!a,b", or "!!", tagToken returns an invalid token
-// with [invalidTagMessage] and the error of that token. The scan of the tag still moves past its text, so the Origins
-// join to the source. niceyaml: go-yaml reads such a tag as a local tag,
-// so it reads "a: !<a b" as {a: b}, "- !<!> a" as ["a"], and "a: !café b"
-// as {a: b}. Upstream does not have this function.
+// token.
+//
+// A value that does not start with "!<" must be the non-specific tag "!"
+// or match the production c-ns-shorthand-tag of YAML, as [isShorthandTag]
+// checks it. For a value that breaks that rule, such as "!café", "!e!a!b",
+// "!a,b", or "!!", tagToken returns an invalid token with
+// [invalidTagMessage] and the error of that token. The scan of the tag
+// still moves past its text, so the Origins join to the source.
+//
+// niceyaml: go-yaml reads such a tag as a local tag, so it reads
+// "a: !<a b" as {a: b}, "- !<!> a" as ["a"], and "a: !café b" as {a: b}.
+// Upstream does not have this function.
 func tagToken(value, org string, pos *token.Position) (*token.Token, error) {
 	if strings.HasPrefix(value, "!<") {
 		if !isVerbatimTag(value) || !isVerbatimTagName(value[2:len(value)-1]) {
@@ -1086,10 +1090,10 @@ func isVerbatimTag(value string) bool {
 
 // isVerbatimTagName reports whether name, the text between the "!<" and
 // the ">" of a verbatim tag, is a local tag other than "!" or starts with
-// the scheme of a URI and its ":". A verbatim tag is not resolved, so YAML
-// reads "!<!>" as neither a local tag nor a URI. The check reads only the
-// scheme, because the production of a verbatim tag already limits its
-// characters. niceyaml: upstream does not have this function.
+// the scheme of a URI and its ":". YAML does not resolve a verbatim tag,
+// so it reads "!<!>" as neither a local tag nor a URI. The check reads
+// only the scheme, because the production of a verbatim tag already limits
+// its characters. niceyaml: upstream does not have this function.
 func isVerbatimTagName(name string) bool {
 	if strings.HasPrefix(name, "!") {
 		return name != "!"
@@ -1134,15 +1138,16 @@ func isHexDigit(c byte) bool {
 }
 
 // invalidVerbatimTagMessage starts the message of the invalid token of a
-// tag that starts with "!<" and does not match the production
-// "!<" ns-uri-char+ ">" of YAML, or that names neither a local tag nor a
-// URI. The message goes on with the quoted tag.
+// tag that starts with "!<" but is not a valid verbatim tag. Such a tag
+// does not match the production "!<" ns-uri-char+ ">" of YAML, or it names
+// neither a local tag nor a URI. The message continues with the quoted
+// tag.
 // niceyaml: upstream does not have this constant.
 const invalidVerbatimTagMessage = "found invalid verbatim tag"
 
 // invalidTagMessage starts the message of the invalid token of a tag that
 // does not start with "!<" and does not match the production
-// c-ns-shorthand-tag of YAML. The message goes on with the quoted tag.
+// c-ns-shorthand-tag of YAML. The message continues with the quoted tag.
 // niceyaml: upstream does not have this constant.
 const invalidTagMessage = "found invalid tag"
 
@@ -1229,12 +1234,12 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 		if s.isFirstCharAtLine && c == ' ' {
 			state.addIndent(ctx, s.column)
 			// niceyaml: under keep chomping, a blank line that ends the
-			// input is an empty line when it is the only line of the
-			// block, as the YAML test suite reads it. So "- |+\n   "
-			// reads as ["\n"]. The buffer is empty only when the block
-			// does not hold another line and the spaces stay in the
-			// indent. Upstream reads "\n" because it reads a keep block
-			// without a line as "\n".
+			// input is an empty line when it is the only line of the block,
+			// as the YAML test suite reads it. So "- |+\n   " reads as
+			// ["\n"]. The buffer is empty only when the block does not hold
+			// another line and the spaces do not pass the indent. Upstream
+			// reads "\n" because it reads a keep block without a line as
+			// "\n".
 			if len(ctx.buf) == 0 && state.hasKeepAllEndNewlineOpt() {
 				ctx.addBuf('\n')
 			}
@@ -1243,11 +1248,10 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 			// the input past its indent, as it keeps it before a line
 			// break, even when it is the only content. Upstream drops it.
 			keepSpace := c == ' ' || c == '\t'
-			// niceyaml: the rune that ends the input runs the check of
-			// the leading blank lines, as any other first content rune
-			// does, a tab included. Upstream skips it. A tab inside the
-			// indent does not reach the check, because tabInIndent
-			// refuses it above.
+			// niceyaml: the rune that ends the input runs the check of the
+			// leading blank lines, as any other first content rune does, a
+			// tab included. Upstream skips it. A tab inside the indent does
+			// not reach the check, because tabInIndent refuses it first.
 			if c != ' ' && c != '\n' {
 				if err := state.validateIndentAfterSpaceOnly(s.column); err != nil {
 					invalidTk := token.Invalid(err.Error(), string(ctx.obuf), s.pos())
@@ -1317,12 +1321,12 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 		s.progressColumn(ctx, 1)
 		return err
 	} else if c == '\t' && !state.isIndentColumn(s.column) {
-		// niceyaml: a tab that opens the first content line sets the
-		// indent at its column, because YAML takes the indent from the
-		// spaces before the tab. The tab runs the check of the leading
-		// blank lines first, as the first rune of any other content line
-		// does. Upstream takes the indent from the next rune that is not
-		// a space, so it drops the spaces after the tab and reads
+		// niceyaml: a tab that opens the first content line sets the indent
+		// at its column, because YAML takes the indent from the spaces
+		// before the tab. The tab runs the check of the leading blank lines
+		// first, as the first rune of any other content line does. Upstream
+		// takes the indent from the next rune that is not a space. So it
+		// drops the spaces after the tab and reads
 		// "a: |\n  \tfoo\n   bar\n" as {a: "\tfoo\nbar\n"}. The tab does
 		// not set lineIndentColumn, so a folded block does not fold the
 		// line break after the tab line.
@@ -1416,7 +1420,7 @@ func (s *Scanner) scanNewLine(ctx *Context, c rune) {
 	// > Outside scalar content, YAML allows any line break to be used to terminate lines.
 	// > -- https://yaml.org/spec/1.2/spec.html
 	// niceyaml: the "\r" of a CRLF joins the origin after the token that
-	// the line ending cuts, so the CRLF stays whole in one origin.
+	// the line ending cuts, so one origin holds the whole CRLF.
 	crlf := c == '\r' && ctx.nextChar() == '\n'
 	if crlf {
 		s.progress(ctx, 1)
@@ -1445,8 +1449,8 @@ func (s *Scanner) scanNewLine(ctx *Context, c rune) {
 	s.progressLine(ctx)
 	// niceyaml: a line break follows the tag that pendingTag returns. A
 	// line break after a scalar of the buffer follows that scalar and not
-	// the tag, so the tag still types the scalar when a ":" on a later
-	// line makes it a key, as in "{? !t 1\n  : b}".
+	// the tag. So the tag still types the scalar when a ":" on a later line
+	// makes it a key, as in "{? !t 1\n  : b}".
 	if ctx.pendingTag() != nil && !ctx.existsBuffer() {
 		ctx.tagEndedLine = true
 	}
@@ -1489,9 +1493,9 @@ func (s *Scanner) scanFlowMapEnd(ctx *Context) bool {
 	s.startedFlowMapNum--
 	s.popFlow() // niceyaml: track the innermost flow collection.
 	s.progressColumn(ctx, 1)
-	// niceyaml: upstream adds the token at the bracket, so a tab after the
-	// bracket opens the origin of the next token, and the scan of a ":"
-	// refuses that tab as indentation.
+	// niceyaml: the token takes the tabs after the bracket. Upstream adds
+	// the token at the bracket, so such a tab opens the origin of the next
+	// token. The scan of a ":" then refuses that tab as indentation.
 	s.takeTabRun(ctx)
 	ctx.clear()
 	return true
@@ -1524,9 +1528,9 @@ func (s *Scanner) scanFlowArrayEnd(ctx *Context) bool {
 	s.startedFlowSequenceNum--
 	s.popFlow() // niceyaml: track the innermost flow collection.
 	s.progressColumn(ctx, 1)
-	// niceyaml: upstream adds the token at the bracket, so a tab after the
-	// bracket opens the origin of the next token, and the scan of a ":"
-	// refuses that tab as indentation.
+	// niceyaml: the token takes the tabs after the bracket. Upstream adds
+	// the token at the bracket, so such a tab opens the origin of the next
+	// token. The scan of a ":" then refuses that tab as indentation.
 	s.takeTabRun(ctx)
 	ctx.clear()
 	return true
@@ -1562,33 +1566,36 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 		return false, nil
 	}
 	// niceyaml: YAML takes an implicit key of a flow sequence on one line
-	// only. A ":" on a line below a quoted or alias implicit key stays in a
-	// scalar whatever character follows it, so the parser refuses
-	// "['a'\n: b]" and "[&x a, *x\n: b]". The ":" after a quoted implicit
-	// key that spans lines stays in a scalar too, as in "['a\n b': c]".
-	// So does the ":" after a quoted implicit key below its tag or anchor,
-	// as in "[&x\n'a': b]". Upstream reads such a ":" as an indicator
-	// before a blank, so it reads "['a'\n: b]" as [{a: b}].
+	// only. So the scan keeps a ":" on a line below a quoted or alias
+	// implicit key in a scalar, whatever character follows it. The parser
+	// then refuses "['a'\n: b]" and "[&x a, *x\n: b]". The scan also keeps
+	// in a scalar the ":" after a quoted implicit key that spans lines, as
+	// in "['a\n b': c]". It does the same with the ":" after a quoted
+	// implicit key below its tag or anchor, as in "[&x\n'a': b]". Upstream
+	// reads such a ":" as an indicator before a blank, so it reads
+	// "['a'\n: b]" as [{a: b}].
 	if s.splitsImplicitKey(ctx) {
 		return false, nil
 	}
-	// niceyaml: YAML refuses such a scalar as a key when it is the value
-	// of a key or an implicit key in a flow sequence. There a ":" cuts the
-	// scalar at the start of its last line. Any other ":" after a scalar
-	// that spans lines ends the scalar, also before a flow indicator in a
-	// flow sequence.
+	// niceyaml: YAML refuses a plain scalar that spans lines as a key when
+	// it is the value of a key or an implicit key in a flow sequence. There
+	// a ":" cuts the scalar at the start of its last line. Any other ":"
+	// after a scalar that spans lines ends the scalar, also before a flow
+	// indicator in a flow sequence.
 	//
-	// niceyaml: outside a flow mapping, a ":" on one line that a character
-	// other than a blank or a line break follows stays in the scalar, as
+	// niceyaml: outside a flow mapping, a scalar on one line keeps a ":"
+	// that a character other than a blank or a line break follows, as
 	// upstream reads it. A ":" before a "," or a "]" after the scalar of a
 	// key of a flow sequence ends the scalar, as YAML ends it. The key can
 	// be an explicit key or the implicit key of a single pair, as in
 	// "[? a:]" and "[a:]". The ":" ends the scalar of an explicit key also
 	// below a comment line between the "?" and the key or its tag or
 	// anchor. The scan of a key on two lines and the scan inside a flow
-	// mapping end the scalar there too. Such a ":" after a quoted key or
-	// an alias of a flow sequence is an indicator, as YAML reads it. So is
-	// such a ":" after a flow collection that is an explicit key, as in
+	// mapping end the scalar there too.
+	//
+	// niceyaml: a ":" before a "," or a "]" after a quoted key or an alias
+	// of a flow sequence is an indicator, as YAML reads it. So is such a
+	// ":" after a flow collection that is an explicit key, as in
 	// "[? {a: b}:]", after a comment after an explicit key, or after an
 	// empty explicit key. A ":" after the "[" or a "," of a flow sequence
 	// is the indicator of an empty implicit key, as in "[:]". A ":" right
@@ -1596,16 +1603,17 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 	// key, is an indicator whatever character follows it, as in "['a':b]"
 	// and "[? {a: b}:c]".
 	//
-	// niceyaml: a ":" before a "," or a "]" after the plain value of a
-	// pair in a flow sequence is an indicator too, as YAML reads it. YAML
-	// then refuses the text, because the value of a pair cannot hold an
-	// implicit key. The scan reports the value and the ":" as an invalid
-	// token that names the pair, so the decode of "[a: b:]" fails, also
-	// when a flow mapping holds the sequence. Upstream keeps the ":" in
-	// the value, so it reads "[a: b:]" as [{a: "b:"}]. The scan reports
-	// such a ":" also when the value is empty, as in "[a: :]", because a
-	// plain value cannot start with it. Upstream reads "[a: :]" as
-	// [{a: ":"}].
+	// niceyaml: a ":" before a "," or a "]" after the plain value of a pair
+	// in a flow sequence is an indicator too, as YAML reads it. YAML then
+	// refuses the text, because the value of a pair cannot hold an implicit
+	// key. The scan reports the value and the ":" as an invalid token that
+	// names the pair. So the decode of "[a: b:]" fails, also when a flow
+	// mapping holds the sequence. Upstream keeps the ":" in the value, so
+	// it reads "[a: b:]" as [{a: "b:"}].
+	//
+	// niceyaml: the scan reports such a ":" also when the value is empty,
+	// as in "[a: :]", because a plain value cannot start with it. Upstream
+	// reads "[a: :]" as [{a: ":"}].
 	if !ctx.folded() && s.endsSequenceValue(ctx, nc) {
 		invalidTk := token.Invalid(pairValueKeyMessage, string(ctx.obuf), s.pos())
 		invalidTk.Origin += ":"
@@ -1623,12 +1631,13 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 	if cut {
 		s.cutFold(ctx)
 	} else if s.startedFlowMapNum > 0 {
-		// niceyaml: a plain scalar keeps a ":" that a character other
-		// than a blank, a line break, or a flow indicator follows when the
-		// scalar is the value of a key or stands in a flow sequence, as in
-		// "{a: 12:30}", "{a: !t b c:d}", and "{a: [b c:d]}". The ":" also
-		// starts a plain scalar at the start of a key of a flow mapping,
-		// after a "?", and after the properties of a key, as in "{:b}".
+		// niceyaml: a plain scalar can keep a ":" that a character other
+		// than a blank, a line break, or a flow indicator follows. It does
+		// so when it is the value of a key or stands in a flow sequence, as
+		// in "{a: 12:30}", "{a: !t b c:d}", and "{a: [b c:d]}". Such a ":"
+		// also starts a plain scalar at the start of a key of a flow
+		// mapping, after a "?", and after the properties of a key, as in
+		// "{:b}".
 		if !endsPlain(nc) && s.keepsColon(ctx) {
 			return false, nil
 		}
@@ -1643,10 +1652,12 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 			// without a tag or an anchor, so it reads "{a: b c: d}" as
 			// {a: "b c: d"}. Upstream reads the ":" after a tag or an
 			// anchor as an indicator. So its parser reads
-			// "{a: !t b c: d, e: f}" as {a: {"b c": d}, e: f}. The scan
-			// leaves the value of a pair in a flow sequence to the
-			// parser, also when a flow mapping holds the sequence. So
-			// "{x: [a: c: d]}" fails with the error of "[a: c: d]".
+			// "{a: !t b c: d, e: f}" as {a: {"b c": d}, e: f}.
+			//
+			// niceyaml: the scan leaves the value of a pair in a flow
+			// sequence to the parser, also when a flow mapping holds the
+			// sequence. So "{x: [a: c: d]}" fails with the error of
+			// "[a: c: d]".
 			invalidTk := token.Invalid(flowValueKeyMessage, string(ctx.obuf), s.pos())
 			invalidTk.Origin += ":"
 			s.progressColumn(ctx, 1)
@@ -1705,17 +1716,18 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 	// mapping value
 	// niceyaml: in block context, a tag on a line before this key belongs
 	// to the mapping, so it does not type the key. In a flow mapping, the
-	// tag stays on the key, as in "{!t\n0x10: 1}". scanNewLine saves the
+	// tag belongs to the key, as in "{!t\n0x10: 1}". scanNewLine saves the
 	// position of the scalar of the buffer at a line break after the
-	// scalar, so a saved position shows that the scalar starts on an
+	// scalar. So a saved position shows that the scalar starts on an
 	// earlier line than the ":". Such a scalar is not an implicit key on
-	// the mapping of the tag, so the tag types it, as in "? !t\n  1\n  : b".
+	// the mapping of the tag, so the tag types it, as in
+	// "? !t\n  1\n  : b".
 	if ctx.tagEndedLine && s.savedPos == nil && !s.isFlowMode() {
 		ctx.tagClosed = true
 	}
 	// niceyaml: the value of the key ends at the column of the first tag or
 	// anchor in front of the key on its line, where the node of the key
-	// starts. Upstream takes the column of the key's scalar, so it ends
+	// starts. Upstream takes the column of the key's scalar. So it ends
 	// the value of "&k a: b\n  c" and of "&k a: |\n  x" at the "a" and
 	// refuses the line below it. The walk runs only for a key that starts
 	// on the line of its ":". A key that starts on an earlier line spans
@@ -1793,14 +1805,14 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 		// niceyaml: a ":" right after the ":" of an explicit key on its
 		// line is the empty key of a compact mapping in the value of the
 		// key, as in "? a\n: : b". A ":" whose last token ends on an
-		// earlier line has no key on its line, as in "a: b\n: c" and
-		// "? a\n: b". YAML puts the mapping of an empty key, or the
+		// earlier line does not have a key on its line, as in "a: b\n: c"
+		// and "? a\n: b". YAML puts the mapping of an empty key, or the
 		// mapping of the explicit key, at the column of the ":", so the
 		// value of the ":" ends there. Upstream keeps the column of the
-		// last key or indicator before the ":", such as the "-" of
-		// "? - a", the quote of "? 'k'", or the key "a" of "a: b". A block
-		// scalar below the ":" then loses its content, and a plain value
-		// folds the next key of the mapping, as in ": b\nc: d" and
+		// last key or indicator before the ":", such as the "-" of "? - a",
+		// the quote of "? 'k'", or the key "a" of "a: b". A block scalar
+		// below the ":" then loses its content, and a plain value folds the
+		// next key of the mapping, as in ": b\nc: d" and
 		// "? a\n: : b\n  c: d".
 		if !s.isFlowMode() && (tk.Type == token.MappingValueType && tk.Position.Line == s.line ||
 			tokenEndLine(tk) < s.line) {
@@ -1894,10 +1906,10 @@ func (s *Scanner) nonMergeTagged(ctx *Context) bool {
 }
 
 // mergeKeyTag reports whether text, the text of a tag, leaves a "<<" key
-// after it a merge key. Only the non-specific tag "!" and the merge tag do,
-// as in yaml.v3. A tag that names "!!merge" through a %TAG handle, or the
-// verbatim tag "!<tag:yaml.org,2002:merge>", counts as "!!merge". The tag
-// "!!merge" counts only while the "!!" handle keeps its default prefix.
+// after it a merge key. Only the non-specific tag "!" and the merge tag
+// do, as in yaml.v3. A tag that names "!!merge" through a %TAG handle, or
+// the verbatim tag "!<tag:yaml.org,2002:merge>", counts as "!!merge". The
+// tag "!!merge" counts only when the "!!" handle has its default prefix.
 // Under a "%TAG !!" directive with another prefix, it names a tag of that
 // prefix. Any other tag gives the key a type of its own, so the "<<" is a
 // plain scalar.
@@ -2015,8 +2027,8 @@ func (s *Scanner) scanMultiLineHeaderOption(ctx *Context) error {
 		endPos = endPos - 1
 	}
 	value := strings.TrimRight(ctx.source(ctx.idx, endPos), " ")
-	// niceyaml: a comment must follow white space, so a "#" right after
-	// the indicator stays in the option, and the option is invalid.
+	// niceyaml: a comment must follow white space. So a "#" right after the
+	// indicator belongs to the option, and the option is invalid.
 	commentValueIndex := -1
 	for i := 1; i < len(value); i++ {
 		if value[i] == '#' && (value[i-1] == ' ' || value[i-1] == '\t') {
@@ -2038,11 +2050,11 @@ func (s *Scanner) scanMultiLineHeaderOption(ctx *Context) error {
 	}
 	// niceyaml: YAML indents a block scalar past the block node that holds
 	// it, so a header at or left of the column of its key, "?", or "-" is
-	// invalid. The invalid token holds the header line, and the lines
-	// below it scan as ordinary tokens. Upstream refuses such a header
-	// only when it sits in column 1 and an indent-down follows it, so it
-	// reads "a:\n  b:\n  |\n   foo\n" as {a: {b: "foo\n"}} and
-	// "a:\n|\n foo\n" as {a: "foo\n"}.
+	// invalid. The invalid token holds the header line, and the lines below
+	// it scan as ordinary tokens. Upstream refuses such a header only when
+	// it sits in column 1 and an indent-down follows it. So it reads
+	// "a:\n  b:\n  |\n   foo\n" as {a: {b: "foo\n"}} and "a:\n|\n foo\n" as
+	// {a: "foo\n"}.
 	if misindented {
 		return s.invalidHeader(ctx, headerIndentMessage, pos, progress, ended)
 	}
@@ -2096,10 +2108,10 @@ func (s *Scanner) scanMultiLineHeaderOption(ctx *Context) error {
 }
 
 // invalidHeader returns the error of the block scalar header at pos with
-// the message msg. The invalid token holds the header line, and the scan
-// moves past it, so the next scan starts on the line below and repeats
-// none of it. progress is the index of the last rune of the line after the
-// header, and ended tells whether a line ending closes the line.
+// the message msg. The invalid token holds the header line. The scan moves
+// past that line, so the next scan starts on the line below. Progress is
+// the index of the last rune of the line after the header, and ended
+// reports whether a line ending closes the line.
 // niceyaml: upstream does not have this method.
 func (s *Scanner) invalidHeader(ctx *Context, msg string, pos *token.Position, progress int, ended bool) error {
 	invalidTk := token.Invalid(msg, string(ctx.obuf), pos)
@@ -2114,15 +2126,16 @@ func (s *Scanner) invalidHeader(ctx *Context, msg string, pos *token.Position, p
 }
 
 // headerAtNodeIndent reports whether the block scalar header at the scan
-// sits at or left of the column of the key, "?", or "-" that holds it.
-// The node of the header starts at the first tag or anchor before it on
-// its line, so the check reads the first column of the line that is not a
-// space. YAML indents that column past the column of the key. A header
-// that opens its
-// document holds the root node, which YAML indents past the column -1. A
-// header inside a flow collection fails for another reason. A header
-// after a ":", "?", "-", or "---" on its line sits right of that
-// indicator. niceyaml: upstream does not have this method.
+// sits at or left of the column of the key, "?", or "-" that holds it. The
+// node of the header starts at the first tag or anchor before it on its
+// line. So the check reads the first column of the line that is not a
+// space. YAML indents that column past the column of the key.
+//
+// A header that opens its document holds the root node, which YAML indents
+// past the column -1. The check skips a header inside a flow collection,
+// because [refuseMisreads] refuses it. A header after a ":", "?", "-", or
+// "---" on its line sits right of that indicator. niceyaml: upstream does
+// not have this method.
 func (s *Scanner) headerAtNodeIndent(ctx *Context) bool {
 	if s.isFlowMode() || s.lastDelimColumn <= 0 || s.opensDocument(ctx) {
 		return false
@@ -2134,7 +2147,7 @@ func (s *Scanner) headerAtNodeIndent(ctx *Context) bool {
 }
 
 // onlyPropertiesOnLine reports whether each token at the end of tks that
-// stands on the line line is a tag, an anchor, or the name of an anchor.
+// stands on the given line is a tag, an anchor, or the name of an anchor.
 // niceyaml: upstream does not have this function.
 func onlyPropertiesOnLine(tks token.Tokens, line int) bool {
 	for i := len(tks) - 1; i >= 0 && tks[i].Position.Line == line; i-- {
@@ -2201,11 +2214,11 @@ func (s *Scanner) scanMapKey(ctx *Context) (bool, error) {
 
 // keyAtLineEnd reports whether a "?" before the rune nc is the indicator
 // of an explicit key because a line break or the end of the input follows
-// it. A plain scalar starts with "?" only when a character that can go on
-// in the scalar follows it, and a line break cannot. So YAML reads "?\n"
-// and "[?\n]" as {null: null} and [{null: null}]. Upstream reads the "?"
-// as a plain scalar there, so it reads them as "?" and ["?"]. niceyaml:
-// upstream does not have this function.
+// it. A plain scalar starts with "?" only when a character that can
+// continue the scalar follows it, and a line break cannot. So YAML reads
+// "?\n" and "[?\n]" as {null: null} and [{null: null}]. Upstream reads the
+// "?" as a plain scalar there, so it reads them as "?" and ["?"].
+// niceyaml: upstream does not have this function.
 func keyAtLineEnd(nc rune) bool {
 	return nc == '\n' || nc == '\r' || nc == 0
 }
@@ -2243,12 +2256,14 @@ func (s *Scanner) scanDirective(ctx *Context) (bool, error) {
 	// niceyaml: YAML reads each word of a directive as a run of ns-char,
 	// and spaces and tabs separate the words. So the scan of a directive
 	// reads its whole line, and an indicator there is a rune of a word.
-	// Upstream scans the words as content. So it refuses "%FOO |x", "%FOO
-	// a 'x", and "%FOO @", and the block scalar of "%FOO |" takes the
-	// directive on the next line. Upstream also reads "%YAML\t1.2" as one
-	// word. A flow collection cannot hold a directive, so refuseMisreads
-	// refuses a "%" there. The rest of its line scans as content, so the
-	// "]" of "[%x]" closes the collection.
+	// Upstream scans the words as content. So it refuses "%FOO |x",
+	// "%FOO a 'x", and "%FOO @", and the block scalar of "%FOO |" takes
+	// the directive on the next line. Upstream also reads "%YAML\t1.2" as
+	// one word.
+	//
+	// niceyaml: a flow collection cannot hold a directive, so
+	// refuseMisreads refuses a "%" there. The rest of its line scans as
+	// content, so the "]" of "[%x]" closes the collection.
 	if s.isFlowMode() {
 		return true, nil
 	}
@@ -2288,12 +2303,12 @@ func (s *Scanner) refuseUnnamed(ctx *Context, indicator rune) error {
 
 // openName puts the rune after a "&" or a "*" in the buffer as the first
 // rune of the name. The scans of the other constructs decline while the
-// buffer holds text, so an indicator there, such as a quote, a "!", or a
+// buffer holds text. So an indicator there, such as a quote, a "!", or a
 // "|", belongs to the name. Upstream reads such an indicator as the start
 // of another construct, so it reads "a: &!x 1" as the tag !x on 1.
-// [Scanner.refuseUnnamed] refuses the indicator when no rune of a name
-// follows it, so the scan stands at one here. niceyaml: upstream does not
-// have this function.
+// [Scanner.refuseUnnamed] refuses a "&" or a "*" without a name, so the
+// scan stands at a rune of the name here. niceyaml: upstream does not have
+// this function.
 func (s *Scanner) openName(ctx *Context) {
 	c := ctx.currentChar()
 	ctx.addBuf(c)
@@ -2346,30 +2361,33 @@ func (s *Scanner) scanAlias(ctx *Context) (bool, error) {
 // continuesFlowPlain reports whether the line that the scan opens
 // continues the plain scalar of the buffer inside a flow collection. YAML
 // folds such a line into the plain scalar on the line above. The spaces
-// that open the line must pass the indent of the block node that holds
-// the collection. Upstream cuts the scalar at a line that
-// starts at or left of the column of the last ":", "?", or "-" indicator.
-// So it reads "{a: b\n c}" as two scalars, and "{a: b\n - c}" as a
-// scalar, a "-" entry, and a scalar. Upstream reads a "-" that starts a
-// line right of that column as a folded block scalar, which takes the
-// rest of the text. So it reads "{a: b\n    - c}" as {a: "b - c}"}
-// without the end of the mapping. niceyaml: upstream does not have this
-// function.
+// that open the line must pass the indent of the block node that holds the
+// collection. Upstream cuts the scalar at a line that starts at or left of
+// the column of the last ":", "?", or "-" indicator. So it reads
+// "{a: b\n c}" as two scalars, and "{a: b\n - c}" as a scalar, a "-"
+// entry, and a scalar.
+//
+// Upstream reads a "-" that starts a line right of that column as a folded
+// block scalar, which takes the rest of the text. So it reads
+// "{a: b\n    - c}" as {a: "b - c}"} without the end of the mapping.
+// niceyaml: upstream does not have this function.
 func (s *Scanner) continuesFlowPlain(ctx *Context) bool {
 	return s.isFlowMode() && ctx.existsBuffer() && !ctx.isMultiLine() &&
 		ctx.lineSpaces() > s.flowIndent
 }
 
 // opensKeyOfTaggedMap reports whether the rune at the scan starts a later
-// key of a mapping whose first key follows the tag of the mapping on its
-// line, as the "?" does in "!!map a: 1\n      ? b". The buffer holds the
-// plain value of the first key. The parser reads the later keys in line
-// with the first key, but the value ends at the column of the tag. So
-// without this check, the value takes the line of the later key as text.
+// key of a tagged mapping. The first key of that mapping follows the tag
+// on its line, so the later key is right of the tag, as the "?" is in
+// "!!map a: 1\n      ? b". The buffer holds the plain value of the first
+// key. The parser reads the later keys in line with the first key, but the
+// value ends at the column of the tag.
+//
+// Without this check, the value takes the line of the later key as text.
 // The text "!!map a: 1\n      ? b\n      : 2" then reads as
-// {a: "1 ? b", null: 2}.
-// A line in that column that does not start a key continues the value, as
-// in "!!map a: x\n      y". niceyaml: upstream does not have this function.
+// {a: "1 ? b", null: 2}. A line in that column that does not start a key
+// continues the value, as in "!!map a: x\n      y". niceyaml: upstream
+// does not have this function.
 func (s *Scanner) opensKeyOfTaggedMap(ctx *Context) bool {
 	if s.isFlowMode() || ctx.isMultiLine() || !ctx.existsBuffer() {
 		return false
@@ -2461,9 +2479,9 @@ func (s *Scanner) misindentedQuote(ctx *Context, pos *token.Position) error {
 }
 
 // quoteIndentMessage is the message of the invalid token of a quoted
-// scalar outside a flow collection with a line that does not pass the
-// indent of the block node that holds the scalar. niceyaml: upstream does
-// not have this constant.
+// scalar outside a flow collection. A line of that scalar does not pass
+// the indent of the block node that holds the scalar. niceyaml: upstream
+// does not have this constant.
 const quoteIndentMessage = "a line of a quoted scalar must be indented past the block node that holds it"
 
 // flowIndentMessage is the message of the invalid token of a line of a
@@ -2506,13 +2524,15 @@ const splitKeyMessage = "an implicit key of a flow sequence cannot stand below i
 // block node that holds the collection. YAML reads each line of the
 // collection past that indent. So it refuses such a line, whichever token
 // opens it. Upstream does not check that indent, so it reads "key: [a\n]"
-// as {key: [a]}. A comment line and a blank line are not text of the
-// collection. A "---" or "..." marker ends the document, so the check
-// skips it, and the collection fails as one that is never closed. A tab
-// ends the spaces of the indent, because YAML does not indent with a tab.
-// The rune after a quoted scalar that spans lines does not open its line,
-// so the check skips it. [Scanner.leftOfQuoteIndent] checks the lines
-// of such a scalar. niceyaml: upstream does not have this method.
+// as {key: [a]}.
+//
+// A comment line and a blank line are not text of the collection. A "---"
+// or "..." marker ends the document, so the check skips it, and the parser
+// refuses the unclosed collection. A tab ends the spaces of the indent,
+// because YAML does not indent with a tab. The rune after a quoted scalar
+// that spans lines does not open its line, so the check skips it.
+// [Scanner.leftOfQuoteIndent] checks the lines of such a scalar. niceyaml:
+// upstream does not have this method.
 func (s *Scanner) leftOfFlowIndent(ctx *Context, c rune) bool {
 	if !s.isFlowMode() || c == '#' || ctx.lineSpaces() > s.flowIndent || !ctx.opensLine() {
 		return false
@@ -2521,11 +2541,11 @@ func (s *Scanner) leftOfFlowIndent(ctx *Context, c rune) bool {
 }
 
 // quoteIndent returns the indent that each line of a quoted scalar must
-// pass, for the scalar that the scan opens after the tokens of ctx, as a
-// 0-based column. YAML reads a quoted scalar inside a flow collection past
-// the indent of the block node that holds the collection, which is the
-// flow indent. It reads one outside a flow collection past the indent of
-// the block node that holds the scalar, which [blockIndent] gives, as in
+// pass, as a 0-based column. The scan opens that scalar after the tokens
+// of ctx. YAML reads a quoted scalar inside a flow collection past the
+// indent of the block node that holds the collection, which is the flow
+// indent. It reads one outside a flow collection past the indent of the
+// block node that holds the scalar, which [blockIndent] gives, as in
 // "key: 'a\n b'". The indent is -1 for a scalar that is the root node of
 // its document, so each of its lines passes it. Upstream does not check
 // that indent, so it reads "key: 'a\nb'" as {key: "a b"}. niceyaml:
@@ -2538,11 +2558,11 @@ func (s *Scanner) quoteIndent(ctx *Context) int {
 }
 
 // leftOfQuoteIndent reports whether the rune of src at idx is text on a
-// line of a quoted scalar, and the line does not pass indent, the indent
-// that [Scanner.quoteIndent] gives for the scalar. A space, a tab, and a
-// line break are not text of the line. A tab ends the spaces of the
-// indent, because YAML does not indent with a tab. niceyaml: upstream does
-// not have this method.
+// line of a quoted scalar that does not pass indent. [Scanner.quoteIndent]
+// gives that indent for the scalar. A space, a tab, and a line break are
+// not text of the line. A tab ends the spaces of the indent, because YAML
+// does not indent with a tab. niceyaml: upstream does not have this
+// method.
 func (s *Scanner) leftOfQuoteIndent(src []rune, idx, indent int) bool {
 	if src[idx] == ' ' || src[idx] == '\t' || s.isNewLineChar(src[idx]) {
 		return false
@@ -2659,13 +2679,14 @@ func blockIndent(tks token.Tokens) int {
 	return -1
 }
 
-// keyColumn returns the column of the first token of the implicit key
-// that the tokens tks end with, in front of a ":" at pos. That key sits on
-// the line of its ":". It is one scalar or one flow collection, after any
-// tag, anchor, or alias. A key without content starts at its tag or
-// anchor, as in "!t : [a,\n b]". It returns the column of the ":" when
-// tks do not end with a key on that line. The walk steps back over the
-// tokens of the key alone, so a line of many keys stays linear.
+// keyColumn returns the column of the first token of the implicit key that
+// the tokens tks end with, in front of a ":" at pos. That key sits on the
+// line of its ":". It is one scalar or one flow collection, after any tag,
+// anchor, or alias. A key without content starts at its tag or anchor, as
+// in "!t : [a,\n b]". KeyColumn returns the column of the ":" when tks do
+// not end with a key on that line. The walk steps back over only the
+// tokens of the key, so the walks over a line of many keys take linear
+// time.
 // niceyaml: upstream does not have this function.
 func keyColumn(tks token.Tokens, pos *token.Position) int {
 	col := pos.Column
@@ -2748,11 +2769,11 @@ func linePropertiesStart(tks token.Tokens, line int) int {
 
 // keyHead returns the index of the first token of ctx.tokens that a block
 // mapping key holds on the line of its ":". The key can open with a tag,
-// an anchor, an alias, a quoted scalar, or a flow collection, each of
-// which the scan cuts into tokens before the ":". The function returns
-// len(ctx.tokens) when no token of the key stands on that line, because
-// the buffer holds the key, or the key opens on an earlier line, as in
-// the explicit key "? \t\"b\"\n: 1" and the flow key "[a,\nb]: 1".
+// an anchor, an alias, a quoted scalar, or a flow collection. The scan
+// cuts each of them into tokens before the ":". The function returns
+// len(ctx.tokens) when that line does not hold a token of the key. Then
+// the buffer holds the key, or the key opens on an earlier line, as in the
+// explicit key "? \t\"b\"\n: 1" and the flow key "[a,\nb]: 1".
 // niceyaml: upstream does not have this function.
 func (s *Scanner) keyHead(ctx *Context) int {
 	tks := ctx.tokens
@@ -2775,9 +2796,10 @@ func (s *Scanner) keyHead(ctx *Context) int {
 }
 
 // flowCollectionStart returns the index of the "[" or "{" that opens the
-// flow collection whose "]" or "}" ends tks. The walk stays on the given
-// line, so it returns len(tks) when that "[" or "{" stands on an earlier
-// line or does not exist. niceyaml: upstream does not have this function.
+// flow collection whose "]" or "}" ends tks. The walk covers only the
+// given line, so it returns len(tks) when that "[" or "{" stands on an
+// earlier line or does not exist. niceyaml: upstream does not have this
+// function.
 func flowCollectionStart(tks token.Tokens, line int) int {
 	depth := 0
 	for i := len(tks) - 1; i >= 0 && tks[i].Position.Line == line; i-- {
@@ -2827,14 +2849,16 @@ func endsPlain(nc rune) bool {
 // mapping keeps a ":" that an ns-plain-safe character follows. YAML keeps
 // that ":" in every plain scalar of a flow collection. The scan keeps it
 // in the value of a key, past any comment, tag, or anchor, as in
-// "{a: !t b c:d}", and in a scalar that stands in a flow sequence, as in
-// "{a: [b c:d]}" and "{a: [? b c:d]}". There the ":" can also start the
-// scalar, as in "{a: [:b]}". The ":" also starts the scalar at the start
-// of a key of a flow mapping, as in "{:b}". There it can follow a "?" or
-// the properties of the key, as in "{? :b}" and "{&x :b}". Any later ":"
-// in a key of a flow mapping ends the key, as the scan reads "{a b:c}". After a quoted scalar or a flow collection, the
-// ":" is an indicator, as YAML reads "{a: ["b":c]}". niceyaml: upstream
-// does not have this function.
+// "{a: !t b c:d}". It also keeps it in a scalar that stands in a flow
+// sequence, as in "{a: [b c:d]}" and "{a: [? b c:d]}". There the ":" can
+// also start the scalar, as in "{a: [:b]}".
+//
+// The ":" also starts the scalar at the start of a key of a flow mapping,
+// as in "{:b}". There it can follow a "?" or the properties of the key, as
+// in "{? :b}" and "{&x :b}". Any later ":" in a key of a flow mapping ends
+// the key, as the scan reads "{a b:c}". After a quoted scalar or a flow
+// collection, the ":" is an indicator, as YAML reads "{a: ["b":c]}".
+// niceyaml: upstream does not have this function.
 func (s *Scanner) keepsColon(ctx *Context) bool {
 	switch beforeProperties(ctx.tokens) {
 	case token.MappingValueType:
@@ -2913,13 +2937,13 @@ func (s *Scanner) endsJSONKey(ctx *Context) bool {
 }
 
 // endsCollectionKey reports whether the ":" that the scan has reached
-// follows a flow collection that is the implicit key of a single pair in
-// a flow sequence, as in "[[a]:]" and "[x, {a: b}:c]". The "[" or a ","
-// of the sequence comes before the collection and its tags and anchors.
-// YAML takes an implicit key on one line only. So the properties, the
-// collection, and the ":" must stand on one line, and a comment must not
-// stand between the collection and the ":". niceyaml: upstream does not
-// have this method.
+// follows a flow collection that is an implicit key. That key belongs to a
+// single pair in a flow sequence, as in "[[a]:]" and "[x, {a: b}:c]". The
+// "[" or a "," of the sequence comes before the collection and its tags
+// and anchors. YAML takes an implicit key on one line only. So the
+// properties, the collection, and the ":" must stand on one line, and a
+// comment must not stand between the collection and the ":". niceyaml:
+// upstream does not have this method.
 func (s *Scanner) endsCollectionKey(ctx *Context) bool {
 	tks := ctx.tokens
 	n := len(tks)
@@ -2934,14 +2958,13 @@ func (s *Scanner) endsCollectionKey(ctx *Context) bool {
 
 // endsSequenceValue reports whether a ":" that nc follows ends the value
 // of a pair in a flow sequence. The value is the plain scalar of the
-// buffer, and the buffer can be empty. The pair can have an
-// explicit or an implicit key, as in "[a: b:]", "[? a: b:]", and
-// "[a: !t b:, c]". YAML reads a ":" before a "," or a "]" of a flow
-// collection as an indicator, so the ":" makes the value an implicit key.
-// A plain value cannot start with such a ":", so it also ends an empty
-// value, as in "[a: :]". A comment, a tag, or an anchor can stand between
-// the ":" of the pair and the value. niceyaml: upstream does not have this
-// method.
+// buffer, and the buffer can be empty. The pair can have an explicit or an
+// implicit key, as in "[a: b:]", "[? a: b:]", and "[a: !t b:, c]". YAML
+// reads a ":" before a "," or a "]" of a flow collection as an indicator,
+// so the ":" makes the value an implicit key. A plain value cannot start
+// with such a ":", so it also ends an empty value, as in "[a: :]". A
+// comment, a tag, or an anchor can stand between the ":" of the pair and
+// the value. niceyaml: upstream does not have this method.
 func (s *Scanner) endsSequenceValue(ctx *Context, nc rune) bool {
 	if (nc != ',' && nc != ']') || s.innerFlow() != token.SequenceStartType {
 		return false
@@ -2953,9 +2976,9 @@ func (s *Scanner) endsSequenceValue(ctx *Context, nc rune) bool {
 // follows the node of an explicit key indicator in a flow sequence, as in
 // "[? a:]", "[? 'a' :]", and "[? {a: b}:]". The ":" ends the plain scalar
 // of the buffer, also when a comment line stands between the "?" and the
-// key or its tag or anchor. When the buffer is empty, the key is a quoted
-// scalar, an alias, a flow collection, a plain scalar that a comment ends,
-// or no node at all, and the ":" stands on its own. niceyaml: upstream
+// key or its tag or anchor. When the buffer is empty, the ":" stands on
+// its own. The key is then a quoted scalar, an alias, a flow collection, a
+// plain scalar that a comment ends, or an empty node. niceyaml: upstream
 // does not have this method.
 func (s *Scanner) endsExplicitKey(ctx *Context) bool {
 	tks := ctx.tokens
@@ -3023,8 +3046,8 @@ func endsImplicitKey(ctx *Context) bool {
 // endsEmptyKey reports whether the ":" that the scan has reached, with an
 // empty buffer, follows an empty implicit key of a flow sequence, as in
 // "[:]" and "[a, :]". A comment line can stand between the "[" or the ","
-// and the ":". A tag or an anchor there gives the key a node, so the ":"
-// stays in a scalar, as upstream reads it. niceyaml: upstream does not
+// and the ":". A tag or an anchor there gives the key a node, so the scan
+// keeps the ":" in a scalar, as upstream does. niceyaml: upstream does not
 // have this function.
 func endsEmptyKey(tks token.Tokens) bool {
 	n := len(tks)
@@ -3039,12 +3062,14 @@ func endsEmptyKey(tks token.Tokens) bool {
 // reached fail to stand on one line. The key can span lines, as in
 // "['a\n b': c]". The ":" can stand below the key, as in "['a'\n: b]",
 // "[x, 'a' # c\n:]", and "[&x a, *x\n: b]". A tag or an anchor can stand
-// above the key, as in "[&x\n'a': b]". YAML takes such a key on one line
-// only, so the ":" cannot be its indicator. A comment after the key ends
-// the line of the key. A comment between a property and the key ends the
-// line of the property. The ":" after a quoted or alias explicit key can
-// stand on a line of its own, as in "[? 'a'\n: b]" and "[? *x\n: b]".
-// niceyaml: upstream does not have this method.
+// above the key, as in "[&x\n'a': b]".
+//
+// YAML takes such a key on one line only, so the ":" cannot be its
+// indicator. A comment after the key ends the line of the key. A comment
+// between a property and the key ends the line of the property. The ":"
+// after a quoted or alias explicit key can stand on a line of its own, as
+// in "[? 'a'\n: b]" and "[? *x\n: b]". niceyaml: upstream does not have
+// this method.
 func (s *Scanner) splitsImplicitKey(ctx *Context) bool {
 	if ctx.existsBuffer() || s.innerFlow() != token.SequenceStartType {
 		return false
@@ -3077,12 +3102,11 @@ func (s *Scanner) splitsImplicitKey(ctx *Context) bool {
 
 // splitsPlainKey reports whether the plain implicit key of a pair in a
 // flow sequence stands on a line below its tag or anchor, as in
-// "[&x\na: b]". The key is the plain scalar of the buffer, which stands
-// on one line. A comment between a property and the
-// key ends the line of the property, as in "[&x # c\na: b]". Properties
-// on a line below the "[" or a "," stand on the line of the key, as in
-// "[\n&x a: b]". The plain key of an explicit key can stand below its
-// properties, as in "[? &x\na: b]".
+// "[&x\na: b]". The key is the plain scalar of the buffer, which stands on
+// one line. A comment between a property and the key ends the line of the
+// property, as in "[&x # c\na: b]". Properties on a line below the "[" or
+// a "," stand on the line of the key, as in "[\n&x a: b]". The plain key
+// of an explicit key can stand below its properties, as in "[? &x\na: b]".
 // niceyaml: upstream does not have this method.
 func (s *Scanner) splitsPlainKey(ctx *Context) bool {
 	if !ctx.existsBuffer() || ctx.folded() || s.innerFlow() != token.SequenceStartType {
@@ -3185,10 +3209,10 @@ func plainScalar(t token.Type) bool {
 }
 
 // beforeProperties returns the type of the last token of tks before the
-// comments, tags, and anchors at the end of tks, or [token.UnknownType]
-// when tks holds no other token. A comment line can stand between a ":"
-// or "?" and the node that it opens. niceyaml: upstream does not have
-// this function.
+// comments, tags, and anchors at the end of tks. It returns
+// [token.UnknownType] when tks does not hold any other token. A comment
+// line can stand between a ":" or "?" and the node that it opens.
+// niceyaml: upstream does not have this function.
 func beforeProperties(tks token.Tokens) token.Type {
 	for i := len(tks) - 1; i >= 0; i-- {
 		switch tks[i].Type {
@@ -3228,11 +3252,12 @@ func (s *Scanner) innerFlow() token.Type {
 // from the start of that line. The line of the scalar above the folded
 // lines becomes a token, and the folded lines above the cut line become
 // one more token. A "-" or "?" and a blank that open the cut line become
-// an indicator token, as upstream reads them at a line that it cuts. The
-// go-yaml parser then refuses the key on the cut line in a flow mapping
-// and after a "-", as YAML does. After a single pair in a flow sequence,
-// the parser reads a key right below the value as one more pair of the
-// mapping of the single pair, so it reads "[a: b\n ? c: d]" and
+// an indicator token, as upstream reads them at a line that it cuts.
+//
+// The go-yaml parser then refuses the key on the cut line in a flow
+// mapping and after a "-", as YAML does. After a single pair in a flow
+// sequence, the parser reads a key right below the value as one more pair
+// of the mapping of the single pair. So it reads "[a: b\n ? c: d]" and
 // "[a: b\n c: d]" as [{a: b, c: d}]. It refuses a key below a value of
 // more than one line, as in "[a: b\n c\n d: e]", because the value then
 // becomes two tokens. niceyaml: upstream does not have this function.
@@ -3310,9 +3335,9 @@ func blankRunEndsLine(ctx *Context, from int) bool {
 // scalar when the next line that holds text continues it. So that line
 // must start at or left of the last indicator, which ends the scalar. A
 // comment and the end of the input end the scalar too. Inside the scalar,
-// the line must open with the spaces of the indent before a tab, so
-// "a: x\n\t\n  y" stays refused. niceyaml: upstream does not have this
-// method.
+// the line must open with the spaces of the indent before a tab, so the
+// scan refuses "a: x\n\t\n  y", as upstream does. niceyaml: upstream does
+// not have this method.
 func (s *Scanner) tabOpensCommentLine(ctx *Context) bool {
 	if !ctx.blankRunEndsCommentLine() {
 		return false
@@ -3324,8 +3349,9 @@ func (s *Scanner) tabOpensCommentLine(ctx *Context) bool {
 }
 
 // blankRunTabEnd returns the rune index past the last tab of the run of
-// spaces and tabs that starts at the rune index from. It returns from when
-// the run holds no tab. niceyaml: upstream does not have this function.
+// spaces and tabs that starts at the rune index from. When the run does
+// not hold a tab, the function returns the value of from. niceyaml:
+// upstream does not have this function.
 func blankRunTabEnd(ctx *Context, from int) int {
 	end := from
 	for i := from; i < ctx.size; i++ {
@@ -3421,14 +3447,14 @@ func (s *Scanner) scan(ctx *Context) error {
 		// First, change the IndentState.
 		// If the target character is the first character in a line, IndentState is Up/Down/Equal state.
 		// The second and subsequent letters are Keep.
-		lineStart := s.isFirstCharAtLine // niceyaml: c may open the text of a line.
+		lineStart := s.isFirstCharAtLine // niceyaml: c might open the text of a line.
 		s.updateIndent(ctx, c)
 
 		// If IndentState is down, tokens are split, so the buffer accumulated until that point needs to be cutted as a token.
 		// niceyaml: inside a flow collection, a line indented past the
-		// block node continues the plain scalar of the buffer, so the
-		// buffer stays whole. The mark keeps the start of the line, where
-		// a key on the line cuts the scalar.
+		// block node continues the plain scalar of the buffer, so the scan
+		// does not cut the buffer. The mark keeps the start of the line,
+		// where a key on the line cuts the scalar.
 		if lineStart && !s.isFirstCharAtLine && s.continuesFlowPlain(ctx) {
 			ctx.markFold(s.pos())
 		} else if s.isChangedToIndentStateDown() || lineStart && !s.isFirstCharAtLine && s.opensKeyOfTaggedMap(ctx) {
@@ -3437,11 +3463,11 @@ func (s *Scanner) scan(ctx *Context) error {
 			// mapping on its line. The later key is then right of the tag.
 			s.addBufferedTokenIfExists(ctx)
 			// niceyaml: a line at or left of the key closes the tag in
-			// block context, so the tag has no value. Indentation does not
-			// close a node inside a flow collection. Only the text of a
-			// line closes the tag. The blanks and the line break before
-			// that text keep the state of the line above, and a comment
-			// line does not count.
+			// block context, so the tag does not have a value. Indentation
+			// does not close a node inside a flow collection. Only the text
+			// of a line closes the tag. The blanks and the line break
+			// before that text keep the state of the line above, and a
+			// comment line does not count.
 			if !s.isFirstCharAtLine && c != '#' && ctx.pendingTag() != nil && !s.isFlowMode() {
 				ctx.tagClosed = true
 			}
@@ -3463,14 +3489,14 @@ func (s *Scanner) scan(ctx *Context) error {
 			if comment {
 				s.addBufferedTokenIfExists(ctx)
 			}
-			// niceyaml: a "---" or "..." at the start of a line ends a block
-			// scalar, also on the first line of its text. The header holds
-			// the line break before that line, so the marker check of the
-			// text does not run there. The indent state stays unset after
-			// "---" or after a refused key, so the indent does not end the
-			// scalar either. Upstream reads a "|" header on a "---" line and
-			// the lines "---" and "c" after it as one document with the
-			// text "---\nc".
+			// niceyaml: a "---" or "..." at the start of a line ends a
+			// block scalar, also on the first line of its text. The header
+			// holds the line break before that line, so the marker check of
+			// the text does not run there. The indent state remains unset
+			// after "---" or after a refused key, so the indent does not
+			// end the scalar either. Upstream reads a "|" header on a "---"
+			// line and the lines "---" and "c" after it as one document
+			// with the text "---\nc".
 			if comment || s.isChangedToIndentStateDown() || (lineStart && s.atDocumentMarker(ctx)) {
 				if tk := ctx.lastToken(); tk != nil {
 					// If literal/folded content is empty, no string token is added.
@@ -3719,7 +3745,7 @@ func (s *Scanner) Init(text string) {
 	s.offset = 1
 	s.isFirstCharAtLine = true
 	s.docContent = false
-	s.handles = TagHandles{} // niceyaml: a new source has no directives.
+	s.handles = TagHandles{} // niceyaml: a new source has not declared a handle.
 	s.clearState()
 }
 
@@ -3737,13 +3763,13 @@ func (s *Scanner) closeFlows() {
 	s.closedFlowColumn = 0
 }
 
-// popFlow drops the innermost flow collection from the flows of the scan,
-// and keeps whether that collection is the node of an explicit key and
-// the line where it starts an entry of a flow sequence. When it drops the
+// popFlow drops the innermost flow collection from the flows of the scan.
+// It keeps whether that collection is the node of an explicit key and the
+// line where it starts an entry of a flow sequence. When it drops the
 // outermost collection, it also keeps the column where the node of that
-// collection starts. A "]"
-// or "}" closes the innermost collection, whichever its kind, as the
-// go-yaml parser reads it. niceyaml: upstream does not have this method.
+// collection starts. A "]" or "}" closes the innermost collection,
+// whichever its kind, as the go-yaml parser reads it. niceyaml: upstream
+// does not have this method.
 func (s *Scanner) popFlow() {
 	s.closedKey = false
 	s.closedEntryLine = 0
@@ -3767,10 +3793,10 @@ func (s *Scanner) clearState() {
 	s.indentNum = 0
 }
 
-// updateDocContent sets docContent from the tokens tks that a call of
-// Scan returns. A "---" or "..." marker clears it, a comment leaves it as
-// it is, and any other token sets it. niceyaml: upstream does not have
-// this method.
+// updateDocContent sets docContent from the tokens tks that a call of Scan
+// returns. A "---" or "..." marker clears it, a comment does not change
+// it, and any other token sets it. niceyaml: upstream does not have this
+// method.
 func (s *Scanner) updateDocContent(tks token.Tokens) {
 	for _, tk := range tks {
 		switch tk.Type {

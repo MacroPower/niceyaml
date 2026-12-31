@@ -132,9 +132,9 @@ func ParseTimestamp(s string) (time.Time, bool) {
 }
 
 // DecodeBase64 returns the bytes of text, the base64 text of a scalar
-// under a binary tag. The text can hold spaces, tabs, and line breaks,
-// which have no meaning. Any other character outside the standard base64
-// alphabet and missing padding give an error.
+// under a binary tag. It ignores the spaces, tabs, and line breaks of the
+// text. Any other character outside the standard base64 alphabet and
+// missing padding give an error.
 func DecodeBase64(text string) ([]byte, error) {
 	//nolint:wrapcheck // The decoder reports the error under a message of its own.
 	return base64.StdEncoding.DecodeString(strings.NewReplacer(" ", "", "\t", "").Replace(text))
@@ -161,8 +161,8 @@ func scalarBool(v any) (bool, bool) {
 }
 
 // scalarFloat returns v, the value of a scalar, as the decoder reads it
-// under a float tag. That holds for a number, and for a string that
-// spells an integer, a float, an infinity, or a NaN.
+// under a float tag. It reports true only for a number and for a string
+// that holds the text of an integer, a float, an infinity, or a NaN.
 func scalarFloat(v any) (float64, bool) {
 	switch vv := v.(type) {
 	case int64:

@@ -183,8 +183,8 @@ func (h *TagHandles) Verbatim(text string) (string, bool) {
 // VerbatimTag returns the verbatim tag that names uri, as in
 // "!<tag:x,2000:y>" for "tag:x,2000:y". YAML allows only the characters of
 // a URI between the "!<" and the ">" of a verbatim tag. The scanner
-// refuses a verbatim tag with any other byte. So VerbatimTag escapes each
-// byte of uri that is not such a character as "%" and two hex digits, as
+// refuses a verbatim tag with any other byte. So VerbatimTag writes "%"
+// and two hex digits for each byte of uri that is not a URI character, as
 // in "!<tag:x:caf%C3%A9>" for "tag:x:café" and "!<tag:a%3Eb:x>" for
 // "tag:a>b:x". It keeps a "%" that two hex digits follow, so it returns
 // the verbatim tag of a URI that holds only such characters unchanged.
@@ -283,10 +283,10 @@ func CoreDirective(tag *ast.TagNode) bool {
 }
 
 // directiveTag returns the shorthand of tag, as the handle and the prefix
-// of its Directive resolve it. It reports false when tag has no Directive,
-// or when the Directive declares the "!!" handle or another handle than
-// the handle of tag. It also reports false when the tag does not resolve
-// to a core tag.
+// of its Directive resolve it. It reports false when tag does not have a
+// Directive, or when the Directive declares the "!!" handle or another
+// handle than the handle of tag. It also reports false when the tag does
+// not resolve to a core tag.
 func directiveTag(tag *ast.TagNode) (token.ReservedTagKeyword, bool) {
 	if tag == nil || tag.Directive == nil || tag.Start == nil || len(tag.Directive.Values) != 2 {
 		return "", false

@@ -10,14 +10,15 @@ import (
 // settleWhitespace moves the whitespace between two tokens to where
 // niceyaml's tokens.Tokenize puts it. Upstream drops the spaces and tabs
 // that end a line outside a block scalar, and all the whitespace in front
-// of a ":". The scanner keeps that whitespace, and drops holds the rune
-// index of each line break whose line upstream cut that way. Where the
-// whitespace between two tokens that hold text holds such a line break,
-// the earlier token takes the line breaks and the lines they close. The
-// later token keeps the indentation of its own line. A ":" on a later line
-// than its key keeps the line breaks, and the key takes only the spaces
-// and tabs that end its line. Any other whitespace stays where the scanner
-// put it.
+// of a ":". The scanner keeps that whitespace. Drops holds the rune index
+// of each line break whose line upstream cut that way.
+//
+// Where the whitespace between two tokens that hold text holds such a line
+// break, the earlier token takes the line breaks and the lines they close.
+// The later token keeps the indentation of its own line. A ":" on a later
+// line than its key keeps the line breaks, and the key takes only the
+// spaces and tabs that end its line. The function does not move any other
+// whitespace.
 func settleWhitespace(tks token.Tokens, drops []int) {
 	var (
 		prev    *token.Token

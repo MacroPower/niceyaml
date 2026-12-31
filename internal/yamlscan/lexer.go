@@ -21,9 +21,9 @@ func Tokenize(src string) token.Tokens {
 	switch {
 	case len(tokens) > 0:
 		// niceyaml: the last token takes the text that ends the input,
-		// because the last scan held no token to take it. Then place the
-		// restored whitespace and count the positions from the joined
-		// origins.
+		// because the last scan did not hold a token to take it. The settle
+		// pass then places the restored whitespace, and the position pass
+		// counts the positions from the joined origins.
 		tokens[len(tokens)-1].Origin += s.rest
 		settleWhitespace(tokens, s.drops)
 		setPositions(tokens)

@@ -22,10 +22,9 @@ type Context struct {
 	tokens             token.Tokens
 	mstate             *MultiLineState
 	// niceyaml: tagClosed reports that the tag that [Context.pendingTag]
-	// returns has no value and does not type the next token. In block
-	// context, a line at or left of the last delimiter after the tag
-	// closes it. Indentation does not close a tag inside a flow
-	// collection.
+	// returns does not have a value and does not type the next token. In
+	// block context, a line at or left of the last delimiter after the tag
+	// closes it. Indentation does not close a tag inside a flow collection.
 	tagClosed bool
 	// niceyaml: tagEndedLine reports that a line break follows the tag
 	// that [Context.pendingTag] returns, before the scalar of the tag. In
@@ -34,8 +33,8 @@ type Context struct {
 	// not type that key.
 	tagEndedLine bool
 	// niceyaml: tagTk holds the tag that [Context.pendingTag] returns.
-	// [Context.addToken] keeps it as it adds each token, so the lookup
-	// does not walk back over a long run of comments.
+	// [Context.addToken] updates it for each token, so the lookup does not
+	// walk back over a long run of comments.
 	tagTk *token.Token
 	// niceyaml: foldBuf and foldObuf hold the lengths of the buffer and
 	// the origin buffer at the start of a folded line. That line is the
@@ -47,19 +46,19 @@ type Context struct {
 	// headPos holds the position of that start.
 	headBuf, headObuf int
 	headPos           *token.Position
-	// niceyaml: lineHead holds the rune index of the start of the last
-	// line that [Context.lineSpaces] found, and lineSeen the rune index up
-	// to which it looked for that start. lineLead holds the number of
+	// niceyaml: lineHead holds the rune index of the start of the last line
+	// that [Context.lineSpaces] found. lineSeen holds the rune index up to
+	// which lineSpaces looked for that start. lineLead holds the number of
 	// spaces that open that line, or -1 before lineSpaces counts them.
 	lineHead, lineSeen, lineLead int
 	// niceyaml: blankEnd holds the rune index past the last run of spaces
 	// and tabs that [Context.blankRunEnd] found. textEnd holds the rune
-	// index where [Context.nextTextColumn] stopped last, and textColumn the
-	// column that it found.
+	// index where [Context.nextTextColumn] stopped last. textColumn holds
+	// the column that nextTextColumn found.
 	blankEnd, textEnd, textColumn int
 	// niceyaml: handles tracks the %TAG directives of the tokens, so
-	// [Context.coreTag] resolves a tag through the prefix of its handle.
-	// It is nil when no scanner gave the context a tracker.
+	// [Context.coreTag] resolves a tag through the prefix of its handle. It
+	// is nil in a context that a scanner did not give a tracker.
 	handles *TagHandles
 }
 
@@ -119,12 +118,12 @@ func (c *Context) reset(src []rune) {
 	c.tagTk = nil // niceyaml: no tag stands before the first token.
 	c.resetBuffer()
 	c.mstate = nil
-	// niceyaml: a new scan starts without a tag before it.
+	// niceyaml: a new scan does not have a tag before it.
 	c.tagClosed = false
 	c.tagEndedLine = false
-	// niceyaml: and without a line that lineSpaces found.
+	// niceyaml: lineSpaces has not found a line in the new source.
 	c.lineHead, c.lineSeen, c.lineLead = 0, 0, -1
-	// niceyaml: and without a lookahead of blanks or text lines.
+	// niceyaml: blankRunEnd and nextTextColumn have not looked ahead in it.
 	c.blankEnd, c.textEnd, c.textColumn = 0, 0, 0
 }
 
@@ -133,7 +132,7 @@ func (c *Context) resetBuffer() {
 	c.obuf = c.obuf[:0]
 	c.notSpaceCharPos = 0
 	c.notSpaceOrgCharPos = 0
-	// niceyaml: the new buffer holds no folded line.
+	// niceyaml: the new buffer does not hold a folded line.
 	c.foldBuf, c.foldObuf = 0, 0
 	c.headBuf, c.headObuf, c.headPos = 0, 0, nil
 }
@@ -168,9 +167,9 @@ func (c *Context) cutFold() {
 
 // lineSpaces returns the number of spaces that open the line of the scan,
 // up to the scan. A tab ends them, because YAML does not indent with a
-// tab. It looks at each rune of the text once, so a scan that calls it at
-// each rune of a line stays linear. niceyaml: upstream does not have this
-// method.
+// tab. The method looks at each rune of the text one time. So a scan that
+// calls it at each rune of a line takes linear time. niceyaml: upstream
+// does not have this method.
 func (c *Context) lineSpaces() int {
 	for ; c.lineSeen < c.idx; c.lineSeen++ {
 		if r := c.src[c.lineSeen]; r == '\n' || r == '\r' {
@@ -188,8 +187,8 @@ func (c *Context) lineSpaces() int {
 
 // blankRunEnd returns the rune index past the run of spaces and tabs that
 // starts at the scan. A later call inside the same run returns the index
-// that the first call found, so a scan that calls it at each rune of the
-// run stays linear. niceyaml: upstream does not have this method.
+// that the first call found. So a scan that calls it at each rune of the
+// run takes linear time. niceyaml: upstream does not have this method.
 func (c *Context) blankRunEnd() int {
 	if c.idx >= c.blankEnd {
 		c.blankEnd = c.idx
@@ -216,15 +215,16 @@ func (c *Context) blankRunEndsCommentLine() bool {
 }
 
 // nextTextColumn returns the column of the next line that holds text other
-// than spaces and tabs, from the scan on. The column is the one of the
-// first rune of the line other than a space. It returns 0 when no such
-// line follows, or when a comment comes before such a line.
+// than spaces and tabs, from the scan on. That column is the column of the
+// first rune of the line other than a space. The method returns 0 when
+// such a line does not follow, or when a comment comes before it.
 //
-// The scan must stand in the blanks of a line that holds no text, as
+// The scan must stand in the blanks of a line that does not hold text, as
 // [Context.blankRunEndsCommentLine] reports. Each line from there to the
-// rune where the lookahead stops then holds blanks alone. So a later call
-// before that rune returns the column that the first call found, and a
-// scan that calls it at each line of a run of blank lines stays linear.
+// rune where the lookahead stops then holds only blanks. So a later call
+// before that rune returns the column that the first call found. A scan
+// that calls the method at each line of a run of blank lines thus takes
+// linear time.
 // niceyaml: upstream does not have this method.
 func (c *Context) nextTextColumn() int {
 	if c.idx < c.textEnd {
@@ -382,8 +382,8 @@ func verbatimTagLen(line []rune) int {
 	if len(line) < 2 || line[0] != '!' || line[1] != '<' {
 		return 0
 	}
-	// A URI holds neither a blank nor a "<". The stop at the next "<" keeps
-	// a scan that measures many tags on one line linear.
+	// A URI holds neither a blank nor a "<". The stop at the next "<" lets
+	// a scan that measures many tags on one line take linear time.
 	n := slices.IndexFunc(line[2:], func(r rune) bool { return strings.ContainsRune(" \t<>", r) })
 	end := 2 + n + 1
 	if n < 0 || !isVerbatimTag(string(line[:end])) {
@@ -504,9 +504,9 @@ func (s *MultiLineState) updateSpaceOnlyIndentColumn(column int) {
 	if s.firstLineIndentColumn != 0 {
 		return
 	}
-	// niceyaml: keep the most spaces of any leading blank line, so a
-	// blank line with fewer spaces does not hide one above it. Upstream
-	// keeps the last line.
+	// niceyaml: keep the most spaces of any leading blank line, so a blank
+	// line with fewer spaces does not hide an earlier one with more.
+	// Upstream keeps the spaces of the last line.
 	s.spaceOnlyIndentColumn = max(s.spaceOnlyIndentColumn, column)
 }
 
@@ -515,8 +515,8 @@ func (s *MultiLineState) validateIndentAfterSpaceOnly(column int) error {
 		return nil
 	}
 	// niceyaml: column is 1-based, so a leading blank line with as many
-	// spaces as column holds more spaces than the content indent.
-	// Upstream refuses only when it holds more than column.
+	// spaces as column holds more spaces than the content indent. Upstream
+	// refuses the line only when it holds more spaces than column.
 	if s.spaceOnlyIndentColumn >= column {
 		return errors.New(spaceOnlyIndentMessage)
 	}
@@ -723,8 +723,8 @@ func (c *Context) addOriginRunes(rs []rune) {
 }
 
 // removeRightSpaceFromBuf reports whether the origin buffer ends with
-// spaces or tabs. niceyaml: the origin keeps them, where upstream cuts
-// them off.
+// spaces or tabs. niceyaml: the origin buffer keeps them, but upstream
+// cuts them off.
 func (c *Context) removeRightSpaceFromBuf() bool {
 	trimmedBuf := c.obuf[:c.notSpaceOrgCharPos]
 	buflen := len(trimmedBuf)
@@ -736,11 +736,11 @@ func (c *Context) removeRightSpaceFromBuf() bool {
 }
 
 // tabIndented reports whether the last line of text opens with a tab,
-// after any number of spaces. The check applies only when text holds
-// nothing but spaces, tabs, and line breaks before that line, so the key
-// or the "-" is the first text after the indent. A blank line that holds
-// a tab thus does not count, because a later line ends the text. The scan
-// tests the origin buffer, or the origin of the first token of a key.
+// after any number of spaces. The check applies only when text holds only
+// spaces, tabs, and line breaks before that line, so the key or the "-" is
+// the first text after the indent. A blank line that holds a tab thus does
+// not count, because a later line ends the text. The scan tests the origin
+// buffer, or the origin of the first token of a key.
 // niceyaml: upstream does not have this function.
 func tabIndented(text []rune) bool {
 	line := text
@@ -853,9 +853,9 @@ func (c *Context) bufferedSrc() []rune {
 		// line, as YAML reads them. Upstream drops them under the strip
 		// indicator.
 
-		// niceyaml: keep chomping keeps one line feed per empty line, so
-		// a keep block that holds one empty line reads as "\n", and one
-		// that holds no line reads as "". Upstream resets the "\n" of the
+		// niceyaml: keep chomping keeps one line feed per empty line. So a
+		// keep block that holds one empty line reads as "\n", and one that
+		// does not hold a line reads as "". Upstream resets the "\n" of the
 		// first block and gives the second the value "\n".
 		if string(src) == "\n" && !mstate.hasKeepAllEndNewlineOpt() {
 			// If the content consists only of a newline,
@@ -874,11 +874,11 @@ func (c *Context) bufferedToken(pos *token.Position) *token.Token {
 	source := c.bufferedSrc()
 	if len(source) == 0 {
 		c.buf = c.buf[:0] // clear value's buffer only.
-		// niceyaml: the index of the last rune that is not a space goes
-		// with the buffer. Otherwise bufferedSrc reads the runes that the
-		// buffer dropped, such as the chomped blank lines of a block
-		// scalar without text. Upstream keeps the index, so the next
-		// token reads those blank lines as its own text.
+		// niceyaml: reset the index that marks the end of the text in the
+		// buffer too. Otherwise bufferedSrc reads the runes that the buffer
+		// dropped, such as the chomped blank lines of a block scalar
+		// without text. Upstream keeps the index, so the next token reads
+		// those blank lines as its own text.
 		c.notSpaceCharPos = 0
 		return nil
 	}
@@ -931,9 +931,9 @@ func (c *Context) coreTag(text string) token.ReservedTagKeyword {
 	return c.handles.Tag(text)
 }
 
-// pendingTag returns the tag that the next node takes, or nil when there
-// is none. That is the last tag when only comments, anchors, and the
-// names of the anchors follow it.
+// pendingTag returns the tag that the next node takes, or nil when the
+// next node does not take a tag. That is the last tag when only comments,
+// anchors, and the names of the anchors follow it.
 // niceyaml: upstream does not have this function.
 func (c *Context) pendingTag() *token.Token {
 	return c.tagTk

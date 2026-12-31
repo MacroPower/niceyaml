@@ -15,9 +15,9 @@
 # the unchanged copy of the commit that UPSTREAM_COMMIT names. One side is
 # the copy in this package with its patches. The other side is the
 # unchanged copy of the checkout. git merge-file writes the merge over the
-# copy, so each patch carries over to the new commit. The script writes the
-# commit of the checkout to UPSTREAM_COMMIT, and it exits with status 1 when
-# a file holds conflict markers.
+# copy, so each patch carries over to the new commit. The script also copies
+# LICENSE from the checkout and writes the commit of the checkout to
+# UPSTREAM_COMMIT. It exits with status 1 when a merge has a conflict.
 set -euo pipefail
 
 up=${1:?usage: sync.sh /path/to/go-yaml}
