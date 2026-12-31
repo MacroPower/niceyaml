@@ -46,12 +46,5 @@
 //     unchanged copy of the old commit as the base. One side is the copy
 //     in this package, and the other side is the unchanged copy of the new
 //     commit. Resolve each conflict that sync.sh reports.
-//  4. Run the tests of this package. The corpus test reads each input
-//     under testdata/corpus. It checks that the Origins join to the input
-//     and that each position names the rune where the text of its token
-//     starts. It also checks that the tokens have the types and values
-//     that go-yaml's lexer gives them, except on the inputs where a patch
-//     changes them. That check skips each input where either stream holds
-//     an invalid token and each input where the lexer does not give any
-//     token.
+//  4. Run the tests of this package.
 package yamlscan
