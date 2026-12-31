@@ -1198,6 +1198,15 @@ func TestEncoderAnchoredPointer(t *testing.T) {
 		S int        `yaml:"s"`
 	}
 
+	type holdsNestedAlias struct {
+		K map[string]*holdsAlias `yaml:"k"`
+	}
+
+	type autoNestedAlias struct {
+		V *holdsNestedAlias `yaml:",inline,anchor"`
+		S int               `yaml:"s"`
+	}
+
 	type aliasMap map[string]*holdsAlias
 
 	type autoAliasMap struct {
@@ -1222,6 +1231,7 @@ func TestEncoderAnchoredPointer(t *testing.T) {
 	il := &inline{V: p}
 	u, x, t2 := &unnamed{A: p}, &scalarX{Q: 1}, &twoX{C: p, D: q}
 	ha, noAlias := &holdsAlias{A: p, B: p}, &holdsAlias{A: p}
+	hn := &holdsNestedAlias{K: map[string]*holdsAlias{"m": ha}}
 	na := &nameAlias{A: p, B: p}
 	m := &map[string]int{"a": 1}
 	g := &pair{W: 1, Z: 3}
@@ -1565,6 +1575,17 @@ func TestEncoderAnchoredPointer(t *testing.T) {
 			wantUp: "a: &anchor\n  a: &y\n    w: 1\n  <<: *y\n  s: 2\ne: &y\n  w: 2\n" +
 				"d: *anchor\n",
 		},
+		"unnamed inline anchor beside a field with an inline alias in a map": {
+			value: struct {
+				A autoNestedAlias   `yaml:"a"`
+				E *fields           `yaml:"e,anchor=y"`
+				D *holdsNestedAlias `yaml:"d"`
+			}{A: autoNestedAlias{V: hn, S: 2}, E: q, D: hn},
+			want: "a: &anchor\n  k:\n    m:\n      a: &y\n        w: 1\n      <<: *y\n  s: 2\n" +
+				"e: &y\n  w: 2\nd: *anchor\n",
+			wantUp: "a: &anchor\n  k:\n    m:\n      a: &y\n        w: 1\n      <<: *y\n  s: 2\n" +
+				"e: &y\n  w: 2\nd: *anchor\n",
+		},
 		// An alias of the unnamed anchor reads the anchor of the field a.
 		"unnamed inline anchor around its name with an inline alias inside": {
 			value: struct {
@@ -1729,11 +1750,33 @@ func TestEncoderAnchoredPointer(t *testing.T) {
 		M ptrMarshaler `yaml:",inline"`
 	}
 
+	type mergeBesideAlias struct {
+		V *holdsAlias `yaml:",inline,anchor"`
+		M *fields     `yaml:",inline,alias"`
+	}
+
+	type mergesAndHolds struct {
+		P *fields  `yaml:",inline"`
+		K aliasMap `yaml:"k,omitempty"`
+	}
+
+	type replacesMerged struct {
+		V *mergesAndHolds `yaml:",inline,anchor"`
+		W int             `yaml:"w"`
+	}
+
+	type omittedKey struct {
+		V *fields `yaml:",inline"`
+		W int     `yaml:"w,omitempty"`
+		Z int     `yaml:"z"`
+	}
+
 	type replacedAlias struct {
 		V *holdsAlias `yaml:",inline,anchor"`
 		A *fields     `yaml:"a"`
 	}
 
+	mh := &mergesAndHolds{P: p}
 	am := &aliasMap{"k": ha}
 	ik, pk, kk := &inline{V: p}, &pair{W: 4, Z: 4}, &keys{{1}: 1, {2}: 2}
 
@@ -1767,6 +1810,26 @@ func TestEncoderAnchoredPointer(t *testing.T) {
 			}{P: p, A: replacedAlias{V: ha, A: q}, B: ha},
 			want: "p: &x\n  w: 1\na: &anchor\n  <<: *x\n  a:\n    w: 2\nb:\n  a: *x\n  <<: *x\n",
 		},
+		// The alias reads the merge key of the field beside v, so a decode sets
+		// the nil alias field of d. The text of d in full reads back equal.
+		"unnamed inline anchor with a nil inline alias beside a merge key": {
+			value: struct {
+				P *fields          `yaml:"p,anchor=x"`
+				A mergeBesideAlias `yaml:"a"`
+				D *holdsAlias      `yaml:"d"`
+			}{P: q, A: mergeBesideAlias{V: noAlias, M: q}, D: noAlias},
+			want: "p: &x\n  w: 2\na: &anchor\n  a: &y\n    w: 1\n  <<: *x\nd: *anchor\n",
+		},
+		// The alias reads the w of a in place of the w of the merge. The text
+		// of d in full reads back equal.
+		"unnamed inline anchor beside a field with the key of its merge": {
+			value: struct {
+				P *fields         `yaml:"p,anchor=x"`
+				A replacesMerged  `yaml:"a"`
+				D *mergesAndHolds `yaml:"d"`
+			}{P: p, A: replacesMerged{V: mh, W: 7}, D: mh},
+			want: "p: &x\n  w: 1\na: &anchor\n  <<: *x\n  w: 7\nd: *anchor\n",
+		},
 		// The struct reads w into both fields.
 		"unnamed inline anchor with a replaced entry": {
 			value: struct {
@@ -1781,6 +1844,15 @@ func TestEncoderAnchoredPointer(t *testing.T) {
 				B *inner  `yaml:"b"`
 			}{A: omitted{V: i}, B: i},
 			want: "a: &anchor\n  p:\n    w: 1\nb:\n  p:\n    w: 1\n  w: 5\n",
+		},
+		// The omitted field w still replaces the w of the pointer in full, so the text
+		// loses that value.
+		"in an inline field beside an omitted field with its key": {
+			value: struct {
+				A sibling    `yaml:"a"`
+				B omittedKey `yaml:"b"`
+			}{A: sibling{V: p, S: 2}, B: omittedKey{V: p, Z: 3}},
+			want: "a: &anchor\n  w: 1\n  s: 2\nb:\n  z: 3\n",
 		},
 		// The anchor of c, on the mapping of a nil pointer, takes the name.
 		"after an unnamed inline anchor of a nil pointer": {
@@ -2370,6 +2442,20 @@ func TestEncoderInlineAliasField(t *testing.T) {
 		} `yaml:",inline,alias"`
 	}
 
+	type mergingMap struct {
+		P *fields        `yaml:",inline"`
+		M map[string]int `yaml:",inline"`
+	}
+
+	type mergingMapAlias struct {
+		V *mergingMap `yaml:",inline,alias"`
+	}
+
+	type mergingMapSibling struct {
+		V *mergingMap `yaml:",inline,anchor"`
+		S int         `yaml:"s"`
+	}
+
 	type entryJ struct {
 		J int `yaml:"j"`
 	}
@@ -2408,6 +2494,7 @@ func TestEncoderInlineAliasField(t *testing.T) {
 	mt := &mergingText{I: &inlineAliasEntry{I: p, K: 8}}
 	ia := &inlineAny{I: &inlineAliasEntry{I: p, K: 8}, J: 5}
 	mp := &merging{P: p, J: 5}
+	mm := &mergingMap{P: p, M: map[string]int{"k": 8}}
 	o := &optional{W: 1, S: 2}
 	n := &nested{P: p, W: 5}
 	m := &map[string]int{"w": 1}
@@ -3078,6 +3165,15 @@ func TestEncoderInlineAliasField(t *testing.T) {
 			},
 			want:      "a: &x\n  w: 1\nb: &anchor\n  <<: *x\n  j: 5\n  s: 7\nc:\n  <<: *anchor\n",
 			readsBack: true,
+		},
+		// The map in the alias field reads the entry s too.
+		"merge key of the anchor of an inline map beside a field with another key": {
+			value: replacingDoc[fields, mergingMapSibling, mergingMapAlias]{
+				A: p,
+				B: mergingMapSibling{V: mm, S: 7},
+				C: mergingMapAlias{V: mm},
+			},
+			want: "a: &x\n  w: 1\nb: &anchor\n  <<: *x\n  k: 8\n  s: 7\nc:\n  <<: *x\n  k: 8\n",
 		},
 	}
 
@@ -4946,6 +5042,10 @@ func TestEncoderInlineRepeatedKeys(t *testing.T) {
 			value: repeatPair[repeatInt, repeatString]{V: *p, U: repeatString{W: "1"}},
 			err:   differs("w"),
 		},
+		"integer and float": {
+			value: repeatPair[repeatInt, map[string]float64]{V: *p, U: map[string]float64{"w": 1}},
+			err:   differs("w"),
+		},
 		"different values at two depths": {
 			value: repeatPair[repeatInt, repeatPair[repeatInt, repeatString]]{
 				V: *p,
@@ -5158,6 +5258,13 @@ func TestEncoderInlineRepeatedKeys(t *testing.T) {
 		"equal entry of a sequence key": {
 			value:    repeatPair[yamlText, map[[1]string]int]{V: "? ['a']\n: 1", U: map[[1]string]int{{"a"}: 1}},
 			want:     "? ['a']: 1\n",
+			textOnly: true,
+		},
+		// The duplicate-key check of a decode reads two keys, but a decode into
+		// a map gives both one name and refuses the second.
+		"sequence key beside a string key with its text": {
+			value:    repeatPair[yamlText, map[string]int]{V: "? [a]\n: 1", U: map[string]int{"[a]": 2}},
+			want:     "? [a]: 1\n\"[a]\": 2\n",
 			textOnly: true,
 		},
 		"empty string in a sequence key": {
