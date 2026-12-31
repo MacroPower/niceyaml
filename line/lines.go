@@ -45,11 +45,9 @@ type Lines struct {
 //
 // NewLines cuts multiline tokens, such as block scalars and quoted
 // multiline strings, into one part per line. Each part is a token whose
-// Position describes its own line. The first part that holds the token's
-// text keeps the token's Column and Offset. Every other part names the
-// rune where the part starts. Every part keeps a reference to the original
-// token that NewLines cut it from, and [Lines.Tokens] returns those
-// original tokens.
+// Position describes its own line. Every part keeps a reference to the
+// original token that NewLines cut it from, and [Lines.Tokens] returns
+// those original tokens.
 //
 // NewLines skips nil tokens. It returns the zero Lines when tks does not
 // hold any other token.
@@ -505,21 +503,12 @@ func (ls Lines) Tokens() token.Tokens {
 	return result
 }
 
-// SliceLines splits r into one [position.Range] per line of the [Lines]
-// that it covers, and each range holds the columns of r on that line. A
-// range starts at the start column of r on the first line and at column 0
-// on every later one. It ends at the end column of r on the last line and
-// at [Line.Width] on every earlier one. The result is what
-// [View.AddOverlay] marks for r, so a caller that inspects or compares the
-// per-line ranges sees the columns that the lines hold.
-//
-// A range that ends at column 0 of a later line does not cover any column
-// of that line, as [position.Range.LastLine] counts it. A range that ends
-// before its start does not cover any line. SliceLines leaves out lines
-// outside the collection, columns before 0, and columns past the width of
-// a line. It returns a range only for a line on which r covers at least
-// one column. SliceLines returns nil when r does not cover a column of any
-// line.
+// SliceLines splits r into one [position.Range] for each line of the
+// [Lines] that holds columns of r. Each range holds the columns of r on
+// that line, clamped to the content. The result is what [View.AddOverlay]
+// marks for r, so a caller that inspects or compares the per-line ranges
+// sees the columns that the lines hold. SliceLines returns nil when r does
+// not cover a column of any line.
 func (ls Lines) SliceLines(r position.Range) position.Ranges {
 	var result position.Ranges
 
@@ -551,13 +540,10 @@ func (ls Lines) SliceLines(r position.Range) position.Ranges {
 // [Lines.TokenRanges] or [Lines.ContentRanges] to find every range that it
 // occupies. Treat it as read-only.
 //
-// The lexer bundles the indentation of a line into the token that ends on
-// the line before. A position in the indentation therefore resolves to the
-// token that follows it on the same line instead.
-//
-// TokenAt returns nil when the position is out of bounds or does not lie
-// in any token. It also returns nil for a position in the indentation when
-// the text of a token does not follow on the same line.
+// A position in the indentation of a line resolves to the token that
+// follows on the same line, or to nil when none follows. TokenAt also
+// returns nil when the position is out of bounds or does not lie in any
+// token.
 func (ls Lines) TokenAt(pos position.Position) *token.Token {
 	if pos.Line < 0 || pos.Line >= len(ls.lines) {
 		return nil
@@ -567,11 +553,9 @@ func (ls Lines) TokenAt(pos position.Position) *token.Token {
 }
 
 // TokenRanges returns the ranges that tk occupies, one per line where it
-// holds runes besides a line ending. A line where tk holds only a line
-// ending, such as a blank line that a block scalar keeps, does not
-// contribute a range. The lexer bundles the indentation of a line into the
-// token that ends on the line before. That token's range on the indented
-// line therefore covers the indentation alone.
+// holds runes besides a line ending. A range includes the spaces and tabs
+// that tk holds around its text, and [Lines.ContentRanges] leaves them
+// out.
 //
 // The token can be a lexer token, such as one that [Lines.TokenAt] or
 // [Lines.Tokens] returns. It can also be one of the per-line parts from

@@ -33,9 +33,7 @@ type Row struct {
 	// clipped line keeps the part of each segment that its windows hold,
 	// and each "..." is a segment of its own in [kind.UISeparator] without
 	// overlays. By default the printer draws every segment of a flagged
-	// line in the kind of its flag, the "..." included. A printer with
-	// [go.jacobcolvin.com/niceyaml/printer.WithFlagBlend] keeps the kind
-	// of each segment and tints it with the kind of the flag.
+	// line in the kind of its flag, the "..." included.
 	Segments []Segment
 	// Overlays are the overlays of the line, in the order that the caller
 	// added them, each on the columns of Content that show its columns. A

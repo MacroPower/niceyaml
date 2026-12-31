@@ -37,17 +37,13 @@ type Segment struct {
 	Kind kind.Kind
 	// Overlays are the overlays of the view that cover Cols, in the order
 	// that the caller added them. The printer applies them in that order
-	// over the style of Kind, or by default over [kind.GenericInserted] or
-	// [kind.GenericDeleted] on a line that carries [FlagInserted] or
-	// [FlagDeleted]. Where two overlays set the same property, the one
+	// over the style of Kind, or by default over the style of the flag on
+	// a flagged line. Where two overlays set the same property, the one
 	// that the caller added last thus wins. A blending overlay mixes its
 	// colors with the style under it instead, as [Overlay.Blend]
-	// describes. A printer with
-	// [go.jacobcolvin.com/niceyaml/printer.WithFlagBlend] keeps Kind on a
-	// flagged line and tints it with the kind of the flag before it
-	// applies these overlays. The slice belongs to the segment and holds
-	// copies of the view's overlays, so changing it does not change the
-	// view or the other segments.
+	// describes. The slice belongs to the segment and holds copies of the
+	// view's overlays, so changing it does not change the view or the
+	// other segments.
 	Overlays Overlays
 	// Cols are the columns of the line that the segment covers, counted in
 	// runes.
@@ -111,12 +107,8 @@ type Segment struct {
 // draws each segment in [kind.GenericInserted] or [kind.GenericDeleted] in
 // place of its Kind, with its overlays over that. The snippet reads
 // [View.Flag] for each line and does the same. A printer with
-// [go.jacobcolvin.com/niceyaml/printer.WithFlagBlend] keeps the Kind
-// instead and tints it with the diff kind. A renderer that matches it
-// keeps the token span and mixes the foreground of the diff kind into the
-// token color. It fills the span with the background of the diff kind and
-// applies each text attribute that the diff kind sets, such as bold. The
-// overlays apply over all of these. A renderer that writes the colors
+// [go.jacobcolvin.com/niceyaml/printer.WithFlagBlend] tints the style of
+// the Kind with the diff kind instead. A renderer that writes the colors
 // themselves, blends included, reads each segment with the style that the
 // printer draws it in from
 // [go.jacobcolvin.com/niceyaml/printer.Printer.Segments].

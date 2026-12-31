@@ -45,32 +45,21 @@ var tokenKinds = map[token.Type]kind.Kind{
 	token.UnknownType:        kind.GenericErrorUnknown,
 }
 
-// TokenKind returns the [kind.Kind] that the text of tk renders with. It
-// reads the kind from the [token.Type] of tk and from its neighbors in the
-// chain that it links into. A type without a kind of its own, such as a
-// space, and a nil token render as [kind.Text].
+// TokenKind returns the [kind.Kind] that the text of tk renders with. A
+// scalar before a colon renders as a mapping key, [kind.NameTag]. A nil
+// token renders as [kind.Text].
 //
-// A scalar, such as a plain or quoted string, a number, a bool, or a null,
-// reads as a mapping key, [kind.NameTag], when a colon follows it.
-// Comments between the scalar and the colon do not change the result.
-// Punctuation, tags, comments, and merge keys keep their own kinds before
-// a colon. A token directly after an anchor or an alias takes the kind of
-// that anchor or alias, so the name of "&base" renders as the "&" does.
-//
-// TokenKind reads a token of a whole stream, such as one from
-// [Lines.Tokens]. [Line.Kind] reads a token on a line instead. The chain
-// of such a token stops at the line boundary. Past the boundary, Line.Kind
-// reads the neighbors of the lexer token that the token is a part of. A
-// key whose colon sits on the next line therefore still reads as a key.
+// The kind depends on the tokens before and after tk, so pass a token of a
+// whole stream, such as one from [Lines.Tokens]. For a token on a line,
+// such as one from [Line.Tokens], use [Line.Kind].
 func TokenKind(tk *token.Token) kind.Kind {
 	return tokenKind(tk, nil)
 }
 
 // Kind returns the [kind.Kind] that the text of the token at idx renders
-// with, as [TokenKind] reads it. Where the chain of the line stops, Kind
-// reads the neighbors of the lexer token that the token is a part of.
-// [View.Segments] gives the content of the token this kind, and a renderer
-// styles the content with it. Kind panics if idx is out of range.
+// with, as [TokenKind] reads it. [View.Segments] gives the content of the
+// token this kind, and a renderer styles the content with it. Kind panics
+// if idx is out of range.
 func (l *Line) Kind(idx int) kind.Kind {
 	seg := l.segments[idx]
 

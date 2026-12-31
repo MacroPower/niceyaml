@@ -2040,6 +2040,25 @@ func TestLines_TokenRanges(t *testing.T) {
 	require.Len(t, quotedTks, 3)
 	require.Same(t, quotedTks[2], quoted.TokenAt(position.New(1, 0)))
 
+	// A block scalar with a blank line between its lines.
+	blankTks := tokens.Tokenize(stringtest.LinesLF(
+		"key: |",
+		"  a",
+		"",
+		"  b",
+	))
+	blank := line.NewLines(blankTks)
+	require.Equal(t, "  a\n\n  b\n", blankTks[len(blankTks)-1].Origin)
+
+	// A plain scalar that holds the indentation of the line after it.
+	indentedTks := tokens.Tokenize(stringtest.LinesLF(
+		"parent:",
+		"  child: x",
+		"  other: 1",
+	))
+	indented := line.NewLines(indentedTks)
+	require.Equal(t, " x\n  ", indentedTks[4].Origin)
+
 	// The ranges name indices in the collection, whatever the line numbers
 	// of the tokens.
 	tcs := map[string]struct {
@@ -2196,6 +2215,18 @@ func TestLines_TokenRanges(t *testing.T) {
 				yamltest.LineRange(2, 0, 4),
 			},
 			wantContent: position.Ranges{yamltest.LineRange(0, 3, 5), yamltest.LineRange(2, 2, 4)},
+		},
+		"line with only the line ending contributes no range": {
+			lines:       blank,
+			tk:          blankTks[len(blankTks)-1],
+			wantToken:   position.Ranges{yamltest.LineRange(1, 0, 3), yamltest.LineRange(3, 0, 3)},
+			wantContent: position.Ranges{yamltest.LineRange(1, 2, 3), yamltest.LineRange(3, 2, 3)},
+		},
+		"indentation of the next line is a range of its own": {
+			lines:       indented,
+			tk:          indentedTks[4],
+			wantToken:   position.Ranges{yamltest.LineRange(1, 8, 10), yamltest.LineRange(2, 0, 2)},
+			wantContent: position.Ranges{yamltest.LineRange(1, 9, 10)},
 		},
 	}
 

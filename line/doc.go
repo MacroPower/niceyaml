@@ -2,39 +2,11 @@
 //
 // # Token Splitting
 //
-// [NewLines] cuts [token.Tokens] into one [Line] per source line, and the
-// lines keep references to the original tokens. YAML tokens such as block
-// scalars and multiline strings can span several lines, but diffing and
-// printing work one line at a time.
-//
-// Consider this YAML input with a block scalar:
-//
-//	┌───────────────────────────┐
-//	│foo: |-                    │
-//	│  hello                    │
-//	│  world                    │
-//	└───────────────────────────┘
-//
-// The go-yaml lexer produces a single token for the content of the block
-// scalar. That token spans several lines:
-//
-//	┌──────┬────────────┬───────┐
-//	│String│MappingValue│Literal│
-//	├──────┴────────────┴───────┤
-//	│String                     │
-//	│                           │
-//	└───────────────────────────┘
-//
-// [NewLines] cuts the tokens at line boundaries, and every part keeps a
-// reference to its source token.
-//
-//	┌──────┬────────────┬───────┐
-//	│String│MappingValue│Literal│
-//	├──────┴────────────┴───────┤
-//	│String                     │
-//	├───────────────────────────┤
-//	│String                     │
-//	└───────────────────────────┘
+// [NewLines] cuts [token.Tokens] into one [Line] per source line. YAML
+// tokens such as block scalars and multiline strings can span several
+// lines, but diffing and printing work one line at a time. A token that
+// spans lines gets one part on each of them, and each part keeps a
+// reference to its original token.
 //
 // # Lines
 //
@@ -59,15 +31,9 @@
 //	ranges := lines.TokenRanges(tk)          // Every line with runes of the token.
 //	content := lines.ContentRanges(tk)       // The same without surrounding spaces and tabs.
 //
-// Each of these lookups finds its lines and its columns by a search, so it
-// does not read every token. A lookup in a document minified onto one line
-// thus takes about as long as in the same document with one value on each
-// line.
-//
-// [Lines.TokenRanges] and [Lines.ContentRanges] search by the offset of
-// the token, and they read the tokens that share that offset one by one.
-// Every token without a position counts at offset 0. A lookup among such
-// tokens thus takes time in proportion to their number.
+// Each of these lookups finds its lines and its columns by a search. A
+// lookup in a document minified onto one line thus takes about as long as
+// in the same document with one value on each line.
 //
 // [Lines.Tokens] reverses the split. A token that the split cut across
 // lines appears once in the result, which holds the lexer's original
@@ -92,10 +58,8 @@
 // bare CR. The column of that '\n' is thus always [Line.Width].
 //
 // [Line.Kind] returns the [kind.Kind] that the text of a token on the line
-// renders with. It reads the kind from the type of the token and from its
-// neighbors. A scalar before a colon is a mapping key, and the name after
-// an anchor takes the kind of the anchor. [TokenKind] reads the kind of a
-// token of a whole stream the same way.
+// renders with. A scalar before a colon renders as a mapping key.
+// [TokenKind] reads the kind of a token of a whole stream the same way.
 //
 // Every token that the package returns belongs to its line. Treat the
 // tokens as read-only, and call [token.Token.Clone] before you modify one.
@@ -118,10 +82,9 @@
 // in [kind.UIAnnotation].
 //
 // The Cols of an annotation name the columns of the line that it labels.
-// Below the line, a renderer draws a caret under each cell of those
-// columns, so a rune that takes two cells gets two carets. The content
-// follows the carets. [View.Annotate] labels a [position.Range], such as a
-// search match or the range of a node, and sets Cols from it:
+// Below the line, a renderer draws carets under those columns, and the
+// content follows the carets. [View.Annotate] labels a [position.Range],
+// such as a search match or the range of a node, and sets Cols from it:
 //
 //	view.Annotate(line.Annotation{
 //	    Content:   "missing required field",
@@ -129,11 +92,8 @@
 //	    Placement: line.Below,
 //	}, errorRange)
 //
-// A range that spans several lines gets an annotation on each line that it
-// covers, and the first of them carries the content. A range that does not
-// cover any column, such as the point of a diagnostic, gets one annotation
-// of zero width at its start. [View.AnnotateLine] adds an annotation to
-// one line with the Cols that the caller sets:
+// [View.AnnotateLine] adds an annotation to one line with the Cols that
+// the caller sets:
 //
 //	view.AnnotateLine(i, line.Annotation{
 //	    Content:   "Bestseller.",
@@ -197,12 +157,8 @@
 // lines that they hold.
 //
 // [View.String] renders a view as plain text, without escape sequences.
-// Each line follows its number. The annotations above it render on rows of
-// their own, one row for each kind. Below the line, each run of columns
-// that annotations of one kind label gets a row of its own. The row holds
-// carets under the run and the contents of those annotations after the
-// carets. A line that the view clips renders as its windows, with "..." in
-// place of each run of columns that they leave out.
+// Each line follows its number, and its annotations render on rows of
+// their own above and below it.
 //
 // A bar separates each number from its line, and the marker of an inserted
 // or a deleted line takes the place of the bar. The plain text of a diff
@@ -216,10 +172,6 @@
 //	//    3 | ports:
 //	//    4 |   - 80
 //	//    5 +   - 443
-//
-// View.String shows the flags and the annotations of a view but not its
-// overlays. A range thus shows in plain text only when an annotation
-// labels it.
 //
 // The plain text of View.String is the rendering that
 // [go.jacobcolvin.com/niceyaml.FormatError] prints for the excerpt of a

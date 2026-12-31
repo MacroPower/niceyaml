@@ -26,18 +26,9 @@ import (
 // the line. Treat the tokens as read-only, and call [token.Token.Clone]
 // before you modify one.
 //
-// [Line.TokenAt] searches the tokens by column, and [Line.Width] reads
-// only the last token, so neither walks the line. [Line.TokenSpan] and
-// [Line.ContentSpan] read the tokens of a short line one by one. On a
-// longer line, the first call of either builds an index of the tokens by
-// offset. TokenSpan and ContentSpan then read only the tokens at the
-// offset of their token. On the one line of a minified document, each
-// lookup thus takes about as long as on a short line.
-//
-// TokenSpan and ContentSpan read the tokens that share an offset in the
-// order of the line until one matches. Every token without a position
-// counts at offset 0. A lookup on a long line of such tokens thus takes
-// time in proportion to the number of tokens before the match.
+// A lookup of a column or a token does not read every token of a long
+// line. On the one line of a minified document, it takes about as long as
+// on a short line.
 //
 // The zero value is an empty line without a number. A side-by-side diff
 // uses it as the placeholder opposite an inserted or deleted line.

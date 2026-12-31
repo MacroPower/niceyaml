@@ -106,27 +106,18 @@ func annotationCol(col, width int) int {
 // renders as [kind.UIAnnotation].
 //
 // Cols names the columns of the line that the annotation labels. Below the
-// line, a renderer draws a caret under each cell of those columns, so a
-// rune that takes two cells gets two carets. The content follows the
-// carets, so it sits beside the run that it labels. A span that does not
-// cover any column of the content, such as an empty one, marks the one
-// column at its start. An annotation without content draws its carets
-// alone. Above the line, the content starts at the first column of Cols,
-// without carets.
+// line, a renderer draws a caret under each cell of those columns, and the
+// content follows the carets. A span that does not cover any column of the
+// content, such as an empty one, marks the one column at its start. An
+// annotation without content draws its carets alone. Above the line, the
+// content starts at the first column of Cols, without carets.
 //
 // An annotation of kind [kind.UISeparator] or [kind.UIHunkHeader] labels
-// the lines that a view holds and not a column of its line. The "..."
-// above a gap and the header above a diff hunk are such annotations, and
-// [Annotation.Marks] reports false for them. Below the line, a renderer
-// draws the content of such an annotation on a row after the caret rows,
-// from the first column and without carets.
-//
-// [View.Clip] does not center a window on such an annotation.
-// [View.Hunks], [go.jacobcolvin.com/niceyaml/diff.Result.HunksOf], and
-// [go.jacobcolvin.com/niceyaml/diff.Result.PaneHunksOf] do not form a hunk
-// around it. Each of the hunk methods drops the ones above a line before
-// it adds its own. So a separator or a header never states a gap or a
-// count that the result does not have.
+// the lines that a view holds and not a column of its line, so
+// [Annotation.Marks] reports false for it. The "..." above a gap and the
+// header above a diff hunk are such annotations. Below the line, a
+// renderer draws the content of such an annotation without carets, on a
+// row after the caret rows.
 //
 // To make a mark of your own look like a separator, give it a child of
 // [kind.UISeparator], such as kind.UISeparator.Child("mark"). The child
