@@ -596,7 +596,7 @@
  }
  
  // blockCollection reports whether n is a block mapping or a block
-@@ -1251,11 +1607,38 @@
+@@ -1251,11 +1607,40 @@
  //
  // The comment lines in above stand between the key and its colon, and
  // formatKey writes them after the key as formatAboveColon does.
@@ -622,7 +622,9 @@
 +		if i := strings.Index(text, ":"); i >= 0 {
 +			text = text[:i]
 +		}
-+		return text + "null"
++		// niceyaml: the text of an alias right before the empty key, as in
++		// "m: *a\n: 1", can end its line already.
++		return f.afterAlias(text) + "null"
 +	}
  	text := f.formatKeyText(n.Key)
  	if len(above) > 0 {

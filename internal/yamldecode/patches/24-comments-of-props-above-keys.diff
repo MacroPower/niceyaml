@@ -233,7 +233,7 @@
 @@ -8090,7 +8113,7 @@
  	name := f.propOrigin(n.Name.GetToken())
  	trimmed := strings.TrimRight(name, " \t\r\n")
- 	return f.origin(n.Start) + trimmed + " " + value + name[len(trimmed):] +
+ 	return start + trimmed + " " + value + name[len(trimmed):] +
 -		f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(null.Comment)
 +		f.formatCommentGroup(nameGroup(n)) + f.formatCommentGroup(null.Comment)
  }

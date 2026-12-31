@@ -330,7 +330,7 @@
  // others. Each group is nil when it holds no comment.
 @@ -2074,6 +2258,12 @@
  		}
- 		return leadingBlanks(f.origin(n.Start)) + text
+ 		return start + text
  	}
 +	if tag, ok := f.emptySequenceTag(n); ok {
 +		// The text of one item starts outside every flow collection, so

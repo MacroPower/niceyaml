@@ -1825,6 +1825,10 @@ func tagContent(tk *token.Token) bool {
 // document, those line breaks end the line of the alias, and the text of
 // the alias ends that line already. A block scalar with keep chomping
 // reads each extra line break as a line break of its value.
+//
+// Only the first text after the alias loses its line breaks. So a caller
+// takes the text of the first token of a node before the text of the
+// other tokens.
 func (f *Formatter) afterAlias(text string) string {
 	if !f.lineEnded || text == "" {
 		return text
@@ -5012,7 +5016,9 @@ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode)
 		if i := strings.Index(text, ":"); i >= 0 {
 			text = text[:i]
 		}
-		return text + "null"
+		// niceyaml: the text of an alias right before the empty key, as in
+		// "m: *a\n: 1", can end its line already.
+		return f.afterAlias(text) + "null"
 	}
 	if f.flow > 0 && isEmptyKey(n) {
 		// niceyaml: comment lines can stand before the colon of an empty
@@ -6080,13 +6086,14 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 			// customStringText after it, as in
 			// "&x !<tag:x,2000:int> \"\"". Go-yaml reads "&x null" as a
 			// null.
+			start := leadingBlanks(f.origin(n.Start))
 			text := f.anchorWithValue(anchor, null, f.customStringText(n))
 			if anchor.Start.Position.Line == n.Start.Position.Line {
 				// The anchor takes the column of the tag, so the key of
 				// "!!int  &x : 1" keeps its column in its mapping.
 				text = strings.TrimLeft(text, " \t")
 			}
-			return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) + text
+			return start + f.headComment(anchor.Comment, anchor.Start) + text
 		}
 	}
 	if anchor, ok := n.Value.(*ast.AnchorNode); ok && f.tagKeyBeforeBlockScalar(n) {
@@ -6126,6 +6133,7 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 			return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) +
 				f.anchorWithValue(anchor, anchor.Value.(*ast.NullNode), f.tagNullText(n))
 		}
+		start := leadingBlanks(f.origin(n.Start))
 		text := f.formatAnchor(anchor)
 		if anchor.Start.Position.Line == n.Start.Position.Line {
 			// niceyaml: the anchor takes the column of the tag, so the
@@ -6134,7 +6142,7 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 			// other keys of its mapping.
 			text = strings.TrimLeft(text, " \t")
 		}
-		return leadingBlanks(f.origin(n.Start)) + text
+		return start + text
 	}
 	if anchor, ok := n.Value.(*ast.AnchorNode); ok && f.spelledStringDefault(n) {
 		// niceyaml: the anchor holds the default value of the tag, and
@@ -8375,8 +8383,9 @@ func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
 		// also under a `?` after the anchor, as bareTagKeyBeforeColon
 		// describes. So the formatter writes the tag under a `?` without
 		// the anchor. The blanks before the anchor start the key.
+		start := leadingBlanks(f.origin(n.Start))
 		if text, ok := f.explicitKeyBeforeColon(tag); ok {
-			return leadingBlanks(f.origin(n.Start)) + strings.TrimLeft(text, " \t")
+			return start + strings.TrimLeft(text, " \t")
 		}
 	}
 	if f.anchoredKeyBeforeContinuedValue(n) {
@@ -8520,9 +8529,10 @@ func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
 // goes before the blanks after the name and before the comments of the
 // name and of the null.
 func (f *Formatter) anchorWithValue(n *ast.AnchorNode, null *ast.NullNode, value string) string {
+	start := f.origin(n.Start)
 	name := f.propOrigin(n.Name.GetToken())
 	trimmed := strings.TrimRight(name, " \t\r\n")
-	return f.origin(n.Start) + trimmed + " " + value + name[len(trimmed):] +
+	return start + trimmed + " " + value + name[len(trimmed):] +
 		f.formatCommentGroup(nameGroup(n)) + f.formatCommentGroup(null.Comment)
 }
 

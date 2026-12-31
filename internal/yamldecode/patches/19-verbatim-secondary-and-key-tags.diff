@@ -1121,7 +1121,7 @@
  			ret += f.formatMappingValue(value)
  			leave()
  		}
-@@ -3132,19 +3713,141 @@
+@@ -3132,20 +3713,142 @@
  // formatTag writes n with the comment lines above it, as headComment
  // writes them.
  func (f *Formatter) formatTag(n *ast.TagNode) string {
@@ -1259,16 +1259,17 @@
 -			// customStringText after it, as in "&x !!int \"\"". Go-yaml
 -			// reads "&x null" as a null, and it reads the "&" of
 -			// "!!int &x \"\"" as the string of the tag.
--			text := f.anchorWithValue(anchor, null, customStringText(n))
 +			// customStringText after it, as in
 +			// "&x !<tag:x,2000:int> \"\"". Go-yaml reads "&x null" as a
 +			// null.
+ 			start := leadingBlanks(f.origin(n.Start))
+-			text := f.anchorWithValue(anchor, null, customStringText(n))
 +			text := f.anchorWithValue(anchor, null, f.customStringText(n))
  			if anchor.Start.Position.Line == n.Start.Position.Line {
  				// The anchor takes the column of the tag, so the key of
  				// "!!int  &x : 1" keeps its column in its mapping.
 @@ -3153,6 +3856,18 @@
- 			return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) + text
+ 			return start + f.headComment(anchor.Comment, anchor.Start) + text
  		}
  	}
 +	if anchor, ok := n.Value.(*ast.AnchorNode); ok && f.tagKeyBeforeBlockScalar(n) {
@@ -1288,7 +1289,7 @@
  		// holds a null outside the tokens of the parse. The formatter
 @@ -3181,12 +3896,25 @@
  		}
- 		return leadingBlanks(f.origin(n.Start)) + text
+ 		return start + text
  	}
 +	if anchor, ok := n.Value.(*ast.AnchorNode); ok && f.spelledStringDefault(n) {
 +		// niceyaml: the anchor holds the default value of the tag, and
@@ -2815,7 +2816,7 @@
  		// The parser gives the null of an anchor alone the text " null".
  		// That text follows the comment of the anchor, so it starts the
  		// next line and joins the next entry. The formatter writes
-@@ -3977,6 +5892,31 @@
+@@ -3977,6 +5892,32 @@
  		// block collection too.
  		return f.anchorWithValue(n, null, "null")
  	}
@@ -2833,8 +2834,9 @@
 +		// also under a `?` after the anchor, as bareTagKeyBeforeColon
 +		// describes. So the formatter writes the tag under a `?` without
 +		// the anchor. The blanks before the anchor start the key.
++		start := leadingBlanks(f.origin(n.Start))
 +		if text, ok := f.explicitKeyBeforeColon(tag); ok {
-+			return leadingBlanks(f.origin(n.Start)) + strings.TrimLeft(text, " \t")
++			return start + strings.TrimLeft(text, " \t")
 +		}
 +	}
 +	if f.anchoredKeyBeforeContinuedValue(n) {

@@ -93,8 +93,8 @@
  // The single pair of a flow sequence can hold its colon on the line of
  // its explicit key, as in "[? a : b]". The text of that pair stands
 @@ -2736,7 +2780,12 @@
- 		}
- 		return text + "null"
+ 		// "m: *a\n: 1", can end its line already.
+ 		return f.afterAlias(text) + "null"
  	}
 -	text := f.formatKeyText(n.Key)
 +	text := f.formatAliasKeyText(n)

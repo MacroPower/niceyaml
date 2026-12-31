@@ -47399,7 +47399,9 @@ func TestDocument_Decode_TextOfColonAfterAlias(t *testing.T) {
 	// The text that a type gets writes an alias as the content of its
 	// anchor. That content can end its line right before a colon. The value
 	// then keeps the line break after the colon, and a comment keeps its
-	// place. The text reads as the document.
+	// place. An empty key after the alias does not add a line break, which a
+	// block scalar with keep chomping reads into its value. The text reads as
+	// the document.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -47442,7 +47444,39 @@ func TestDocument_Decode_TextOfColonAfterAlias(t *testing.T) {
 		},
 		"empty key after an alias": {
 			input: "k: &a 1\nm: *a\n:\n  - 2\n  - 3\n",
-			want:  "k: &a 1\nm: 1\n\nnull:\n  - 2\n  - 3\n",
+			want:  "k: &a 1\nm: 1\nnull:\n  - 2\n  - 3\n",
+		},
+		"empty key after an alias of a scalar with keep chomping": {
+			input: "k: &a |+\n  t\n\nm: *a\n: 2\n",
+			want:  "k: &a |+\n  t\n\nm: |+\n  t\n\nnull: 2\n",
+		},
+		"empty key after an alias and a blank line": {
+			input: "k: &a |+\n  t\n\nm: *a\n\n: 2\n",
+			want:  "k: &a |+\n  t\n\nm: |+\n  t\n\nnull: 2\n",
+		},
+		"empty key after an alias in a nested mapping": {
+			input: "k: &a |+\n  t\n\nv:\n  m: *a\n  : 2\n",
+			want:  "k: &a |+\n  t\n\nv:\n  m: |+\n    t\n\n  null: 2\n",
+		},
+		"empty key after an alias and a comment line": {
+			input: "k: &a |+\n  t\n\nm: *a\n# c\n: 2\n",
+			want:  "k: &a |+\n  t\n\nm: |+\n  t\n\n# c\nnull: 2\n",
+		},
+		"anchored empty key after an alias": {
+			input: "k: &a |+\n  t\n\nm: *a\n&b : 2\n",
+			want:  "k: &a |+\n  t\n\nm: |+\n  t\n\n&b null: 2\n",
+		},
+		"tagged and anchored empty key after an alias": {
+			input: "k: &a |+\n  t\n\nm: *a\n!!map &b : 2\n",
+			want:  "k: &a |+\n  t\n\nm: |+\n  t\n\n&b null : 2\n",
+		},
+		"anchored empty key under a custom tag after an alias": {
+			input: "%TAG !! tag:x,2000:\n---\nk: &a |+\n  t\n\nm: *a\n!!int &b : 2\n",
+			want:  "k: &a |+\n  t\n\nm: |+\n  t\n\n&b !<tag:x,2000:int> \"\" : 2\n",
+		},
+		"anchored and tagged empty key after an alias": {
+			input: "k: &a |+\n  t\n\nm: *a\n&b !t : 2\n",
+			want:  "k: &a |+\n  t\n\nm: |+\n  t\n\n? !t\n: 2\n",
 		},
 	}
 

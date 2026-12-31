@@ -350,7 +350,7 @@
  // splitCommentGroup splits the comments of g at tk. It returns a group of
  // the comments that come before tk in the document, and a group of the
  // others. Each group is nil when it holds no comment.
-@@ -2506,6 +2715,22 @@
+@@ -2506,6 +2715,23 @@
  
  // formatTagBody writes n without the comment lines above it.
  func (f *Formatter) formatTagBody(n *ast.TagNode) string {
@@ -361,19 +361,20 @@
 +			// customStringText after it, as in "&x !!int \"\"". Go-yaml
 +			// reads "&x null" as a null, and it reads the "&" of
 +			// "!!int &x \"\"" as the string of the tag.
++			start := leadingBlanks(f.origin(n.Start))
 +			text := f.anchorWithValue(anchor, null, customStringText(n))
 +			if anchor.Start.Position.Line == n.Start.Position.Line {
 +				// The anchor takes the column of the tag, so the key of
 +				// "!!int  &x : 1" keeps its column in its mapping.
 +				text = strings.TrimLeft(text, " \t")
 +			}
-+			return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) + text
++			return start + f.headComment(anchor.Comment, anchor.Start) + text
 +		}
 +	}
  	if anchor, ok := n.Value.(*ast.AnchorNode); ok && emptyAnchor(anchor) {
  		// An anchor alone after a tag other than a secondary scalar tag
  		// holds a null outside the tokens of the parse. The formatter
-@@ -2514,6 +2739,16 @@
+@@ -2514,7 +2739,17 @@
  		// "!t &x null" reads as the string "null". The formatter leaves
  		// out the tag, as formatTag does for a tag without content in a
  		// flow collection.
@@ -387,6 +388,7 @@
 +			return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) +
 +				f.anchorWithValue(anchor, anchor.Value.(*ast.NullNode), f.tagNullText(n))
 +		}
+ 		start := leadingBlanks(f.origin(n.Start))
  		text := f.formatAnchor(anchor)
  		if anchor.Start.Position.Line == n.Start.Position.Line {
  			// niceyaml: the anchor takes the column of the tag, so the
@@ -595,7 +597,7 @@
  		if text, ok := f.emptySequenceTag(tag); ok && !tagFirst {
  			// The "[]" after a "!!seq" or "!!omap" tag without content
  			// follows the tag, as formatTag writes it.
-@@ -3198,6 +3506,17 @@
+@@ -3198,6 +3506,18 @@
  	return liftedLines(anchor+comment+tagText+tagComment+lead) + props + " " + content
  }
  
@@ -604,9 +606,10 @@
 +// goes before the blanks after the name and before the comments of the
 +// name and of the null.
 +func (f *Formatter) anchorWithValue(n *ast.AnchorNode, null *ast.NullNode, value string) string {
++	start := f.origin(n.Start)
 +	name := f.propOrigin(n.Name.GetToken())
 +	trimmed := strings.TrimRight(name, " \t\r\n")
-+	return f.origin(n.Start) + trimmed + " " + value + name[len(trimmed):] +
++	return start + trimmed + " " + value + name[len(trimmed):] +
 +		f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(null.Comment)
 +}
 +

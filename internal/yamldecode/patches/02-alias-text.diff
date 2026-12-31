@@ -106,7 +106,7 @@
  func (f *Formatter) formatFile(file *ast.File) string {
  	if len(file.Docs) == 0 {
  		return ""
-@@ -340,10 +377,50 @@
+@@ -340,10 +377,54 @@
  	if tk == nil {
  		return ""
  	}
@@ -131,6 +131,10 @@
 +// document, those line breaks end the line of the alias, and the text of
 +// the alias ends that line already. A block scalar with keep chomping
 +// reads each extra line break as a line break of its value.
++//
++// Only the first text after the alias loses its line breaks. So a caller
++// takes the text of the first token of a node before the text of the
++// other tokens.
 +func (f *Formatter) afterAlias(text string) string {
 +	if !f.lineEnded || text == "" {
 +		return text

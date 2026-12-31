@@ -1131,8 +1131,8 @@
  	if f.flow == 0 && hasColon(n) && isEmptyKey(n) {
  		text := trimBreaks(f.tokenToOriginMap[n.Start], f.writtenBreaks(n.Start))
 @@ -3242,7 +3788,19 @@
- 		}
- 		return text + "null"
+ 		// "m: *a\n: 1", can end its line already.
+ 		return f.afterAlias(text) + "null"
  	}
 -	text := f.formatAliasKeyText(n)
 +	if f.flow > 0 && isEmptyKey(n) {

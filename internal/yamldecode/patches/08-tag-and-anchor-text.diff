@@ -147,7 +147,7 @@
  // formatKey writes the key of n without the comment of the key, which
  // follows the colon. The text of the key comes from formatKeyText. Under
  // the `?` of an explicit key in a block mapping, the key keeps the line
-@@ -1434,6 +1503,24 @@
+@@ -1434,6 +1503,25 @@
  }
  
  func (f *Formatter) formatTag(n *ast.TagNode) string {
@@ -159,6 +159,7 @@
 +		// "!t &x null" reads as the string "null". The formatter leaves
 +		// out the tag, as formatTag does for a tag without content in a
 +		// flow collection.
++		start := leadingBlanks(f.origin(n.Start))
 +		text := f.formatAnchor(anchor)
 +		if anchor.Start.Position.Line == n.Start.Position.Line {
 +			// niceyaml: the anchor takes the column of the tag, so the
@@ -167,7 +168,7 @@
 +			// other keys of its mapping.
 +			text = strings.TrimLeft(text, " \t")
 +		}
-+		return leadingBlanks(f.origin(n.Start)) + text
++		return start + text
 +	}
  	if f.flow > 0 {
  		// The parser keeps the value of a tag without content outside
