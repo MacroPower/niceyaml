@@ -1593,8 +1593,11 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // key, and only its later lines move right. Every other value keeps its
 // columns. A block after the "?" of a block mapping also prints as a
 // [movedValue] when its lines do not sit right of the "?". Its lines then
-// sit two columns right of the "?". A document as the value of a key
-// prints as its body, without the "---" and "..." markers.
+// sit two columns right of the "?".
+//
+// A program can put a document in a collection. A document that is the
+// value of a key or an entry of a sequence prints without the "---" and
+// "..." markers, as [documentValue] returns it.
 //
 // A program can also add an entry from any column to a block mapping, such
 // as an entry of another document. Every entry of a block mapping prints at
@@ -1627,10 +1630,11 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // such a string keeps its blank line.
 //
 // The copy holds a copy of each node that leads to such an alias, such a
-// key, such a comment, a block, such a string, such a null, or such an
-// entry. It also holds a copy of each entry above a [movedValue] and of
-// each entry that moves to the column of the first entry. It shares every
-// other node with node. The printable function does not change node.
+// key, such a comment, a block, such a string, such a null, such a
+// document, or such an entry. It also holds a copy of each entry above a
+// [movedValue] and of each entry that moves to the column of the first
+// entry. It shares every other node with node. The printable function does
+// not change node.
 func printable(node ast.Node) ast.Node {
 	keep := false
 	p, _ := printableNode(node, &keep, false, false)
@@ -1928,7 +1932,10 @@ func printableSequence(n *ast.SequenceNode, keep *bool, flow bool) (*ast.Sequenc
 			}
 		}
 
-		value, ok := printableNode(v, keep, false, flow || n.IsFlowStyle)
+		content, unwrapped := documentValue(v)
+		value, ok := printableNode(content, keep, false, flow || n.IsFlowStyle)
+		ok = ok || unwrapped
+
 		if !flow && !n.IsFlowStyle {
 			if entry, indented := indentEntry(value); indented {
 				value, ok = entry, true
@@ -1961,6 +1968,27 @@ func printableSequence(n *ast.SequenceNode, keep *bool, flow bool) (*ast.Sequenc
 	return &c, true
 }
 
+// documentValue returns the value of node and true when node is a document.
+// The value is the body of the document, or a null for a document that is
+// empty or holds only comments. DocumentValue returns node and false for
+// every other node. The go-yaml printer writes the "---" and "..." markers
+// of a document on lines of their own, and a collection cannot hold those
+// lines.
+func documentValue(node ast.Node) (ast.Node, bool) {
+	doc, ok := node.(*ast.DocumentNode)
+	if !ok || doc == nil {
+		return node, false
+	}
+
+	if _, comments := doc.Body.(*ast.CommentGroupNode); comments || astnode.IsNil(doc.Body) {
+		return ast.Null(token.New("null", "null", &token.Position{})), true
+	}
+
+	value, _ := documentValue(doc.Body)
+
+	return value, true
+}
+
 // printableEntry returns mv, or a copy of mv with its key and its value as
 // [printable] returns them. Keep has the meaning that [printableNode]
 // gives it, and flow reports whether mv sits in a flow collection. It also
@@ -1977,10 +2005,9 @@ func printableEntry(mv *ast.MappingValueNode, keep *bool, flow bool) (*ast.Mappi
 	// The ":" stands between a block in the key and the value.
 	*keep = false
 
-	value, valueCopied := printableNode(mv.Value, keep, false, flow)
-	if doc, ok := value.(*ast.DocumentNode); ok && !astnode.IsNil(doc.Body) {
-		value, valueCopied = doc.Body, true
-	}
+	content, unwrapped := documentValue(mv.Value)
+	value, valueCopied := printableNode(content, keep, false, flow)
+	valueCopied = valueCopied || unwrapped
 
 	k, ok := key.(ast.MapKeyNode)
 	if !ok {

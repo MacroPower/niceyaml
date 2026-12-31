@@ -6395,6 +6395,154 @@ func TestMarshal_valueLeftOfKeyAST(t *testing.T) {
 	}
 }
 
+// TestMarshal_documentInSequenceAST checks an encode of a document that a
+// program made an entry of a sequence. The encode writes the value of the
+// document without its markers and does not change the node.
+func TestMarshal_documentInSequenceAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		// Holds a sequence whose last entry the document replaces.
+		input string
+		value *ast.DocumentNode
+		want  string
+	}{
+		"start marker": {
+			input: "- 1\n- 2\n",
+			value: goYAMLDocument(t, "---\n3\n"),
+			want:  "- 1\n- 3\n",
+		},
+		"start marker in a flow sequence": {
+			input: "[1, 2]\n",
+			value: goYAMLDocument(t, "---\n3\n"),
+			want:  "[1, 3]\n",
+		},
+		"end marker": {
+			input: "- 1\n- 2\n",
+			value: goYAMLDocument(t, "3\n...\n"),
+			want:  "- 1\n- 3\n",
+		},
+		"end marker in a flow sequence": {
+			input: "[1, 2]\n",
+			value: goYAMLDocument(t, "3\n...\n"),
+			want:  "[1, 3]\n",
+		},
+		"mapping": {
+			input: "- 1\n- 2\n",
+			value: goYAMLDocument(t, "---\nb: 1\nc:\n  d: 2\n...\n"),
+			want:  "- 1\n- b: 1\n  c:\n    d: 2\n",
+		},
+		"sequence": {
+			input: "- 1\n- 2\n",
+			value: goYAMLDocument(t, "---\n- 3\n- 4\n"),
+			want:  "- 1\n- - 3\n  - 4\n",
+		},
+		"tagged mapping": {
+			input: "- 1\n- 2\n",
+			value: goYAMLDocument(t, "--- !t\nb: 1\nc: 2\n"),
+			want:  "- 1\n- !t\n  b: 1\n  c: 2\n",
+		},
+		"literal block": {
+			input: "- 1\n- 2\n",
+			value: goYAMLDocument(t, "--- |\n  p\n  q\n"),
+			want:  "- 1\n- |\n  p\n  q\n",
+		},
+		"literal block in a flow sequence": {
+			input: "[1, 2]\n",
+			value: goYAMLDocument(t, "--- |-\n  p\n  q\n"),
+			want:  "[1, \"p\\nq\"]\n",
+		},
+		"mapping below a block that keeps its line breaks": {
+			input: "- |+\n  x\n\n- 2\n",
+			value: goYAMLDocument(t, "---\n\nb: 1\n"),
+			want:  "- |+\n  x\n\n- b: 1\n",
+		},
+		"empty document": {
+			input: "- 1\n- 2\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "- 1\n- null\n",
+		},
+		"empty document in a flow sequence": {
+			input: "[1, 2]\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "[1, null]\n",
+		},
+		"document of comments in a flow sequence": {
+			input: "[1, 2]\n",
+			value: goYAMLDocument(t, "---\n# c\n"),
+			want:  "[1, null]\n",
+		},
+		"document in a document": {
+			input: "- 1\n- 2\n",
+			value: ast.Document(token.New("---", "---", &token.Position{}), goYAMLDocument(t, "---\n3\n")),
+			want:  "- 1\n- 3\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root := goYAMLBody(t, tc.input)
+
+			seq, ok := root.(*ast.SequenceNode)
+			require.True(t, ok)
+
+			seq.Values[len(seq.Values)-1] = tc.value
+
+			before := root.String()
+
+			assert.Equal(t, tc.want, mustEncode(t, root))
+			assert.Equal(t, before, root.String())
+		})
+	}
+}
+
+// TestMarshal_emptyDocumentValueAST checks an encode of a document without
+// a value that a program made the value of a key. The go-yaml printer panics
+// on a key with an empty document, so the test does not print the node.
+func TestMarshal_emptyDocumentValueAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		value *ast.DocumentNode
+		want  string
+	}{
+		"start marker": {
+			input: "a: 1\nb: 2\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "a: null\nb: 2\n",
+		},
+		"start marker in a flow mapping": {
+			input: "{a: 1, b: 2}\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "{a: null, b: 2}\n",
+		},
+		"comments in a flow mapping": {
+			input: "{a: 1, b: 2}\n",
+			value: goYAMLDocument(t, "# c\n"),
+			want:  "{a: null, b: 2}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root := goYAMLBody(t, tc.input)
+
+			mapping, ok := root.(*ast.MappingNode)
+			require.True(t, ok)
+
+			mapping.Values[0].Value = tc.value
+
+			assert.Equal(t, tc.want, mustEncode(t, root))
+			assert.Same(t, tc.value, mapping.Values[0].Value)
+		})
+	}
+}
+
 // TestMarshal_blockKeyAST checks an encode of a literal or folded block that
 // a program made a key. The encode writes the key as a string and does not
 // change the node.

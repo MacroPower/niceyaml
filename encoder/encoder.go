@@ -947,6 +947,11 @@ func newDocEncoder(c config) *docEncoder {
 // hold one. Encode writes the text of the block there as a string in
 // double quotes, as in "{a: \"p\\nq\"}".
 //
+// A program can also make a whole [*ast.DocumentNode] the value of a key or
+// an entry of a sequence in an AST node. Encode writes the body of the
+// document there, without the "---" and "..." markers. It writes null there
+// for a document that is empty or holds only comments.
+//
 // A program can add an entry from any column to a block mapping, such as an
 // entry of another document or of a flow mapping. Encode writes each entry
 // of a block mapping at the column of the first entry. So "- a: 1" with
