@@ -756,7 +756,9 @@ func invalidString(node ast.Node) (byte, bool) {
 //
 // The copy also holds the value of each document below node in place of the
 // document, as [documentValue] returns it. The null of an empty document
-// under a tag other than "!!str" and "!!binary" becomes an empty node.
+// under a tag other than "!!str" and "!!binary" becomes an empty node. Under
+// a tag or an anchor, the copy holds a mapping in place of a mapping entry
+// without a mapping, as [entryMapping] returns it.
 //
 // Flow reports whether node sits in a flow collection. Uncommented does not
 // change node.
@@ -812,13 +814,13 @@ func uncommented[T ast.Node](node T, flow bool) T {
 
 	case *ast.AnchorNode:
 		n.Name = uncommented(n.Name, flow)
-		n.Value = uncommented(documentValue(n.Value), flow)
+		n.Value = uncommented(entryMapping(documentValue(n.Value)), flow)
 
 	case *ast.AliasNode:
 		// The name of an alias holds the comment after the alias.
 		n.Value = uncommented(n.Value, flow)
 	case *ast.TagNode:
-		n.Value = uncommented(documentValue(n.Value), flow)
+		n.Value = uncommented(entryMapping(documentValue(n.Value)), flow)
 
 		// The null of an empty document does not have a text. A decode reads
 		// "!t null" as the string "null" and refuses "!!map null", but it
@@ -874,6 +876,23 @@ func documentValue(node ast.Node) ast.Node {
 
 		node = doc.Body
 	}
+}
+
+// entryMapping returns a mapping that holds only node when node is a mapping
+// entry, and node otherwise. A program can put an entry without a mapping
+// under a tag or an anchor. The go-yaml printer writes such an entry on the
+// line of the tag or the anchor, as in "&x b: 1". A decode reads the tag or
+// the anchor there as that of the key b. The printer writes a block mapping
+// on the line below, as in "&x\nb: 1".
+func entryMapping(node ast.Node) ast.Node {
+	mv, ok := node.(*ast.MappingValueNode)
+	if !ok {
+		return node
+	}
+
+	pos := *mv.Key.GetToken().Position
+
+	return ast.Mapping(token.MappingStart("{", &pos), mv.IsFlowStyle, mv)
 }
 
 // blockLines is a literal or folded block that prints as a literal block
@@ -1425,20 +1444,8 @@ func (n keyLine) String() string {
 // removes only spaces. A line that holds only spaces does not count,
 // because the printer empties a line that is not longer than the spaces
 // that it removes.
-//
-// The printer writes an [*ast.MappingValueNode] that stands without a
-// mapping on the line of the tag or the anchor, as in "!t a:". The lines
-// below then hold only the value of that entry. So an indentedEntry of such
-// a node also counts the column of the key. Without that column, the
-// printer moves the value to the column of its key.
 type indentedEntry struct {
 	ast.Node
-
-	// Holds the number of spaces before the key of a mapping entry without
-	// a mapping. It is 0 for every other entry.
-	column int
-	// Reports whether the entry holds a mapping entry without a mapping.
-	bare bool
 }
 
 // String implements [ast.Node].
@@ -1446,12 +1453,7 @@ func (n indentedEntry) String() string {
 	text := n.Node.String()
 	_, lines, _ := strings.Cut(text, "\n")
 
-	indent := len(lines)
-	if n.bare {
-		indent = n.column
-	}
-
-	return strings.Repeat(" ", leftmost(text, indent)) + text
+	return strings.Repeat(" ", leftmost(text, len(lines))) + text
 }
 
 // Type implements [ast.Node]. For an entry of type [ast.LiteralType], the
@@ -1471,12 +1473,7 @@ func indentEntry(value ast.Node) (ast.Node, bool) {
 		return value, false
 	}
 
-	entry := indentedEntry{Node: value}
-	if mv, ok := inner.(*ast.MappingValueNode); ok && blockCollection(mv) {
-		entry.column, entry.bare = blockColumn(mv), true
-	}
-
-	return entry, true
+	return indentedEntry{Node: value}, true
 }
 
 // movedValue is a value that prints with spaces added before each line
@@ -1722,8 +1719,7 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // and the printer writes the null as "null". Each entry of a block
 // sequence that holds a literal or folded block, a tag, or an anchor
 // prints as an [indentedEntry]. The leftmost line with content below the
-// first line of the entry then sits two columns right of the "-", except
-// below a mapping entry without a mapping, as [indentedEntry] describes.
+// first line of the entry then sits two columns right of the "-".
 //
 // A program can give a key of a block mapping a value whose lines do not
 // sit right of the key, such as a node of another document. When such a
@@ -2303,16 +2299,9 @@ func printableEntry(mv *ast.MappingValueNode, keep *bool, flow bool) (*ast.Mappi
 // flow collection of more than one line as a key. The "?" sits at the place
 // of the key, and it links to the token before the key. MarkedKey returns
 // every other key as it is.
-//
-// MarkedKey also returns key when the tag or the anchor stands on a mapping
-// entry without a mapping. The printer writes such an entry on the line of
-// its tag or anchor. After a "?", the text then reads back with the tag or
-// the anchor on the key of the entry. Without the "?", a decode refuses
-// most of these texts, such as "!t b: 1: 2".
 func markedKey(key ast.MapKeyNode) ast.MapKeyNode {
 	inner := propsValue(key)
-	if _, entry := inner.(*ast.MappingValueNode); entry || !collection(inner) ||
-		!blockCollection(inner) && !strings.Contains(key.String(), "\n") {
+	if !collection(inner) || !blockCollection(inner) && !strings.Contains(key.String(), "\n") {
 		return key
 	}
 

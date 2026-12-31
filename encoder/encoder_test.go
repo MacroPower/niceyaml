@@ -6180,8 +6180,8 @@ func TestMarshal_propertiesInSequence(t *testing.T) {
 
 // TestMarshal_propertiesInSequenceBareEntry checks that an encode keeps the
 // value of a mapping entry under its key when the entry stands without a
-// mapping under a tag or an anchor in a sequence. The printer writes such an
-// entry on the line of the tag or the anchor.
+// mapping under a tag or an anchor in a sequence. The encode writes the entry
+// as a mapping below the tag or the anchor.
 func TestMarshal_propertiesInSequenceBareEntry(t *testing.T) {
 	t.Parallel()
 
@@ -6193,27 +6193,27 @@ func TestMarshal_propertiesInSequenceBareEntry(t *testing.T) {
 	}{
 		"tag": {
 			input: "- !t\n  a:\n    b: 1\n",
-			want:  "- !t a:\n    b: 1\n",
+			want:  "- !t\n  a:\n    b: 1\n",
 		},
 		"anchor": {
 			input: "- &x\n  a:\n    b: 1\n    c: 2\n",
-			want:  "- &x a:\n    b: 1\n    c: 2\n",
+			want:  "- &x\n  a:\n    b: 1\n    c: 2\n",
 		},
 		"tag and anchor": {
 			input: "- !t &x\n  a:\n    b: 1\n",
-			want:  "- !t &x a:\n    b: 1\n",
+			want:  "- !t &x\n  a:\n    b: 1\n",
 		},
 		"right of the dash": {
 			input: "- !t\n      a:\n        b: 1\n",
-			want:  "- !t a:\n    b: 1\n",
+			want:  "- !t\n  a:\n    b: 1\n",
 		},
 		"block scalar": {
 			input: "- !t\n  a: |\n    x\n    y\n",
-			want:  "- !t a: |\n    x\n    y\n",
+			want:  "- !t\n  a: |\n    x\n    y\n",
 		},
 		"block scalar with an indentation indicator": {
 			input: "- !t\n  a: |2\n      x\n    y\n",
-			want:  "- !t a: \"  x\\ny\\n\"\n",
+			want:  "- !t\n  a: \"  x\\ny\\n\"\n",
 		},
 	}
 
@@ -6245,7 +6245,7 @@ func TestMarshal_propertiesInSequenceBareEntry(t *testing.T) {
 
 		tag.Value = item
 
-		assert.Equal(t, "- !t a:\n    b: 1\n", mustEncode(t, seq))
+		assert.Equal(t, "- !t\n  a:\n    b: 1\n", mustEncode(t, seq))
 	})
 
 	// The value of the entry comes from another document, so its lines can
@@ -6259,47 +6259,47 @@ func TestMarshal_propertiesInSequenceBareEntry(t *testing.T) {
 		"mapping at the column of the key": {
 			input: "- !t\n  a: 1\n",
 			value: "z:\n  b: 1\n",
-			want:  "- !t a:\n    b: 1\n",
+			want:  "- !t\n  a:\n    b: 1\n",
 		},
 		"mapping left of the key": {
 			input: "- !t\n      a: 1\n",
 			value: "z:\n    b: 1\n    c: 2\n",
-			want:  "- !t a:\n    b: 1\n    c: 2\n",
+			want:  "- !t\n  a:\n    b: 1\n    c: 2\n",
 		},
 		"mapping left of the key under an anchor": {
 			input: "- &x\n    a: 1\n",
 			value: "z:\n b: 1\n",
-			want:  "- &x a:\n    b: 1\n",
+			want:  "- &x\n  a:\n    b: 1\n",
 		},
 		"sequence at the first column": {
 			input: "- !t\n  a: 1\n",
 			value: "z:\n- 1\n- 2\n",
-			want:  "- !t a:\n    - 1\n    - 2\n",
+			want:  "- !t\n  a:\n    - 1\n    - 2\n",
 		},
 		"block scalar at the column of the key": {
 			input: "- !t\n  a: 1\n",
 			value: "z: |\n  x\n  y\n",
-			want:  "- !t a: |\n    x\n    y\n",
+			want:  "- !t\n  a: |\n    x\n    y\n",
 		},
 		"block scalar with the indicator 1": {
 			input: "- !t\n  a: 1\n",
 			value: "z: |1\n   x\n  y\n",
-			want:  "- !t a: \"  x\\n y\\n\"\n",
+			want:  "- !t\n  a: \"  x\\n y\\n\"\n",
 		},
 		"block scalar with the indicator 2": {
 			input: "- !t\n  a: 1\n",
 			value: "z: |2\n    x\n  y\n",
-			want:  "- !t a: \"  x\\ny\\n\"\n",
+			want:  "- !t\n  a: \"  x\\ny\\n\"\n",
 		},
 		"block scalar with the indicator 2 and no leading spaces": {
 			input: "- !t\n  a: 1\n",
 			value: "z: |2\n  x\n  y\n",
-			want:  "- !t a: |\n    x\n    y\n",
+			want:  "- !t\n  a: |\n    x\n    y\n",
 		},
 		"tagged block scalar with an indicator": {
 			input: "- !t\n  a: 1\n",
 			value: "z: !u |2-\n    x\n  y\n",
-			want:  "- !t a: !u \"  x\\ny\"\n",
+			want:  "- !t\n  a: !u \"  x\\ny\"\n",
 		},
 	}
 
@@ -7129,21 +7129,99 @@ func TestMarshal_nodeWithoutPositionAST(t *testing.T) {
 	}
 }
 
-// TestMarshal_entryInMarkedKeyAST checks that an encode refuses the mapping
-// entry "b: 1", without a mapping, under the tag or the anchor of a key. The
-// printer writes the entry on the line of the tag or the anchor, which then
-// belongs to the key of the entry.
-func TestMarshal_entryInMarkedKeyAST(t *testing.T) {
+// TestMarshal_entryUnderPropertiesAST checks an encode of a mapping entry
+// that a program put without a mapping under a tag or an anchor. The encode
+// writes a mapping there, so the tag or the anchor does not move to the key
+// of the entry. It does not change the node.
+func TestMarshal_entryUnderPropertiesAST(t *testing.T) {
 	t.Parallel()
 
 	tcs := map[string]struct {
+		// Holds a 1 under a tag or an anchor, which the entry replaces.
 		input string
+		// Holds a mapping whose first entry replaces the 1.
+		entry string
+		want  string
 	}{
-		"tag": {
-			input: "!t 1 : 2\n",
+		"anchor in a sequence": {
+			input: "- &x 1\n- *x\n",
+			entry: "b: 1\n",
+			want:  "- &x\n  b: 1\n- *x\n",
 		},
-		"anchor": {
+		"tag in a sequence": {
+			input: "- !t 1\n- 2\n",
+			entry: "b: 1\n",
+			want:  "- !t\n  b: 1\n- 2\n",
+		},
+		"tag at the root": {
+			input: "!t 1\n",
+			entry: "b: 1\n",
+			want:  "!t\nb: 1\n",
+		},
+		"anchor under a tag at the root": {
+			input: "!t &x 1\n",
+			entry: "b: 1\n",
+			want:  "!t &x\nb: 1\n",
+		},
+		"tag of a value": {
+			input: "a: !t 1\nc: 2\n",
+			entry: "b: 1\n",
+			want:  "a: !t\n  b: 1\nc: 2\n",
+		},
+		"anchor in a flow sequence": {
+			input: "[&x 1, *x]\n",
+			entry: "b: 1\n",
+			want:  "[&x {b: 1}, *x]\n",
+		},
+		"anchor of an explicit key": {
+			input: "? &x 1\n: 2\nz: *x\n",
+			entry: "b: 1\n",
+			want:  "? &x\n  b: 1\n: 2\nz: *x\n",
+		},
+		"tag of an explicit key": {
+			input: "? !t 1\n: 2\n",
+			entry: "b: 1\n",
+			want:  "? !t\n  b: 1\n: 2\n",
+		},
+		"tag of a key": {
+			input: "!t 1 : 2\n",
+			entry: "b: 1\n",
+			want:  "? !t\n  b: 1\n: 2\n",
+		},
+		"anchor of a key": {
 			input: "&x 1 : 2\nz: *x\n",
+			entry: "b: 1\n",
+			want:  "? &x\n  b: 1\n: 2\nz: *x\n",
+		},
+		"sequence in the entry of a tagged key": {
+			input: "!t 1 : 2\n",
+			entry: "b:\n- 1\n",
+			want:  "? !t\n  b:\n  - 1\n: 2\n",
+		},
+		"empty value in the entry of a tagged key": {
+			input: "!t 1 : 2\n",
+			entry: "b:\n",
+			want:  "? !t\n  b:\n: 2\n",
+		},
+		"empty value in the entry of an anchored key": {
+			input: "&x 1 : 2\nz: *x\n",
+			entry: "b:\n",
+			want:  "? &x\n  b:\n: 2\nz: *x\n",
+		},
+		"literal block in the entry of a tagged key": {
+			input: "!t 1 : 2\n",
+			entry: "b: |\n  x\n",
+			want:  "? !t\n  b: |\n    x\n: 2\n",
+		},
+		"folded block in the entry of a tagged key": {
+			input: "!t 1 : 2\n",
+			entry: "b: >-\n  x\n",
+			want:  "? !t\n  b: x\n: 2\n",
+		},
+		"tag of a key in a flow mapping": {
+			input: "{!t 1 : 2}\n",
+			entry: "b: 1\n",
+			want:  "{? !t {b: 1}: 2}\n",
 		},
 	}
 
@@ -7153,23 +7231,33 @@ func TestMarshal_entryInMarkedKeyAST(t *testing.T) {
 
 			root := goYAMLBody(t, tc.input)
 
-			mapping, ok := root.(*ast.MappingNode)
+			mapping, ok := goYAMLBody(t, tc.entry).(*ast.MappingNode)
 			require.True(t, ok)
 
-			inner, ok := goYAMLBody(t, "b: 1\n").(*ast.MappingNode)
-			require.True(t, ok)
+			entry := mapping.Values[0]
 
-			switch key := mapping.Values[0].Key.(type) {
-			case *ast.TagNode:
-				key.Value = inner.Values[0]
-			case *ast.AnchorNode:
-				key.Value = inner.Values[0]
-			default:
-				require.Failf(t, "unexpected key", "%T", key)
-			}
+			var held *ast.Node
 
-			_, err := encoder.Marshal(t.Context(), root)
-			require.ErrorIs(t, err, encoder.ErrEncode)
+			astnode.Inspect(root, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.TagNode:
+					held = &n.Value
+				case *ast.AnchorNode:
+					held = &n.Value
+				}
+
+				return true
+			})
+
+			require.NotNil(t, held)
+
+			*held = entry
+
+			before := root.String()
+
+			assert.Equal(t, tc.want, mustEncode(t, root))
+			assert.Equal(t, before, root.String())
+			assert.Same(t, entry, *held)
 		})
 	}
 }

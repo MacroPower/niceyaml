@@ -945,10 +945,11 @@ func newDocEncoder(c config) *docEncoder {
 // later lines of a flow collection. A block sequence can sit at the column
 // of the "?". A program can put a block collection, or a flow collection of
 // more than one line, under a tag or an anchor of a key without a "?".
-// Encode writes the "?" of such a key, as in "? !t\n  b: 1\n: c". It does
-// not write a "?" for a lone [*ast.MappingValueNode] under the tag or the
-// anchor of such a key in a block mapping. That encode fails, or it writes
-// the tag or the anchor on the key of the entry.
+// Encode writes the "?" of such a key, as in "? !t\n  b: 1\n: c".
+//
+// A program can also put an [*ast.MappingValueNode] without a mapping under
+// a tag or an anchor. Encode writes the mapping that holds only that entry
+// there, as in "- &x\n  b: 1". So an alias of the anchor reads the mapping.
 //
 // A program can also put a block scalar in a flow collection, which cannot
 // hold one. Encode writes the text of the block there as a string in
