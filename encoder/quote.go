@@ -1537,15 +1537,44 @@ func parentIndent(header *token.Token) (int, bool) {
 		return parent.Position.Column - 1, true
 	}
 
-	// The go-yaml scanner also counts a tab in a plain key in the indentation
-	// number of the key. When the line has the text token of an empty block,
-	// the number of that token does not include the tab.
-	spaces := first.Position.IndentNum
-	if prev := first.Prev; prev != nil && prev.Position != nil && prev.Position.Line == first.Position.Line {
-		spaces = prev.Position.IndentNum
+	// The go-yaml scanner counts tabs of a plain key in the offset of the key.
+	// It also counts them in the indentation number of the key, but not in
+	// that of a token before the key.
+	spaces := first.Position.IndentNum + parent.Position.Offset - first.Position.Offset
+	if parent == holder.Prev {
+		spaces -= keyTabs(parent, holder)
 	}
 
-	return spaces + parent.Position.Offset - first.Position.Offset, true
+	return max(spaces, 0), true
+}
+
+// keyTabs returns the number of tabs that the go-yaml scanner adds to the
+// offset of key, the token before the ":" that is delim. The scanner makes
+// the token of a plain key when it reads the ":". The offset of the key is
+// then the offset of the ":" less the length of the text of the key. That
+// text lacks most tabs in the key and before the ":". So the offset of "a" in
+// "a\t: 1" is one too high. The text holds a tab only when the tab sits at or
+// left of the column of the last "-", "?", or scalar key before this key.
+// Such a tab does not change the offset of the key.
+//
+// The origin of the key holds every tab. So keyTabs returns the difference
+// between the length of the origin and the distance of the two offsets. A
+// negative difference, or one larger than the number of tabs in the origin,
+// shows that a program replaced the origin. KeyTabs then returns 0. It also
+// returns 0 for a key that is not a plain scalar.
+func keyTabs(key, delim *token.Token) int {
+	if key.Indicator != token.NotIndicator {
+		return 0
+	}
+
+	text := strings.TrimLeft(key.Origin, " \t\r\n")
+	tabs := utf8.RuneCountInString(text) - (delim.Position.Offset - key.Position.Offset)
+
+	if tabs > strings.Count(text, "\t") {
+		return 0
+	}
+
+	return max(tabs, 0)
 }
 
 // hidesLine reports whether the token of an empty node hides the start of

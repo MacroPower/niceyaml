@@ -5399,6 +5399,26 @@ func TestMarshal_blockSpaceLineAST(t *testing.T) {
 			input: "c: |3-\n \na\t: |1-\n   \n",
 			want:  "c: \"\"\na: \"  \"\n",
 		},
+		"only spaces below a plain key with a tab with the strip indicator": {
+			input: "a\t: |1-\n   \n",
+			want:  "a: \"  \"\n",
+		},
+		"only spaces below a plain key with a tab in a mapping": {
+			input: "a:\n   b\t: |1-\n      \n",
+			want:  "a:\n   b: \"  \"\n",
+		},
+		"only spaces below a plain key with a tab in a sequence entry": {
+			input: "- a\t: |1-\n     \n",
+			want:  "- a: \"  \"\n",
+		},
+		"only spaces below a plain key with a tab at the column of the key above": {
+			input: "-   &x !!str a1\t:\n    a2\t: |-1\n          \n",
+			want:  "- &x !!str a1:\n  a2: \"     \"\n",
+		},
+		"only spaces below a key with an anchor and a tab in a sequence entry": {
+			input: "- &x a\t: |1-\n         \n",
+			want:  "- &x a: \"      \"\n",
+		},
 		"only spaces in an explicit key": {
 			input: "? |2-\n    \n",
 			want:  "\"  \":\n",
@@ -5686,6 +5706,82 @@ func TestMarshal_blockSpaceLineEmptyKeyAST(t *testing.T) {
 			blocks := ast.Filter(ast.LiteralType, f.Docs[0].Body)
 			require.Len(t, blocks, 1)
 			assert.Equal(t, tc.want, mustEncode(t, blocks[0]))
+		})
+	}
+}
+
+// TestMarshal_blockSpaceLineRenamedKeyAST checks an encode of a block of only
+// spaces that go-yaml parsed below a key, after a program gives the key another
+// name. The length of the new name does not change the value.
+func TestMarshal_blockSpaceLineRenamedKeyAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input  string
+		origin string
+		want   string
+	}{
+		"longer name": {
+			input:  "a: |1-\n   \n",
+			origin: "longer",
+			want:   "longer: \"  \"\n",
+		},
+		"longer name with tabs": {
+			input:  "a: |1-\n   \n",
+			origin: "longer\t\t\t",
+			want:   "longer: \"  \"\n",
+		},
+		"longer name in a sequence entry": {
+			input:  "- a: |1-\n     \n",
+			origin: "longer",
+			want:   "- longer: \"  \"\n",
+		},
+		"longer name with a tab in a sequence entry": {
+			input:  "- a: |1-\n     \n",
+			origin: "longer\t",
+			want:   "- longer: \"  \"\n",
+		},
+		"name of the same length with tabs": {
+			input:  "abcdef: |1-\n   \n",
+			origin: "longer\t\t\t",
+			want:   "longer: \"  \"\n",
+		},
+		"shorter name": {
+			input:  "the longest: |1-\n   \n",
+			origin: "longer",
+			want:   "longer: \"  \"\n",
+		},
+		"quoted name with a tab in a sequence entry": {
+			input:  "- \"abcdef\": |1-\n     \n",
+			origin: "\"longer\t\"",
+			want:   "- \"longer\": \"  \"\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			body := goYAMLBody(t, tc.input)
+
+			var key *ast.StringNode
+
+			astnode.Inspect(body, func(n ast.Node) bool {
+				if mv, ok := n.(*ast.MappingValueNode); ok {
+					key, ok = mv.Key.(*ast.StringNode)
+					require.True(t, ok)
+				}
+
+				return true
+			})
+
+			require.NotNil(t, key)
+
+			key.Value = "longer"
+			key.Token.Value = "longer"
+			key.Token.Origin = tc.origin
+
+			assert.Equal(t, tc.want, mustEncode(t, body))
 		})
 	}
 }
@@ -6475,6 +6571,10 @@ func TestMarshal_blockMovedSpaceLineAST(t *testing.T) {
 		"quoted key with a tag and a tab in an explicit key": {
 			input: "k:\n  ? !t \"q\tz\": |+1\n   \n",
 			want:  "k:\n  !t \"q\\tz\": \"\\n\"\n",
+		},
+		"plain key with tabs in it and after it": {
+			input: "é\tb \t\t: |2-\n     \n",
+			want:  "éb: \"   \"\n",
 		},
 		"key after an empty block key": {
 			input:    "? |1\n\n: a: |1\n     \n",
