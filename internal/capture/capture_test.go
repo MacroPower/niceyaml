@@ -45,8 +45,8 @@ func TestRun(t *testing.T) {
 func TestReraise(t *testing.T) {
 	t.Parallel()
 
-	// Run captures whatever Reraise raises, so a Reraise that raises
-	// nothing comes back as nil.
+	// Run captures what Reraise raises, so want is nil for each err that
+	// Reraise returns for.
 	tcs := map[string]struct {
 		err  error
 		want error

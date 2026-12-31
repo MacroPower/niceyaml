@@ -28,12 +28,13 @@ import (
 var ErrGoexit = errors.New("runtime.Goexit called")
 
 // PanicError is the error that [Run] returns when its function panics.
-// Value holds the value that the function passed to panic.
+// Value holds the value that recover returns for the panic. For a panic
+// of the Go runtime, such as a nil dereference, it is a [runtime.Error].
 type PanicError struct {
 	Value any
 }
 
-// Error implements error.
+// Error returns the text "panic: " and the panic value.
 func (p *PanicError) Error() string {
 	return fmt.Sprintf("panic: %v", p.Value)
 }
@@ -44,9 +45,9 @@ func (p *PanicError) Error() string {
 // returns [ErrGoexit]. In both cases the goroutine that called Run keeps
 // running.
 func Run(fn func() error) error {
-	// A call to runtime.Goexit skips the assignment of fn's result, and
-	// recover returns nil while it unwinds the goroutine, so err keeps
-	// this value only when fn called runtime.Goexit.
+	// When fn calls runtime.Goexit, the goroutine ends before it assigns
+	// the result of fn to err, and recover returns nil. So err keeps this
+	// value only after such a call.
 	err := ErrGoexit
 	done := make(chan struct{})
 
@@ -71,8 +72,8 @@ func Run(fn func() error) error {
 // [runtime.Goexit] for [ErrGoexit]. It returns for any other error, and
 // for nil.
 //
-// Reraise matches err itself and ignores the errors that err wraps, so a
-// wrapped report of a past failure stays an ordinary error.
+// Reraise matches err itself and ignores the errors that err wraps, so it
+// also returns for a wrapped report of a past failure.
 func Reraise(err error) {
 	//nolint:errorlint // Only the error Run returned counts, not one wrapping it.
 	if pe, ok := err.(*PanicError); ok {
