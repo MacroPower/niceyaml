@@ -120,6 +120,12 @@
 // without an error. So the text writes a "!!binary" scalar whose value holds a
 // space or a tab in double quotes and without its white space, as in
 // "!!binary \"aGk=\"" for "!!binary >-\n  aG\n  k=".
+// Go-yaml reads the string of a quoted scalar or a block scalar under "!!int" or
+// "!!float" as a decimal number, and it drops the error of any other string. It
+// reads "!!int \"0x10\"" as 0 and "!!int \"017\"" as 17. So the text writes a
+// hexadecimal, octal, or binary number there without quotes, as in "!!int 0x10"
+// for "!!int \"0x10\"". It does the same for an infinity, a NaN, and a number
+// that holds "_".
 // Go-yaml reads a CRLF between quotes as two line breaks, so it reads "a\nb"
 // where a document holds "a b". So the text writes "\n" for each line break in
 // a quoted scalar, as in "'a\n  b'" for "'a\r\n  b'". Go-yaml reads

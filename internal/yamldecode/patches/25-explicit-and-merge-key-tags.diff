@@ -41,7 +41,7 @@
 @@ -970,7 +975,9 @@
  // block scalar that the formatter writes with its header. It returns that
  // scalar. It reports false for a scalar that writtenQuoted reports, and for
- // one under a binary tag that spacedBase64 reports. The text of such a scalar
+ // one under a tag that taggedText reports. The text of such a scalar
 -// does not hold a header or content lines.
 +// does not hold a header or content lines. It does not tell whether node
 +// is the node of an explicit key. The formatter writes that scalar without a
@@ -92,7 +92,7 @@
 +//
  // The formatter writes a scalar under a binary tag that spacedBase64 reports
  // in double quotes too, as in "!!binary \"aGk=\"" for "!!binary >-\n  aG\n  k=".
- // The field quoted then holds the header, so origin writes the quotes.
+ // It writes a number that quotedNumber reports without quotes, as in
 @@ -1827,9 +1844,11 @@
  	}
  	header := f.origin(n.Start)

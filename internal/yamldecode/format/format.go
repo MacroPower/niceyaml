@@ -593,9 +593,9 @@ type Formatter struct {
 	// quoted is the token of the plain scalar that origin writes
 	// double-quoted, as quotedScalar or indicatorScalar reports it. It is
 	// also the token of a string, or the header of a block scalar, that
-	// spacedBase64 reports under a binary tag.
+	// quotedText takes the place of.
 	quoted *token.Token
-	// quotedText is the text that spacedBase64 returns for the scalar of
+	// quotedText is the text that taggedText returns for the scalar of
 	// quoted. It is empty when origin quotes the value of quoted.
 	quotedText string
 }
@@ -1193,7 +1193,7 @@ func (f *Formatter) pairText(n *ast.MappingValueNode, before, after string) stri
 // blockScalarOf reports whether node, past its anchors and tags, is a
 // block scalar that the formatter writes with its header. It returns that
 // scalar. It reports false for a scalar that writtenQuoted reports, and for
-// one under a binary tag that spacedBase64 reports. The text of such a scalar
+// one under a tag that taggedText reports. The text of such a scalar
 // does not hold a header or content lines. It does not tell whether node
 // is the node of an explicit key. The formatter writes that scalar without a
 // header too, as keyLiteral describes.
@@ -1204,10 +1204,8 @@ func blockScalarOf(node ast.Node) (*ast.LiteralNode, bool) {
 			continue
 		}
 		if tag, ok := node.(*ast.TagNode); ok {
-			if binaryTag(tag) {
-				if _, spaced := spacedBase64(nodeUnderProps(tag)); spaced {
-					return nil, false
-				}
+			if _, ok := taggedText(tag); ok {
+				return nil, false
 			}
 			node = tag.Value
 			continue
@@ -1433,9 +1431,9 @@ func (f *Formatter) origin(tk *token.Token) string {
 	if tk == f.quoted {
 		// niceyaml: the scalar follows a tag, as quotedScalar
 		// describes, or it reads as an indicator, as indicatorScalar
-		// describes. It can also hold white space in base64 text, as
-		// spacedBase64 describes. The text of such a scalar can span
-		// several lines, so it does not hold the value.
+		// describes. It can also be a scalar that quotedText takes the
+		// place of, as taggedText describes. The text of such a scalar can
+		// span several lines, so it does not hold the value.
 		written, quoted := tk.Value, strconv.Quote(tk.Value)
 		if f.quotedText != "" {
 			written, quoted = strings.Trim(tk.Origin, " \t\r\n"), f.quotedText
@@ -2217,7 +2215,9 @@ func (f *Formatter) formatNan(n *ast.NanNode) string {
 //
 // The formatter writes a scalar under a binary tag that spacedBase64 reports
 // in double quotes too, as in "!!binary \"aGk=\"" for "!!binary >-\n  aG\n  k=".
-// The field quoted then holds the header, so origin writes the quotes.
+// It writes a number that quotedNumber reports without quotes, as in
+// "!!int 0x10" for "!!int |-\n  0x10". The field quoted then holds the header,
+// so origin writes the text of the scalar in the place of the header.
 //
 // A block scalar that ends its document can lack the line break after its
 // last line, as in "a: &x |\n  t". The formatter ends that line wherever the
@@ -3229,8 +3229,8 @@ func (f *Formatter) scalarKey(n *ast.MappingValueNode) bool {
 // does not count the indent of the lines of a quoted scalar or of a flow
 // collection, so continuedValue does not report them. It does not report a
 // block scalar that writtenQuoted reports for the same reason. It does report
-// a scalar that spacedBase64 reports, because go-yaml reads the rewritten key
-// before a quoted scalar too.
+// a scalar under a tag that taggedText reports, because go-yaml reads the
+// rewritten key before a scalar on one line too.
 func (f *Formatter) continuedValue(value ast.Node) bool {
 	if f.anchorNodeMap != nil {
 		value = f.nodeUnderAliases(value)
@@ -6091,24 +6091,68 @@ func (f *Formatter) formatTag(n *ast.TagNode) string {
 }
 
 // quoteUnder makes origin write the scalar under n, a tag, double-quoted
-// when quotedScalar reports it, or when n is a binary tag and spacedBase64
-// reports the scalar. It also puts the "<<" key that flowMergeKey returns
+// when quotedScalar reports it, or as the text that taggedText returns for
+// n. It also puts the "<<" key that flowMergeKey returns
 // into mergeKey. The returned function restores the fields.
 func (f *Formatter) quoteUnder(n *ast.TagNode) func() {
 	prev, prevText := f.quoted, f.quotedText
 	if tk := quotedScalar(n); tk != nil {
 		f.quoted, f.quotedText = tk, ""
-	} else if binaryTag(n) {
-		node := nodeUnderProps(n)
-		if text, ok := spacedBase64(node); ok {
-			f.quoted, f.quotedText = node.GetToken(), text
-		}
+	} else if text, ok := taggedText(n); ok {
+		f.quoted, f.quotedText = nodeUnderProps(n).GetToken(), text
 	}
 	restore := f.quoteMergeKey(f.flowMergeKey(n))
 	return func() {
 		restore()
 		f.quoted, f.quotedText = prev, prevText
 	}
+}
+
+// taggedText returns the text that the formatter writes in place of the
+// string or the block scalar under tag, past its anchors. Under a tag that
+// binaryTag reports, it returns the text of spacedBase64. Under an integer or
+// a float tag, it returns the text of quotedNumber. It reports false for every
+// other scalar and tag. That includes a tag that customStringTag reports,
+// because the decoder reads the scalar under it as a string.
+func taggedText(tag *ast.TagNode) (string, bool) {
+	if customStringTag(tag) {
+		return "", false
+	}
+	switch yamlscan.NodeTag(tag) {
+	case token.BinaryTag:
+		return spacedBase64(nodeUnderProps(tag))
+	case token.IntegerTag, token.FloatTag:
+		return quotedNumber(nodeUnderProps(tag))
+	}
+	return "", false
+}
+
+// quotedNumber returns the string of node, a scalar under an integer or a float
+// tag. It reports true when the string spells a number that go-yaml can misread
+// in a quoted scalar or a block scalar. Those numbers are a hexadecimal, an
+// octal, or a binary integer, an infinity, a NaN, and a number that holds "_".
+// The text then holds the number without quotes. niceyaml: go-yaml reads the
+// string of such a scalar with strconv.Atoi or strconv.ParseFloat, and it drops
+// the error. So it reads "!!int \"0x10\"", "!!int \"1_000\"", and
+// "!!float \".inf\"" as 0. It reads "!!int \"017\"" as 17. It resolves a plain
+// scalar before it applies the tag, so it reads "!!int 0x10" as 16. A number
+// such as "12" or "1.5" keeps its quotes, because go-yaml reads it right with
+// them.
+func quotedNumber(node ast.Node) (string, bool) {
+	var text string
+	switch n := node.(type) {
+	case *ast.StringNode:
+		text = n.Value
+	case *ast.LiteralNode:
+		text = n.Value.Value
+	}
+	switch token.New(text, text, nil).Type {
+	case token.HexIntegerType, token.OctetIntegerType, token.BinaryIntegerType, token.InfinityType, token.NanType:
+		return text, true
+	case token.IntegerType, token.FloatType:
+		return text, strings.Contains(text, "_")
+	}
+	return "", false
 }
 
 // spacedBase64 returns the text that the formatter writes for node, a string

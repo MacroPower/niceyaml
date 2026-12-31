@@ -72110,6 +72110,160 @@ func TestDocument_Decode_TextOfNumberUnderStringTag(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfQuotedNumberUnderNumberTag(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml reads the string of a quoted scalar or a block scalar under
+	// "!!int" or "!!float" as a decimal number. It reads any other form as 0
+	// or as another number, without an error. So a type that reads text gets
+	// a number in such a form without quotes. A decimal number keeps its
+	// quotes. So does a scalar under a "%TAG !!" directive with a custom
+	// prefix, because the document reads it as a string. Go-yaml and
+	// niceyaml's decoder read each text as the document reads the value.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"hexadecimal": {
+			input: "v: !!int \"0x10\"\n",
+			want:  "!!int 0x10\n",
+		},
+		"negative hexadecimal": {
+			input: "v: !!int \"-0x10\"\n",
+			want:  "!!int -0x10\n",
+		},
+		"octal": {
+			input: "v: !!int '0o17'\n",
+			want:  "!!int 0o17\n",
+		},
+		"legacy octal": {
+			input: "v: !!int \"017\"\n",
+			want:  "!!int 017\n",
+		},
+		"binary": {
+			input: "v: !!int \"0b11\"\n",
+			want:  "!!int 0b11\n",
+		},
+		"underscore": {
+			input: "v: !!int \"1_000\"\n",
+			want:  "!!int 1_000\n",
+		},
+		"block scalar": {
+			input: "v: !!int |-\n  0x10\n",
+			want:  "!!int 0x10\n",
+		},
+		"block scalar with a header comment before an entry": {
+			input: "v:\n  a: !!int |- # c\n    0x10\n  b: 1\n",
+			want:  "a: !!int 0x10 # c\nb: 1\n",
+		},
+		"float in hexadecimal": {
+			input: "v: !!float \"0x10\"\n",
+			want:  "!!float 0x10\n",
+		},
+		"float with two underscores": {
+			input: "v: !!float \"1__0.5\"\n",
+			want:  "!!float 1__0.5\n",
+		},
+		"infinity": {
+			input: "v: !!float \".inf\"\n",
+			want:  "!!float .inf\n",
+		},
+		"negative infinity": {
+			input: "v: !!float '-.inf'\n",
+			want:  "!!float -.inf\n",
+		},
+		"not a number": {
+			input: "v: !!float \".nan\"\n",
+			want:  "!!float .nan\n",
+		},
+		"verbatim tag": {
+			input: "v: !<tag:yaml.org,2002:int> \"0x10\"\n",
+			want:  "!!int 0x10\n",
+		},
+		"anchor after the tag": {
+			input: "v: !!int &x \"0x10\"\n",
+			want:  "&x !!int 0x10\n",
+		},
+		"implicit key": {
+			input: "v:\n  !!int \"0x10\": 1\n",
+			want:  "!!int 0x10: 1\n",
+		},
+		"explicit key": {
+			input: "v:\n  ? !!int \"0x10\"\n  : 1\n",
+			want:  "? !!int 0x10\n: 1\n",
+		},
+		"block scalar as an explicit key": {
+			input: "v:\n  ? !!int |-\n    0x10\n  : 1\n",
+			want:  "? !!int 0x10\n: 1\n",
+		},
+		"explicit key before a block scalar": {
+			input: "v:\n  ? !!int \"0x10\"\n  : |\n    x\n",
+			want:  "? !!int 0x10 #\n: |\n  x\n",
+		},
+		"flow sequence": {
+			input: "v: [!!int \"0x10\", 1]\n",
+			want:  "[!!int 0x10, 1]\n",
+		},
+		"flow mapping key": {
+			input: "v: {!!int \"0x10\": 1}\n",
+			want:  "{!!int 0x10: 1}\n",
+		},
+		"alias": {
+			input: "a: &x !!int \"0x10\"\nv: *x\n",
+			want:  "!!int 0x10",
+		},
+		"alias of a block scalar in a flow sequence": {
+			input: "a: &x !!int |-\n  0x10\nv: [*x]\n",
+			want:  "[!!int 0x10]\n",
+		},
+		"decimal integer that keeps its quotes": {
+			input: "v: !!int \"12\"\n",
+			want:  "!!int \"12\"\n",
+		},
+		"decimal float that keeps its quotes": {
+			input: "v: !!float \"1.5\"\n",
+			want:  "!!float \"1.5\"\n",
+		},
+		"tag under a directive with a custom prefix": {
+			input: "%TAG !! tag:x:\n---\nv: !!int \"0x10\"\n",
+			want:  "!<tag:x:int> \"0x10\"\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			// A NaN does not equal itself, so the test compares the text of
+			// the values.
+			want := fmt.Sprintf("%#v", all["v"])
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, fmt.Sprintf("%#v", decoded))
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, want, fmt.Sprintf("%#v", goyaml))
+		})
+	}
+}
+
 func TestDocument_Decode_LineCommentAfterTrailingComma(t *testing.T) {
 	t.Parallel()
 

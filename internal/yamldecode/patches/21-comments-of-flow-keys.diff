@@ -472,14 +472,16 @@
  //
  // niceyaml: the parse of internal/docparse indents the empty lines at the
  // end of a block scalar with the keep indicator "+". Go-yaml's printer
-@@ -1456,6 +1668,21 @@
+@@ -1456,6 +1668,23 @@
  // it. The quotes hold the content, so the text leaves out the content lines.
  // The token of the content also holds the indent of the next entry, and the
  // text keeps that indent.
 +//
 +// The formatter writes a scalar under a binary tag that spacedBase64 reports
 +// in double quotes too, as in "!!binary \"aGk=\"" for "!!binary >-\n  aG\n  k=".
-+// The field quoted then holds the header, so origin writes the quotes.
++// It writes a number that quotedNumber reports without quotes, as in
++// "!!int 0x10" for "!!int |-\n  0x10". The field quoted then holds the header,
++// so origin writes the text of the scalar in the place of the header.
 +//
 +// A block scalar that ends its document can lack the line break after its
 +// last line, as in "a: &x |\n  t". The formatter ends that line wherever the
