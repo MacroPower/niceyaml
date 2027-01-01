@@ -9,7 +9,7 @@ require (
 	charm.land/lipgloss/v2 v2.1.2
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/x/term v0.2.2
-	github.com/creack/pty v1.1.24
+	github.com/creack/pty v1.1.25
 	github.com/stretchr/testify v1.12.1
 	go.jacobcolvin.com/niceyaml v0.0.0-20261226003257-ba967c3970d0
 	go.jacobcolvin.com/x/stringtest v0.2.0
