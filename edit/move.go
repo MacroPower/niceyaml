@@ -640,7 +640,7 @@ func (d *Doc) extract(p *place) payload {
 	switch {
 	case p.value == nil || isImplicitNull(p.value) || d.lineOf(vs) > keyLine:
 		// The value starts below its key, or the place does not hold one.
-		pl.comment = d.lineComment(d.afterProps(p), keyLine)
+		pl.comment = d.lineComment(d.afterProps(p, keyLine), keyLine)
 		pl.lines = d.keptLines(keyLine+1, reg.last, keyCol)
 
 	case isBlockCollection(p.value) && d.lineOf(d.contentStart(p)) == keyLine:

@@ -1218,7 +1218,7 @@ func (d *Doc) removeBlock(places []*place, index []int) error {
 		return errors.New("no entry or item holds the collection")
 	}
 
-	at, sep := d.afterProps(holder), " "
+	at, sep := d.afterProps(holder, len(d.curLines)), " "
 	if at == d.indicatorEnd(holder) {
 		at, sep = d.separated(at)
 	}
@@ -1573,12 +1573,14 @@ func (d *Doc) indicatorEnd(p *place) int {
 	return 0
 }
 
-// afterProps returns the offset where a removal writes an empty
-// collection. That offset is past the ":" or the "-" of p and past the
-// last anchor or tag of its value on its line in the order of the text.
-func (d *Doc) afterProps(p *place) int {
+// afterProps returns the offset past the ":" or the "-" of p and past each
+// anchor and tag of its value that starts on the line last or above it. An
+// anchor or a tag can sit on a line below the ":" or the "-". A caller that
+// looks for the comment on the line of the key or the "-" passes that line
+// as last. A removal writes an empty collection after every anchor and tag
+// of the value, so it passes a line past the end of the text.
+func (d *Doc) afterProps(p *place, last int) int {
 	at := d.indicatorEnd(p)
-	line := d.lineOf(at)
 
 	for n := p.value; n != nil; {
 		var next ast.Node
@@ -1594,9 +1596,9 @@ func (d *Doc) afterProps(p *place) int {
 
 		// An anchor node can hold a tag after it, as in "&x !t", and a tag
 		// node can hold an anchor after it, as in "!!map &x". So the props
-		// end at the last one on the line in the order of the text.
+		// end at the one that comes last in the text.
 		props, ok := d.propsSpan(n)
-		if ok && d.lineOf(props.start) == line {
+		if ok && d.lineOf(props.start) <= last {
 			at = max(at, props.end)
 		}
 

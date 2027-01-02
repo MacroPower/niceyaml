@@ -1604,7 +1604,7 @@ func (d *Doc) valueEdits(p *place, pl payload, origin, step int) []edit {
 		lineEnd := d.lineEnd(keyLine)
 
 		cut := lineEnd
-		if c := d.trailingComment(d.afterProps(p)); c >= 0 {
+		if c := d.trailingComment(d.afterProps(p, keyLine)); c >= 0 {
 			cut = c
 		}
 

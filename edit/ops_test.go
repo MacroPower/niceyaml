@@ -645,6 +645,31 @@ func TestNode_Remove(t *testing.T) {
 			path:   paths.MustParse("$.a[0]"),
 			want:   stringtest.LinesLF("a: !!seq &x []", "b: 1"),
 		},
+		"only entry of a mapping below an anchor on its own line": {
+			before: stringtest.LinesLF("r:", "  &x", "  a: 1", "s: 1"),
+			path:   paths.MustParse("$.r.a"),
+			want:   stringtest.LinesLF("r:", "  &x {}", "s: 1"),
+		},
+		"only entry of a mapping below a tag on its own line": {
+			before: stringtest.LinesLF("r:", "  !!map", "  a: 1", "s: 1"),
+			path:   paths.MustParse("$.r.a"),
+			want:   stringtest.LinesLF("r:", "  !!map {}", "s: 1"),
+		},
+		"only entry of a mapping below an anchor on a line below a dash": {
+			before: stringtest.LinesLF("-", "  &x", "  a: 1"),
+			path:   paths.MustParse("$[0].a"),
+			want:   stringtest.LinesLF("-", "  &x {}"),
+		},
+		"only item of a sequence below an anchor on its own line": {
+			before: stringtest.LinesLF("r:", "  &x", "  - 1"),
+			path:   paths.MustParse("$.r[0]"),
+			want:   stringtest.LinesLF("r:", "  &x []"),
+		},
+		"only entry of a mapping below a tag on the line of the key and an anchor with a comment": {
+			before: stringtest.LinesLF("r: !!map", "  &x # c", "  a: 1"),
+			path:   paths.MustParse("$.r.a"),
+			want:   stringtest.LinesLF("r: !!map", "  &x {} # c"),
+		},
 		"entry below a scalar under a local tag": {
 			// A scalar does not hold a value below it, whatever its tag.
 			before: "a: !t x\n",

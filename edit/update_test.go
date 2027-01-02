@@ -106,6 +106,13 @@ func TestNode_Update(t *testing.T) {
 			value:  yaml.MapItem{Key: "b", Value: 2},
 			want:   "a:\n  b: 2\n",
 		},
+		"empty map in place of a mapping below an anchor on its own line": {
+			before:   stringtest.LinesLF("r:", "  &x", "  a: 1", "s: 1"),
+			path:     paths.Doc().Child("r"),
+			value:    map[string]any{},
+			want:     stringtest.LinesLF("r:", "  &x {}", "s: 1"),
+			removals: []string{"$.r.a~"},
+		},
 		"field of a section": {
 			before: config,
 			path:   paths.Doc().Child("server"),

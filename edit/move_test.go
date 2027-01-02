@@ -45,6 +45,16 @@ func TestNode_Move(t *testing.T) {
 			err: "test.yaml:2:3: $.r1.c: cafe.jacobcolvin.com/v1 moves $.r1 to $.z, which reaches an entry with an " +
 				"explicit key",
 		},
+		"only entry of a mapping below an anchor on its own line": {
+			before: stringtest.LinesLF("r:", "  &x", "  a: 1", "s: 1"),
+			moves:  [][2]paths.Path{{paths.MustParse("$.r.a"), paths.MustParse("$.t")}},
+			want:   stringtest.LinesLF("r:", "  &x {}", "s: 1", "t: 1"),
+		},
+		"only entry of a mapping below an anchor on its own line to another key of the mapping": {
+			before: stringtest.LinesLF("r:", "  &x", "  a: 1", "s: 1"),
+			moves:  [][2]paths.Path{{paths.MustParse("$.r.a"), paths.MustParse("$.r.b")}},
+			want:   stringtest.LinesLF("r:", "  &x", "  b: 1", "s: 1"),
+		},
 		"entry of a flow mapping with a comment to a new key of a mapping that merges a mapping written in place": {
 			// The path meets the flow collection at its second step. So
 			// the Move fails there before it checks its target. The target

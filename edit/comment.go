@@ -526,10 +526,10 @@ func (d *Doc) lineSpot(p *place) (commentSpot, bool) {
 
 	switch content := astnode.Content(p.value); {
 	case p.value == nil || isImplicitNull(p.value):
-		at = max(d.afterProps(p), d.valueEnd(p))
+		at = max(d.afterProps(p, keyLine), d.valueEnd(p))
 
 	case d.lineOf(d.contentStart(p)) > keyLine:
-		at = d.afterProps(p)
+		at = d.afterProps(p, keyLine)
 
 	case isBlockCollection(p.value):
 		return commentSpot{}, false
