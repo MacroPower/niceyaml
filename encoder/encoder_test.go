@@ -5974,6 +5974,42 @@ func TestMarshal_blockSpaceLineEmptyKeyAST(t *testing.T) {
 			input: "- !!str : |2\n     \n",
 			want:  "\" \\n\"\n",
 		},
+		"string tag in a sequence entry above spaces of the indentation": {
+			input: "- !!str : |2-\n    \n",
+			want:  "\"\"\n",
+		},
+		"null tag in a sequence entry above spaces of the indentation": {
+			input: "- !!null : |2-\n    \n",
+			want:  "\"\"\n",
+		},
+		"binary tag in a sequence entry above spaces of the indentation": {
+			input: "- !!binary : >2-\n    \n",
+			want:  "\"\"\n",
+		},
+		"tag and anchor in a sequence entry above spaces of the indentation": {
+			input: "- !!str &x : |1-\n   \n",
+			want:  "\"\"\n",
+		},
+		"anchor and tag in a sequence entry above spaces of the indentation": {
+			input: "- &x !!str : |2-\n    \n",
+			want:  "\"\"\n",
+		},
+		"string tag in an explicit key above spaces of the indentation": {
+			input: "? !!str : |2-\n    \n",
+			want:  "\"\"\n",
+		},
+		"string tag after the colon of an explicit key above spaces of the indentation": {
+			input: "? a\n: !!str : |2-\n    \n",
+			want:  "\"\"\n",
+		},
+		"string tag in a sequence entry above more spaces than the indentation": {
+			input: "- !!str : |2-\n      \n",
+			want:  "\"  \"\n",
+		},
+		"string tag at the start of a line above more spaces than the indentation": {
+			input: "!!str : |2-\n    \n",
+			want:  "\"  \"\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -5988,6 +6024,29 @@ func TestMarshal_blockSpaceLineEmptyKeyAST(t *testing.T) {
 			assert.Equal(t, tc.want, mustEncode(t, blocks[0]))
 		})
 	}
+}
+
+// TestMarshal_blockAssignedFromEmptyKeyAST checks an encode of a block of only
+// spaces of the indentation after a program assigns it to a key of another
+// mapping. The block stood below an empty key with a tag in a sequence entry.
+// The output holds the empty value that niceyaml parsed.
+func TestMarshal_blockAssignedFromEmptyKeyAST(t *testing.T) {
+	t.Parallel()
+
+	f, err := niceyaml.NewSourceFromString("- !!str : |2-\n    \n").File()
+	require.NoError(t, err)
+
+	blocks := ast.Filter(ast.LiteralType, f.Docs[0].Body)
+	require.Len(t, blocks, 1)
+
+	dst, err := niceyaml.NewSourceFromString("a: 1\nb: 2\n").File()
+	require.NoError(t, err)
+
+	body, ok := dst.Docs[0].Body.(*ast.MappingNode)
+	require.True(t, ok)
+
+	body.Values[0].Value = blocks[0]
+	assert.Equal(t, "a: \"\"\nb: 2\n", mustEncode(t, body))
 }
 
 // TestMarshal_blockSpaceLineRenamedKeyAST checks an encode of a block of only

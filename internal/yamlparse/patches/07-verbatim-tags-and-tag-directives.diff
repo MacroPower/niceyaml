@@ -1,6 +1,6 @@
 --- a/node.go
 +++ b/node.go
-@@ -277,45 +277,46 @@
+@@ -277,45 +277,53 @@
  	return node, nil
  }
  
@@ -15,6 +15,10 @@
 +// the tag, or the anchor name after the tag, as in "[!!int &x ]". So the
 +// value sits where the null of "? !!int &x\n: a" sits in a block mapping.
 +//
++// The value does not link to the tokens before it. So its IndentNum in a
++// block mapping counts the columns before the tag, which hold the "- " of
++// "- !!str : a". In a flow collection, it keeps the IndentNum of base.
++//
 +// A converting tag, "!!int", "!!float", "!!bool", or "!!timestamp", holds
 +// an implicit null, as it does without content in a block collection. YAML
 +// gives a tag without content empty content, which these tags do not
@@ -23,6 +27,9 @@
 +func newTagDefaultScalarValueNode(ctx *context, base, tag *token.Token, name token.ReservedTagKeyword) (ast.ScalarNode, error) {
 +	pos := *(base.Position)
  	pos.Column++
++	if !ctx.isFlow {
++		pos.IndentNum = tag.Position.Column - 1
++	}
  
  	var (
  		tk   *Token
