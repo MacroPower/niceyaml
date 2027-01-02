@@ -2650,7 +2650,8 @@ func (d *Doc) markRefusals() []refused {
 //   - each explicit key
 //   - each key that reads as another value than its text
 //   - each flow collection with a comment inside it
-//   - each pair without braces in a flow sequence
+//   - each pair without braces in a flow sequence, also under an anchor
+//     or a tag
 //
 // With heads, the zone of a merge key holds only the entry of the merge
 // key and the keys of its mapping, as [Doc.mergeZone] tells.
@@ -2669,14 +2670,6 @@ func (d *Doc) constructZones(heads bool) []*zone {
 	for i, n := range w.nodes {
 		switch x := n.(type) {
 		case *ast.MappingNode:
-			if !x.IsFlowStyle && len(x.Values) > 0 {
-				if seq, ok := w.parentAt(i).(*ast.SequenceNode); ok && seq.IsFlowStyle {
-					z := d.flowZone(x, false)
-					z.in.at = d.entrySite(x.Values[0])
-					out = append(out, z)
-				}
-			}
-
 			out = append(out, d.mappingZones(w, i, x.Values, groups, heads)...)
 
 		case *ast.MappingValueNode:
@@ -2688,6 +2681,14 @@ func (d *Doc) constructZones(heads bool) []*zone {
 			if x.IsFlowStyle {
 				if z, ok := d.commentZone(w, i); ok {
 					out = append(out, z)
+				}
+
+				for _, v := range x.Values {
+					if m, ok := astnode.Content(v).(*ast.MappingNode); ok && isBareMapping(m) && len(m.Values) > 0 {
+						z := d.flowZone(m, false)
+						z.in.at = d.entrySite(m.Values[0])
+						out = append(out, z)
+					}
 				}
 			}
 		}

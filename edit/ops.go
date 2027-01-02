@@ -1364,14 +1364,13 @@ func (d *Doc) blankCut(r region) (int, int) {
 }
 
 // emptiedNote returns the note of the "{}" or "[]" that a removal writes
-// for a collection that it empties. The text stands for the collection, so
-// an error there binds where an error at the collection binds. Holder is
-// the entry or the item that holds the collection, and the note binds at
-// its key or its "-", under the path of the collection. An item of a flow
-// sequence has neither, so the note binds at the item. For a nil holder,
-// the collection is the root, which binds at its first key or item in the
-// user's text. A key that an edit created gives its note, so an error
-// there names that edit.
+// for a block collection that it empties. The text stands for the
+// collection, so an error there binds where an error at the collection
+// binds. Holder is the entry or the item that holds the collection, and
+// the note binds at its key or its "-", under the path of the collection.
+// For a nil holder, the collection is the root, which binds at its first
+// key or item in the user's text. A key that an edit created gives its
+// note, so an error there names that edit.
 func (d *Doc) emptiedNote(holder *place) note {
 	if holder == nil {
 		s, ok := d.userRootSite()
@@ -1391,10 +1390,6 @@ func (d *Doc) emptiedNote(holder *place) note {
 
 	n := d.keptNote(start, end)
 	n.moved = false
-
-	if holder.seq != nil && holder.seq.IsFlowStyle {
-		n = d.bareNote(n)
-	}
 
 	if n.hasPath {
 		n.path = n.path.Value()
@@ -1638,26 +1633,8 @@ func (d *Doc) propsSpan(node ast.Node) (span, bool) {
 // order of the text, at the indexes index, with one parse. With each run
 // of them that follow each other, it deletes one comma. That is the comma
 // after the last of the run, or the comma before its first when the run
-// ends the collection. A mapping that the user wrote without braces in a
-// flow sequence, as in "[a: 1]", holds one entry. Without that entry, the
-// item becomes "{}", the same text that a mapping with braces becomes.
+// ends the collection.
 func (d *Doc) removeFlow(places []*place, index []int) error {
-	p := places[0]
-
-	if p.entry != nil && isBareMapping(p.container) {
-		start, ok := d.startOf(p)
-		if !ok {
-			return nil
-		}
-
-		holder, ok := d.holderOf(p.container)
-		if !ok {
-			return errors.New("no item holds the mapping")
-		}
-
-		return d.splice(start, d.valueEnd(places[len(places)-1]), "{}", written("{}", d.addNote(d.emptiedNote(holder))))
-	}
-
 	var edits []edit
 
 	for i := 0; i < len(places); {

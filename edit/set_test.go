@@ -3105,6 +3105,12 @@ func TestNode_Set(t *testing.T) {
 			value:  2,
 			err:    "test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 sets $.f[1].b, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
 		},
+		"new key of a pair without braces under a map tag": {
+			before: stringtest.LinesLF("f: [!!map a: 1, 2]"),
+			path:   paths.MustParse("$.f[0].b"),
+			value:  2,
+			err:    "test.yaml:1:11: $.f[0].a: cafe.jacobcolvin.com/v1 sets $.f[0].b, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+		},
 		"new mapping in a mapping item of a flow sequence without braces": {
 			before: stringtest.LinesLF("f: [", "  a: 1,", "  2", " ]"),
 			path:   paths.MustParse("$.f[0].b.c"),
@@ -4510,6 +4516,11 @@ func TestNode_Set_Unsupported(t *testing.T) {
 		},
 		"pair without braces in the YAML of a marshaler": {
 			value:     yamlMarshaler("[a: 1]\n"),
+			err:       "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds a pair without braces in a flow sequence, and cafe does not write pairs without braces in flow sequences",
+			construct: edit.ConstructFlowLayout,
+		},
+		"pair without braces under a map tag in the YAML of a marshaler": {
+			value:     yamlMarshaler("[!!map a: 1]\n"),
 			err:       "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds a pair without braces in a flow sequence, and cafe does not write pairs without braces in flow sequences",
 			construct: edit.ConstructFlowLayout,
 		},

@@ -1462,12 +1462,6 @@ func (d *Doc) addNote(n note) int {
 	return -len(d.notes)
 }
 
-// splice replaces the bytes [start, end) of the current text with text,
-// whose bytes came from origins, and parses the result.
-func (d *Doc) splice(start, end int, text string, origins []int) error {
-	return d.apply(edit{start: start, end: end, text: text, origins: origins})
-}
-
 // edit is one replacement of the bytes [start, end) of the current text.
 type edit struct {
 	text    string

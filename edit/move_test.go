@@ -628,6 +628,11 @@ func TestNode_Move(t *testing.T) {
 			moves:  [][2]paths.Path{{paths.MustParse("$.f[1]"), paths.Doc().Child("q")}},
 			err:    "test.yaml:1:8: $.f[1].a: cafe.jacobcolvin.com/v1 moves $.f[1] to $.q, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
 		},
+		"pair without braces under a map tag to a new key": {
+			before: stringtest.LinesLF("f: [!!map a: 1, 2]"),
+			moves:  [][2]paths.Path{{paths.MustParse("$.f[0]"), paths.Doc().Child("h")}},
+			err:    "test.yaml:1:11: $.f[0].a: cafe.jacobcolvin.com/v1 moves $.f[0] to $.h, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+		},
 		"mapping of one entry without braces in a flow sequence past the last item of a block sequence": {
 			before: stringtest.LinesLF("f: [0, a: 1]", "l:", "  - 1"),
 			moves:  [][2]paths.Path{{paths.MustParse("$.f[1]"), paths.MustParse("$.l[1]")}},

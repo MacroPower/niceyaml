@@ -1027,6 +1027,21 @@ func TestNode_Remove(t *testing.T) {
 			path:   paths.MustParse("$.f[0].a"),
 			err:    "test.yaml:1:5: $.f[0].a: cafe.jacobcolvin.com/v1 removes $.f[0].a, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
 		},
+		"only entry of a pair without braces under a map tag": {
+			before: "f: [!!map a: 1, 2]\n",
+			path:   paths.MustParse("$.f[0].a"),
+			err:    "test.yaml:1:11: $.f[0].a: cafe.jacobcolvin.com/v1 removes $.f[0].a, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+		},
+		"only entry of a pair without braces under an anchor and a map tag": {
+			before: "f: [&x !!map a: 1, 2]\n",
+			path:   paths.MustParse("$.f[0].a"),
+			err:    "test.yaml:1:14: $.f[0].a: cafe.jacobcolvin.com/v1 removes $.f[0].a, which reaches a pair without braces in a flow sequence, and cafe does not edit inside such a pair",
+		},
+		"pair without braces under a map tag": {
+			before: "f: [!!map a: 1, 2]\n",
+			path:   paths.MustParse("$.f[0]"),
+			want:   "f: [2]\n",
+		},
 		"only entry of the last mapping item of a flow sequence without braces": {
 			before: "f: [0, a: {b: 1}]\n",
 			path:   paths.MustParse("$.f[1].a"),
