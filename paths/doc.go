@@ -59,8 +59,8 @@
 // gets its path from [go.jacobcolvin.com/niceyaml.Node.PathOf].
 //
 // A [go.jacobcolvin.com/niceyaml.Node] holds a Resolver for its document,
-// and its Resolver method returns it. A caller with a Node can use that
-// Resolver rather than create one.
+// and [go.jacobcolvin.com/niceyaml.Node.DocumentResolver] returns it. A
+// caller with a Node can use that Resolver rather than create one.
 //
 // # Starting Points
 //
