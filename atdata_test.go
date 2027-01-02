@@ -1565,7 +1565,8 @@ func (a *selfArray) UnmarshalYAML(unmarshal func(any) error) error {
 }
 
 // dataSealedPorts is a list that decodes itself through a plain copy of
-// its type, so every error below it binds at the list.
+// its type. Every error of a check of the list, or of a value below it,
+// thus binds at the list.
 type dataSealedPorts []dataPort
 
 func (l *dataSealedPorts) UnmarshalYAML(unmarshal func(any) error) error {
@@ -2557,7 +2558,7 @@ func TestAtData_Decode(t *testing.T) {
 		assert.Equal(t, "f.yaml:1:1: $.server.extra.name~: x", got)
 	})
 
-	t.Run("names below a list that decodes itself keep their form", func(t *testing.T) {
+	t.Run("names of checks above, of, and below a list that decodes itself", func(t *testing.T) {
 		t.Parallel()
 
 		type holder struct {
@@ -2587,6 +2588,15 @@ func TestAtData_Decode(t *testing.T) {
 
 		_, err = doc.Decode[holder](t.Context(), list)
 		require.EqualError(t, err, "f.yaml:1:1: $.l.0: element")
+
+		// The names of a check of the parent lead into the list, so the
+		// binding reads them from the document.
+		parent := niceyaml.WithValueCheck(func(_ context.Context, _ *holder) error {
+			return niceyaml.NewError("parent", niceyaml.AtData("l", "0", "name"))
+		})
+
+		_, err = doc.Decode[holder](t.Context(), parent)
+		require.EqualError(t, err, "f.yaml:2:11: $.l[0].name: parent")
 	})
 
 	t.Run("one check names a value and its key", func(t *testing.T) {
