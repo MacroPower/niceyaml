@@ -9681,6 +9681,134 @@ func TestMarshal_aliasKeyAST(t *testing.T) {
 	assert.Equal(t, before, node.String(), "Marshal leaves the AST of the value as it is")
 }
 
+// TestMarshal_misreadAliasKeyAST checks an encode of an alias key below a
+// literal or folded block of only blank lines. The go-yaml parser reads such a
+// key as a plain string. The output holds the alias, and the encode does not
+// change the node.
+func TestMarshal_misreadAliasKeyAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+		err   error
+	}{
+		"literal": {
+			input: "r: &x 1\nb: |\n\n*x : 1\n",
+			want:  "r: &x 1\nb: \"\"\n*x : 1\n",
+		},
+		"folded": {
+			input: "r: &x 1\nb: >\n\n*x : 1\n",
+			want:  "r: &x 1\nb: \"\"\n*x : 1\n",
+		},
+		"CRLF line breaks": {
+			input: "r: &x 1\r\nb: |\r\n\r\n*x : 1\r\n",
+			want:  "r: &x 1\nb: \"\"\n*x : 1\n",
+		},
+		"line of spaces": {
+			input: "r: &x 1\nb: |1-\n    \n*x : 1\n",
+			want:  "r: &x 1\nb: \"   \"\n*x : 1\n",
+		},
+		"tab before the colon": {
+			input: "r: &x 1\nb: |\n\n*x\t: 1\n",
+			want:  "r: &x 1\nb: \"\"\n*x : 1\n",
+		},
+		"colon in the name": {
+			input: "r: &x:y 1\nb: |\n\n*x:y : 1\n",
+			want:  "r: &x:y 1\nb: \"\"\n*x:y : 1\n",
+		},
+		"sequence as the value": {
+			input: "r: &x 1\nb: |\n\n*x :\n  - 1\n",
+			want:  "r: &x 1\nb: \"\"\n*x :\n  - 1\n",
+		},
+		"comment after the colon": {
+			input: "r: &x 1\nb: |\n\n*x : # c\n  - 1\n",
+			want:  "r: &x 1\nb: \"\"\n*x :\n  - 1\n",
+		},
+		"mapping in a sequence": {
+			input: "- &x 1\n- b: |\n\n  *x : 1\n",
+			want:  "- &x 1\n- b: \"\"\n  *x : 1\n",
+		},
+		"plain key that ends in an alias": {
+			input: "b: |\n\na *x: 1\n",
+			want:  "b: \"\"\na *x: 1\n",
+		},
+		"without a space before the colon": {
+			input: "r: &x 1\nb: |\n\n*x: 1\n",
+			err:   encoder.ErrEncode,
+		},
+		"text after the alias": {
+			input: "r: &x 1\nb: |\n\n*x y : 1\n",
+			err:   encoder.ErrEncode,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			node := goYAMLBody(t, tc.input)
+			before := node.String()
+
+			got, err := encoder.Marshal(t.Context(), node)
+			assert.Equal(t, before, node.String())
+
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+				assert.Empty(t, got)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+
+			want, err := yamltest.FirstDocument(t, tc.input).Decode[any](t.Context())
+			require.NoError(t, err)
+
+			read, err := yamltest.FirstDocument(t, string(got)).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, read)
+		})
+	}
+}
+
+// TestMarshal_aliasTextKeyAST checks that the encode refuses a key that a
+// program changed to the text of an alias. As an alias, the key reads back as
+// the value of the anchor.
+func TestMarshal_aliasTextKeyAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]func(t *testing.T, entry *ast.MappingValueNode){
+		"built key": func(_ *testing.T, entry *ast.MappingValueNode) {
+			entry.Key = ast.String(token.New("*x", "*x", entry.Key.GetToken().Position))
+		},
+		"another text for the key": func(t *testing.T, entry *ast.MappingValueNode) {
+			t.Helper()
+
+			key, ok := entry.Key.(*ast.StringNode)
+			require.True(t, ok)
+
+			key.Value = "*x"
+		},
+	}
+
+	for name, change := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			mapping, ok := goYAMLBody(t, "r: &x 1\nb: |\n\nc : 2\n").(*ast.MappingNode)
+			require.True(t, ok)
+
+			change(t, mapping.Values[2])
+
+			got, err := encoder.Marshal(t.Context(), mapping)
+			require.ErrorIs(t, err, encoder.ErrEncode)
+			assert.Empty(t, got)
+		})
+	}
+}
+
 func TestMarshal_keyCommentAST(t *testing.T) {
 	t.Parallel()
 

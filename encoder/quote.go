@@ -2263,6 +2263,10 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // collection, the node after the "?" of an explicit key prints that way too,
 // as in "{? &a null: c}".
 //
+// The go-yaml scanner reads an alias key below a block of only blank lines as
+// a plain string. Such a key prints with a space after its text, as
+// [misreadAlias] describes.
+//
 // Each explicit key of a block mapping prints in a [keyLine], so the ":" of
 // the key starts the line below the key. The printer otherwise writes the
 // value of an explicit key on the line of the key, as in "? [a]: c". YAML 1.2
@@ -2413,6 +2417,13 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 		return lines, true
 
 	case *ast.StringNode:
+		if key && misreadAlias(n) {
+			c := *n
+			c.Value += " "
+
+			return &c, true
+		}
+
 		// The printer writes a plain string with a line break as a literal
 		// block. A flow collection cannot hold such a block, and not every
 		// string reads back from one. A key without a "?" cannot be a block,
@@ -2664,6 +2675,34 @@ func blankLineAbove(mv *ast.MappingValueNode) bool {
 	}
 
 	return strings.HasPrefix(bare.String(), "\n")
+}
+
+// misreadAlias reports whether key, the key of a mapping, is an alias that the
+// go-yaml scanner read as a plain string. The scanner does so for the first key
+// below a literal or folded block of only blank lines or lines of spaces. In
+// "b: |\n\n*x : 1", it reads the key as the string "*x". The scanner of
+// niceyaml reads the alias. Remove this function and its use in
+// [printableNode] when go-yaml corrects its scanner.
+//
+// The printer writes the ":" right after a string, and "*x:" reads back as the
+// alias of "x:". A space after the text of the key makes it read back as the
+// alias of the document.
+//
+// The origin of the token tells such a key from two others that the encoder
+// must refuse. A program can write the text "*x" into a key, and a space turns
+// that text into an alias without an error. The origin of such a key does not
+// hold the text, or it does not end in white space. A document can also hold
+// "*x: 1" below the block, where YAML does not end the alias before the ":".
+// The origin of that key does not end in white space either.
+func misreadAlias(key *ast.StringNode) bool {
+	if key.Token.Type != token.StringType || !strings.HasPrefix(key.Value, "*") {
+		return false
+	}
+
+	text := strings.TrimLeft(key.Token.Origin, " \t\r\n")
+	name := strings.TrimRight(text, " \t\r\n")
+
+	return name == key.Value && name != text
 }
 
 // printableSequence returns n, or a copy of n as [printable] returns it.
