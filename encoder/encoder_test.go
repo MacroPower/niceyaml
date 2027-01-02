@@ -6638,6 +6638,42 @@ func TestMarshal_blockMisreadAST(t *testing.T) {
 			input: "&x a: |1\n     x\n  # c\nb: 1\n",
 			want:  "&x a: \"    x\\n\"\nb: 1\n",
 		},
+		// Below an empty block and a blank line, the go-yaml scanner reads the
+		// "?" or the "-" before a key into the text of the key.
+		"indentation indicator after an empty block below an explicit key with only spaces": {
+			input: "c: |\n\n? a: |1-\n   \n",
+			want:  "c: \"\"\n? \n  a: \"\"\n:\n",
+		},
+		"indentation indicator after an empty block below an entry in an explicit key with only spaces": {
+			input: "c: |\n\n? - a: |1-\n  \n",
+			want:  "c: \"\"\n? \n  - a: \"\"\n:\n",
+		},
+		"indentation indicator after an empty block below an explicit key with only spaces and a line break": {
+			input: "c: |\n\n? a: |1\n     \n",
+			want:  "c: \"\"\n? \n  a: \"  \\n\"\n:\n",
+		},
+		"indentation indicator after an empty block below an explicit key": {
+			input: "c: |\n\n? a: |1\n      x\n",
+			want:  "c: \"\"\n? \n  a: \"   x\\n\"\n:\n",
+		},
+		"indentation indicator after an empty block below an explicit key behind more spaces": {
+			input: "c: |\n\n?   a: |1\n        x\n",
+			want:  "c: \"\"\n? \n    a: \"   x\\n\"\n:\n",
+		},
+		"indentation indicator after an empty block below an explicit key with an anchor": {
+			input: "c: |\n\n? &x a: |1\n      x\n",
+			want:  "c: \"\"\n? \n  &x a: \"   x\\n\"\n:\n",
+		},
+		"indentation indicator after an empty block below a key in a sequence entry": {
+			input: "c:\n- |\n\n- a: |1\n      x\n",
+			want:  "c:\n- \"\"\n- a: \"   x\\n\"\n",
+		},
+		// The text of a quoted key is not indentation, even when it starts with
+		// an indicator.
+		"indentation indicator below a quoted key that starts with an indicator": {
+			input: "\"- a\": |1\n   x\n",
+			want:  "\"- a\": \"  x\\n\"\n",
+		},
 		"empty with the keep indicator": {
 			input: "a: |+\n",
 			want:  "a: \"\"\n",

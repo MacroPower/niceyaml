@@ -1517,7 +1517,10 @@ func misreadBlank(lines, header string, indent int) string {
 // a flow collection are not scalar keys, and neither is the ":" of an
 // explicit key. For a block at the root of a document, the parser can count
 // from one column left of the line. It also counts from the wrong column
-// below a tag on an empty key.
+// below a tag on an empty key. Below an empty block and a blank line, as in
+// "c:\n- |\n\n- a: |1", it counts from the "-" or the "?" before the key. The
+// go-yaml scanner reads that indicator into the key there, as
+// [heldIndicators] describes.
 //
 // Miscounts reports false when [hidesLine] reports that an empty node hides
 // the start of the line, because only the niceyaml parser hides it. It also
@@ -1537,8 +1540,31 @@ func miscounts(header *token.Token) bool {
 	case parent == holder:
 		return holder.Type == token.MappingValueType
 	default:
-		return parent != holder.Prev || parent.Type == token.TagType
+		return parent != holder.Prev || parent.Type == token.TagType || heldIndicators(parent) > 0
 	}
+}
+
+// heldIndicators returns the width of the "?" and "-" indicators, with the
+// spaces after them, at the start of the text of key. It returns 0 for a key
+// that is not a plain scalar.
+//
+// Only a fault of the go-yaml scanner puts an indicator there. After a block
+// without text and a blank line, the scanner reads the start of the next line
+// as the text of a plain scalar. So it makes the one token "- a" for the key
+// in "c:\n- |\n\n- a: |1", and the offset of the token is that of the "-".
+// Without the blank line, the "-" has a token of its own. After go-yaml
+// corrects its scanner, you can remove heldIndicators.
+func heldIndicators(key *token.Token) int {
+	if key.Type != token.StringType {
+		return 0
+	}
+
+	text := key.Value
+	for strings.HasPrefix(text, "? ") || strings.HasPrefix(text, "- ") {
+		text = strings.TrimLeft(text[1:], " ")
+	}
+
+	return len(key.Value) - len(text)
 }
 
 // belowFlowKey reports whether the block with the given header stands after a
@@ -1580,6 +1606,10 @@ func atRoot(holder *token.Token) bool {
 // hides the parent, or when it hides the start of the line of the parent, as
 // [hidesLine] describes. Only the niceyaml parser hides them, and it reads
 // every block with the right indentation.
+//
+// Below an empty block and a blank line, as in "c:\n- |\n\n- a: |1", the
+// token of the key starts at a "-" or a "?" before the key. ParentIndent then
+// counts the indicators that [heldIndicators] finds as indentation.
 func parentIndent(header *token.Token) (int, bool) {
 	holder := blockHolder(header)
 	if holder == nil {
@@ -1604,7 +1634,7 @@ func parentIndent(header *token.Token) (int, bool) {
 	// that of a token before the key.
 	spaces := first.Position.IndentNum + parent.Position.Offset - first.Position.Offset
 	if parent == holder.Prev {
-		spaces -= keyTabs(parent, holder)
+		spaces += heldIndicators(parent) - keyTabs(parent, holder)
 	}
 
 	return max(spaces, 0), true
