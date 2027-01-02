@@ -752,9 +752,9 @@ func (d *Doc) emptyFlow(p *place, start int, holder *int) run {
 }
 
 // flowPayload returns the value of p, an entry or an item of a flow
-// collection, with its comment as a payload. The text of p starts at
-// start, and the value is the bytes [vs, ve). The holder of pl is the
-// origin of the key or the "-" that a move writes for the value, or nil.
+// collection, as a payload. The text of p starts at start, and the value
+// is the bytes [vs, ve). The holder of pl is the origin of the key or the
+// "-" that a move writes for the value, or nil.
 //
 // YAML reads each line of a flow collection past the indent of the block
 // node that holds the outermost flow collection around it. [Doc.flowBase]
@@ -799,18 +799,14 @@ func (d *Doc) flowPayload(p *place, pl payload, start, vs, ve int) payload {
 				continue
 			}
 
-			// A comment line can start left of the block node.
+			// A blank line that holds a tab can start left of the block
+			// node.
 			text := run{text: r.text[from-vs : to-vs], origins: r.origins[from-vs : to-vs]}
 			pl.lines = append(pl.lines, line{text: text, indent: max(0, indent-base)})
 		}
 
 		pl.flow = d.heldFlow(p.value, originOf(r), pl.holder)
 	}
-
-	// The payload holds the comment that the removal of the entry or the
-	// item takes, as it holds the comment on the line of a block entry.
-	// The flow text drops the comment.
-	pl.comment = d.flowComment(p, start, ve)
 
 	return pl
 }
@@ -1031,20 +1027,6 @@ func (d *Doc) lineComment(off, line int) *run {
 	}
 
 	r := d.keptRun(c, d.lineEnd(line))
-
-	return &r
-}
-
-// flowComment returns the comment that a removal of p, an entry or an item
-// of a flow collection, takes with it, or nil for none. The text of p is
-// the bytes [start, end).
-func (d *Doc) flowComment(p *place, start, end int) *run {
-	_, c := d.flowCuts(p, start, end)
-	if c < 0 {
-		return nil
-	}
-
-	r := d.keptRun(c, d.lineEnd(d.lineOf(c)))
 
 	return &r
 }

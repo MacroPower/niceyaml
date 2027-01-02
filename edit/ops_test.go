@@ -1022,6 +1022,21 @@ func TestNode_Remove(t *testing.T) {
 			path:   paths.MustParse("$.g.b"),
 			want:   stringtest.LinesLF("g: {", "  a: 1,", "  c: 3", " }"),
 		},
+		"item of a flow sequence after a double-quoted string whose last line starts with a #": {
+			before: stringtest.LinesLF(`f: ["a`, `  #b", c, d]`),
+			path:   paths.MustParse("$.f[1]"),
+			want:   stringtest.LinesLF(`f: ["a`, `  #b", d]`),
+		},
+		"last item of a flow sequence after a double-quoted string whose last line starts with a #": {
+			before: stringtest.LinesLF(`f: ["a`, `  #b", c]`),
+			path:   paths.MustParse("$.f[1]"),
+			want:   stringtest.LinesLF(`f: ["a`, `  #b"]`),
+		},
+		"entry of a flow mapping after a single-quoted string whose last line starts with a #": {
+			before: stringtest.LinesLF("f: {x: 'a", "  #b', c: 1, d: 2,", "  e: 3}"),
+			path:   paths.MustParse("$.f.c"),
+			want:   stringtest.LinesLF("f: {x: 'a", "  #b', d: 2,", "  e: 3}"),
+		},
 		"item of a flow sequence with a comment on its line": {
 			before: stringtest.LinesLF("f: [", "  0, # c", "  1", " ]"),
 			path:   paths.MustParse("$.f[0]"),

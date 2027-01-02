@@ -608,6 +608,11 @@ func TestNode_Move(t *testing.T) {
 			moves:  [][2]paths.Path{{paths.MustParse("$.g.b"), paths.Doc().Child("q")}},
 			want:   stringtest.LinesLF("g: {", "  a: 1,", "  c: 3", " }", "q: 2"),
 		},
+		"item of a flow sequence after a double-quoted string whose last line starts with a # to a new key": {
+			before: stringtest.LinesLF(`f: ["a`, `  #b", c, d]`),
+			moves:  [][2]paths.Path{{paths.MustParse("$.f[1]"), paths.Doc().Child("h")}},
+			want:   stringtest.LinesLF(`f: ["a`, `  #b", d]`, "h: c"),
+		},
 		"last item of a flow sequence with a comment on its line to a new key": {
 			before: stringtest.LinesLF("f: [", "  0,", "  1 # one", " ]"),
 			moves:  [][2]paths.Path{{paths.MustParse("$.f[1]"), paths.Doc().Child("q")}},

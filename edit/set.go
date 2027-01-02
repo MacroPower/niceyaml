@@ -2989,7 +2989,7 @@ func (d *Doc) rootOpening(o opening, s span, c int) (opening, bool) {
 // of the flow collection content. The text follows the last item. When a
 // comma ends that item before the closing bracket, the text follows the
 // comma and takes a comma of its own. So the collection keeps its trailing
-// comma. A comment after the last item then follows the text.
+// comma.
 func (d *Doc) flowInsert(content ast.Node, text run, origin int) edit {
 	var (
 		end  *token.Token
@@ -3039,20 +3039,13 @@ func (d *Doc) flowInsertBefore(p *place, text run, origin int) edit {
 }
 
 // skipBlank returns the offset of the first byte from off up to end that
-// is not a space, a line break, or a comment, or end when every byte is.
+// is not a space, a tab, or a line break, or end when every byte is one.
 func (d *Doc) skipBlank(off, end int) int {
-	for off < end {
-		switch {
-		case strings.ContainsRune(" \t\r\n", rune(d.cur[off])):
-			off++
-		case d.cur[off] == '#':
-			off = d.lineEnd(d.lineOf(off))
-		default:
-			return off
-		}
+	for off < end && strings.ContainsRune(" \t\r\n", rune(d.cur[off])) {
+		off++
 	}
 
-	return end
+	return off
 }
 
 // insertItem inserts value as the item at index of the sequence seq, the

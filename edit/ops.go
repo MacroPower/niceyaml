@@ -1646,8 +1646,7 @@ func (d *Doc) removeFlow(places []*place, index []int) error {
 		}
 
 		if start, ok := d.startOf(places[i]); ok {
-			cuts, _ := d.flowCuts(places[i], start, d.valueEnd(places[j-1]))
-			edits = append(edits, cuts...)
+			edits = append(edits, d.flowCut(places[i], start, d.valueEnd(places[j-1])))
 		}
 
 		i = j
@@ -1658,45 +1657,6 @@ func (d *Doc) removeFlow(places []*place, index []int) error {
 	}
 
 	return d.apply(edits...)
-}
-
-// flowCuts returns the edits that remove p, an entry or an item of a flow
-// collection whose text is the bytes [start, end), with its comma. That is
-// the comma after it, or the comma before it for the last one. A comment
-// can come between the text and the comma. When the comma comes before p,
-// a comment between that comma and p belongs to the entry or the item
-// before p. The removal keeps that comment, so an edit of its own deletes
-// the comma. The second result is the start of the comment that the edits
-// delete with p, or -1 for none.
-func (d *Doc) flowCuts(p *place, start, end int) ([]edit, int) {
-	itemEnd := end
-
-	if i := d.skipBlank(end, len(d.cur)); i < len(d.cur) && d.cur[i] == ',' {
-		end = i + 1
-		for end < len(d.cur) && (d.cur[end] == ' ' || d.cur[end] == '\t') {
-			end++
-		}
-
-		cut := d.flowCut(start, end)
-
-		return []edit{cut}, d.commentIn(itemEnd, cut.end)
-	}
-
-	comma, ok := d.commaBefore(p, start)
-	if ok && !strings.Contains(d.cur[comma:start], "#") {
-		cut := d.flowCut(comma, end)
-
-		return []edit{cut}, d.commentIn(itemEnd, cut.end)
-	}
-
-	cut := d.flowCut(start, end)
-	cuts := []edit{cut}
-
-	if ok {
-		cuts = append(cuts, d.cutBefore(comma, comma+1))
-	}
-
-	return cuts, d.commentIn(itemEnd, cut.end)
 }
 
 // commaBefore returns the offset of the comma before p, an entry or an
@@ -1733,85 +1693,42 @@ func (d *Doc) commaBefore(p *place, start int) (int, bool) {
 	return i, i < start && d.cur[i] == ','
 }
 
-// commentIn returns the start of the comment that follows off on its line,
-// past spaces and a comma, when that comment starts before end. It returns
-// -1 when the line does not hold such a comment.
-func (d *Doc) commentIn(off, end int) int {
-	end = min(end, d.lineEnd(d.lineOf(off)))
-
-	for i := off; i < end; i++ {
-		switch d.cur[i] {
-		case ' ', '\t', ',':
-		case '#':
-			return i
-		default:
-			return -1
+// flowCut returns the edit that removes a run of entries or items of a
+// flow collection with one comma. The run starts with p, and its text is
+// the bytes [start, end). The comma is the one after the run, with the
+// spaces and tabs after that comma, or else the one that [Doc.commaBefore]
+// finds. No comment lies in the collection, because [Doc.reachProblem]
+// refuses each call that reaches the zone of [Doc.commentZone].
+//
+// When other text follows those bytes on their last line, the edit deletes
+// the bytes alone. When other text comes only before them on their first
+// line, the edit deletes them with the blanks around them, up to the end
+// of their last line. When no other text remains on their lines, the edit
+// deletes the lines, as [Doc.lineCut] does for a block collection.
+func (d *Doc) flowCut(p *place, start, end int) edit {
+	if i := d.skipBlank(end, len(d.cur)); i < len(d.cur) && d.cur[i] == ',' {
+		end = i + 1
+		for end < len(d.cur) && (d.cur[end] == ' ' || d.cur[end] == '\t') {
+			end++
 		}
+	} else if comma, ok := d.commaBefore(p, start); ok {
+		start = comma
 	}
 
-	return -1
-}
-
-// flowCut returns the edit that a removal from a flow collection makes for
-// the bytes [start, end) of an entry or an item with its comma. The edit
-// also deletes a comment that ends the last line of those bytes when no
-// other text remains on that line. A comma that starts the line before
-// those bytes separates them from the entry or the item before, on a line
-// above, so it does not count as other text there. When the lines of those
-// bytes then do not hold other text, the removal deletes the lines, as
-// [Doc.lineCut] does for the lines of a block collection. Otherwise, a
-// line that ends at the cut does not end with spaces. The edit keeps a
-// space before a comment that remains after other text, as [Doc.cutBefore]
-// keeps it.
-func (d *Doc) flowCut(start, end int) edit {
 	first, last := d.lineOf(start), d.lineOf(end)
 	lineEnd := d.lineEnd(last)
-	before, after := d.cur[d.lineStart(first):start], d.cur[end:lineEnd]
-
-	rest := after
-	if lead := strings.Trim(before, " \t"); first == last && lead != "," {
-		rest = before + after
-	}
-
-	if strings.HasPrefix(strings.TrimLeft(rest, " \t"), "#") {
-		end, after = lineEnd, ""
-	}
 
 	switch {
-	case strings.Trim(after, " \t") != "":
-		return d.cutBefore(start, end)
+	case strings.Trim(d.cur[end:lineEnd], " \t") != "":
+		return edit{start: start, end: end}
 
-	case strings.Trim(before, " \t") != "":
+	case strings.Trim(d.cur[d.lineStart(first):start], " \t") != "":
 		return edit{start: d.trimEnd(d.lineStart(first), start), end: lineEnd}
 	}
 
 	start, end = d.lineCut(region{start: d.lineStart(first), end: d.lineStart(last + 1), first: first, last: last})
 
 	return edit{start: start, end: end}
-}
-
-// cutBefore returns the edit that deletes the bytes [start, end) of a flow
-// collection. A "#" starts a comment only after a space, a tab, or the
-// start of its line. So when a "#" follows those bytes and other text
-// comes right before them, the edit keeps a space in their place. When the
-// bytes end in a space or a tab, the edit keeps that one. Without it, the
-// comment becomes part of a plain scalar or an alias before it.
-func (d *Doc) cutBefore(start, end int) edit {
-	cut := edit{start: start, end: end}
-
-	if end >= len(d.cur) || d.cur[end] != '#' || start == 0 || strings.ContainsRune(" \t\r\n", rune(d.cur[start-1])) {
-		return cut
-	}
-
-	if text := d.cur[start:end]; strings.HasSuffix(text, " ") || strings.HasSuffix(text, "\t") {
-		cut.end--
-
-		return cut
-	}
-
-	cut.text, cut.origins = " ", []int{d.origin[end-1]}
-
-	return cut
 }
 
 // bug returns the problem of an edit whose text the engine cannot parse,
