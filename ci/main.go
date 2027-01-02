@@ -38,7 +38,7 @@ const (
 
 	// renovateVersion pins the Renovate release that provides
 	// renovate-config-validator.
-	renovateVersion = "45.60.0" // renovate: datasource=npm depName=renovate
+	renovateVersion = "45.61.2" // renovate: datasource=npm depName=renovate
 
 	// zizmorConfig is the zizmor configuration file that [Ci.LintActions]
 	// uses, relative to the source root.
