@@ -1881,6 +1881,11 @@ func (p *parser) parseBlockCollectionKeyValue(ctx *context) (*ast.MappingValueNo
 		(tk.Column() == keyTk.Column() || isStandInKey(keyTk)) {
 		cm = p.parseHeadComment(ctx)
 		colonTk = tk
+		// A block collection cannot start on the line of the ":" of an
+		// implicit key, as in "[a]: - b".
+		if next := ctx.nextToken(); isStandInKey(keyTk) && next != nil && next.Line() == tk.Line() && isLoneSequenceEntry(next) {
+			return nil, errors.ErrSyntax("block sequence entries are not allowed in this context", next.RawToken())
+		}
 		ctx.goNext()
 		value, err = p.parseMapValue(ctx.withBlockCol(colonTk.Column()), key, colonTk)
 	} else {

@@ -1544,7 +1544,7 @@ func miscounts(header *token.Token) bool {
 // belowFlowKey reports whether the block with the given header stands after a
 // key that is a flow collection. The ":" of that key is on the line of the
 // "-", the "?", or the ":" that holds the block, as in "[a]: |1",
-// "[a]: - b: |1", and "? [a]\n: - |1". The go-yaml parser refuses the ":"
+// "[a]: !!map b: |1", and "? [a]\n: - |1". The go-yaml parser refuses the ":"
 // after the "]" or the "}" of such a key. So niceyaml read the block, and its
 // value is right.
 func belowFlowKey(header *token.Token) bool {

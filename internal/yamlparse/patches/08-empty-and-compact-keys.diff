@@ -327,7 +327,7 @@
  	key, colonTk, err := p.parseLoneMappingKey(ctx)
  	if err != nil {
  		return nil, err
-@@ -1523,7 +1682,8 @@
+@@ -1523,7 +1682,13 @@
  	if ctx.isComment() {
  		tk = ctx.nextNotCommentToken()
  	}
@@ -336,6 +336,11 @@
 +		(tk.Column() == keyTk.Column() || isStandInKey(keyTk)) {
  		cm = p.parseHeadComment(ctx)
  		colonTk = tk
++		// A block collection cannot start on the line of the ":" of an
++		// implicit key, as in "[a]: - b".
++		if next := ctx.nextToken(); isStandInKey(keyTk) && next != nil && next.Line() == tk.Line() && isLoneSequenceEntry(next) {
++			return nil, errors.ErrSyntax("block sequence entries are not allowed in this context", next.RawToken())
++		}
  		ctx.goNext()
 @@ -1540,6 +1700,29 @@
  	return newMappingValueNode(ctx, colonTk, nil, key, value)

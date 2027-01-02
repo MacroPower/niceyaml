@@ -609,6 +609,53 @@ func TestParse_FlowCollectionImplicitKeyInBlockMapping(t *testing.T) {
 			input: "--- &x [a]: b\n",
 			msg:   "found an invalid key for this map",
 		},
+		// A block sequence cannot start on the line of the ":" of an
+		// implicit key.
+		"flow sequence with a sequence on its line": {
+			input: "[a]: - b\n",
+			msg:   "block sequence entries are not allowed in this context",
+			pos:   "1:6",
+		},
+		"flow mapping with a sequence on its line": {
+			input: "{a: 1}: - b\n",
+			msg:   "block sequence entries are not allowed in this context",
+			pos:   "1:9",
+		},
+		"with an empty sequence entry on its line": {
+			input: "[a]: -\n",
+			msg:   "block sequence entries are not allowed in this context",
+			pos:   "1:6",
+		},
+		"with a sequence on its line in a block sequence": {
+			input: "- [a]: - b\n",
+			msg:   "block sequence entries are not allowed in this context",
+			pos:   "1:8",
+		},
+		"with a sequence on its line in the value of an explicit key": {
+			input: "? x\n: [a]: - b\n",
+			msg:   "block sequence entries are not allowed in this context",
+			pos:   "2:8",
+		},
+		"with a sequence on its line in an explicit key": {
+			input: "? [a]: - b\n",
+			msg:   "block sequence entries are not allowed in this context",
+			pos:   "1:8",
+		},
+		"with a sequence on its line that holds a block scalar": {
+			input: "[!!str a]: - b: |2\n               x\n",
+			msg:   "block sequence entries are not allowed in this context",
+			pos:   "1:12",
+		},
+		"with a sequence on the next line": {
+			input: "[a]:\n- b\n",
+			want:  "? [a]:\n- b",
+		},
+		// The value of an explicit key can be a sequence on the line of the
+		// ":".
+		"explicit key with a sequence on the line of the colon": {
+			input: "? [a]\n: - b\n",
+			want:  "? [a]:\n  - b",
+		},
 		// Block context requires a blank after the ":".
 		"with a value right after the colon": {
 			input: "[a]:b\n",
